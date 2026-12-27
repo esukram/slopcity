@@ -232,16 +232,17 @@ export class Streams {
       const ledge = Math.ceil(level * LEDGES - 0.02);
       const y = (ledge / LEDGES) * STEP;
       const clearance = y - bed;
-      const lift = Math.min(clearance, (STEP / LEDGES - clearance) * (0.7 + 1.6 * hash2(ledge, seed, 9)));
+      const lip = hash2(ledge, seed, 9);
+      const lift = Math.min(clearance, (STEP / LEDGES - clearance) * (0.3 + 0.38 * lip));
       const drop = before - y;
 
       // Each lip feeds a short wake. The submerged bed can't stir up the flat sea.
       const surface = Math.max(bed + lift, WATER_Y);
       const fall = Math.max(0, lastSurface - surface) * clamp((surface - WATER_Y) / 0.18, 0, 1);
       const distance = Math.hypot(x - lastX, z - lastZ);
-      rough = Math.min(1, rough * Math.exp(-distance * 3.1) + fall * 6.4);
+      rough = Math.min(1, rough * Math.exp(-distance * 4.2) + fall * (5.1 + 2.7 * lip));
       // Integrate travel time so a single moving pattern speeds up over falls and slows in pools.
-      travel += distance / (0.32 + 0.68 * rough);
+      travel += distance / (0.32 + 0.72 * Math.sqrt(rough));
       lastX = x;
       lastZ = z;
       lastSurface = surface;
@@ -260,7 +261,7 @@ export class Streams {
         const pz = z + dx * half * v;
         const ground = Math.max(land(px, pz) * STEP, WATER_Y);
         const isBank = Math.abs(v) > 1;
-        const sheet = bed + lift * (1 - 0.78 * v * v);
+        const sheet = bed + lift * (1 - 0.6 * v * v);
         position.push(px, isBank ? ground + 0.006 : Math.max(sheet, ground) + 0.014, pz);
         flow.push(along, v, travel, rough);
         fade.push(Math.abs(v) >= 1 ? opacity * clamp((ground - WATER_Y) / 0.12, 0, 1) : opacity);
@@ -298,9 +299,17 @@ function createStreamMaterial(shared: SharedUniforms): MeshLambertMaterial {
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
-        "#include <common>\nattribute vec4 flow;\nattribute float fade;\nvarying vec4 vFlow;\nvarying float vFade;",
+        "#include <common>\nuniform float uTime;\nattribute vec4 flow;\nattribute float fade;\nvarying vec4 vFlow;\nvarying vec2 vFade;",
       )
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvFlow = flow;\nvFade = fade;");
+      .replace(
+        "#include <begin_vertex>",
+        /* glsl */ `#include <begin_vertex>
+// Keep the banks still while the centre of the sheet swells over each lip.
+float swell = sin(7.0 * (flow.z - uTime) + flow.y * 1.5 + sin(flow.z * 4.0 - uTime * 3.2));
+transformed.y += 0.011 * swell * flow.w * max(0.0, 1.0 - flow.y * flow.y);
+vFlow = flow;
+vFade = vec2(fade, 1.0 - smoothstep(0.0, 0.24, position.y - ${WATER_Y.toFixed(4)}));`,
+      );
     shader.fragmentShader = shader.fragmentShader
       .replace(
         "#include <common>",
@@ -310,7 +319,7 @@ uniform float uNight;
 uniform float uPixel;
 uniform vec3 uSky;
 varying vec4 vFlow;
-varying float vFade;
+varying vec2 vFade;
 ${NOISE}`,
       )
       .replace(
@@ -322,7 +331,7 @@ float travel = vFlow.z;
 float rough = vFlow.w;
 float ragged = (vnoise(vec2(along * 3.1, across * 0.6 + 9.0)) - 0.5) * 0.3;
 float edge = abs(across) + ragged * smoothstep(0.6, 1.0, abs(across));
-float soft = max(fwidth(across), 0.02);
+float soft = clamp(fwidth(across), 0.02, 0.32);
 float wet = 1.0 - smoothstep(0.98 - soft, 0.98 + soft, edge);
 
 // The centre runs ahead of the shallows. Slower eddies bend the faster threads of current.
@@ -338,14 +347,16 @@ vec3 water = mix(vec3(0.027, 0.23, 0.32), vec3(0.09, 0.48, 0.47),
                  smoothstep(0.09, 1.04, light + edge * 0.16 + eddy * 0.18));
 water *= 1.0 - 0.17 * smoothstep(0.77, 1.0, edge);
 water = mix(water, uSky * 0.72, smoothstep(0.57, 0.84, light) * 0.29);
-float glint = smoothstep(0.8, 0.9 + uPixel, ripple * 0.65 + spray * 0.35);
-water += glint * detail * (1.0 - uNight * 0.65) * 0.38;
+float glint = smoothstep(0.79, 0.93 + uPixel, ripple * 0.64 + light * 0.36);
+water += glint * detail * (1.0 - uNight * 0.65) * 0.42;
+water = mix(water, vec3(0.14, 0.5, 0.47), vFade.y * 0.87);
 
 // A pale wash below the lips, with white cores that gather and disperse in the current.
-float churn = smoothstep(0.07, 0.72, rough);
-float plume = current * 0.32 + ripple * 0.32 + spray * 0.36 + eddy * 0.17;
-water = mix(water, vec3(0.19, 0.64, 0.67), churn * smoothstep(0.22, 0.66, plume) * 0.65);
-float froth = smoothstep(0.53, 0.74, plume + rough * 0.088) * churn;
+float boil = vnoise(vec2(across * 2.8 + eddy, along * 4.3 + current * 1.5));
+float churn = smoothstep(0.09, 1.0, rough + (boil - 0.5) * 0.43);
+float plume = current * 0.33 + ripple * 0.33 + spray * 0.34 + eddy * 0.17;
+water = mix(water, vec3(0.18, 0.63, 0.65), churn * smoothstep(0.22, 0.66, plume) * 0.63);
+float froth = smoothstep(0.45, 0.72, plume + boil * 0.074) * churn;
 // Scatter bubbles along the plumes. Skew and bend their cells to avoid rows in the slower water.
 vec2 bubbles = mat2(0.8, 0.6, -0.6, 0.8) * (p * vec2(4.6, 20.0) + vec2(spray, ripple) * 0.62);
 vec2 cell = floor(bubbles);
@@ -353,7 +364,7 @@ vec2 centre = 0.28 + 0.44 * vec2(hash12(cell), hash12(cell + 3.0));
 float radius = 0.42 * hash12(cell + 8.0) - 0.13;
 float aa = clamp(0.5 * length(fwidth(bubbles)), 0.01, 0.25);
 float bubble = 1.0 - smoothstep(radius - aa, radius + aa, length(fract(bubbles) - centre));
-float white = max(froth, bubble * rough * detail * smoothstep(0.18, 0.53, plume));
+float white = max(froth * (0.67 + 0.33 * spray), bubble * rough * detail * smoothstep(0.18, 0.53, plume));
 water = mix(water, vec3(0.88, 0.99, 0.96), white);
 
 float grain = vnoise(vec2(along * 11.0, across * 5.0));
@@ -361,7 +372,7 @@ vec3 sand = vec3(0.42, 0.36, 0.24) * (0.85 + 0.3 * grain);
 vec3 rock = vec3(0.235, 0.225, 0.205) * (0.7 + 0.75 * grain);
 vec3 bank = mix(sand, rock, smoothstep(0.1, 0.6, rough));
 float shore = (1.0 - smoothstep(1.05, 1.55, edge + (grain - 0.5) * 0.25)) * mix(0.75, 1.0, rough);
-diffuseColor = vec4(mix(bank, water, wet), max(wet, shore) * vFade);`,
+diffuseColor = vec4(mix(bank, water, wet), max(wet, shore) * vFade.x);`,
       );
   };
   material.customProgramCacheKey = () => "slop-city-stream";
