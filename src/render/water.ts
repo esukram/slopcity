@@ -70,43 +70,54 @@ vec2 q = vPos.xz;
 float bed = bedAt(q);
 float depth = ${WATER_Y.toFixed(4)} - bed * ${STEP};
 float sand = vnoise(q * 0.45);
-float deep = smoothstep(0.0, 1.9, depth + (sand - 0.5) * 0.38);
+float deep = smoothstep(0.0, 1.9, depth + (sand - 0.5) * 0.48);
 vec3 water = mix(vec3(0.076, 0.52, 0.48), vec3(0.017, 0.143, 0.28), deep);
 float detail = (1.0 - smoothstep(0.03, 0.115, uPixel)) * (1.0 - max(uFlatten, uUnderground));
 
-// Two crossing wave trains. Short, bright reflections form only on their crests.
-vec2 p = vec2(dot(q, vec2(0.8, -0.6)), dot(q, vec2(0.6, 0.8)));
-float swell = vnoise(p * vec2(0.38, 0.56) + uTime * vec2(0.07, 0.18));
-float chop = vnoise(p * vec2(1.6, 2.2) + uTime * vec2(-0.3, 0.74));
-float wave = sin(p.y * 5.4 + uTime * 2.6 + swell * 7.5 + chop * 1.6);
-float ripple = sin(dot(p, vec2(-6.8, 11.5)) + uTime * 4.1 + chop * 4.2 + swell * 4.0);
-float crest = wave * 0.48 + ripple * 0.32 + (chop - 0.5) * 0.65;
-float fleck = vnoise(p * vec2(3.4, 7.8) + uTime * vec2(0.3, 1.72));
-water *= 1.0 + (crest * 0.15 + (swell - 0.5) * 0.24) * detail;
-water = mix(water, uSky * 0.68, smoothstep(0.43, 0.98, crest) * detail * 0.19);
-float glint = smoothstep(0.97, 1.26 + 2.0 * uPixel, crest + (fleck - 0.5) * 0.92 + (swell - 0.5) * 0.82);
-water += mix(vec3(0.63, 0.6, 0.52), vec3(0.3, 0.46, 0.68), uNight) * glint * detail;
+float foam = 0.0, wash = 0.0;
+if (detail > 0.001) {
+  // Cross swells lose strength in the shallows, where the breakers take over.
+  mat2 wind = mat2(0.64, 0.77, -0.77, 0.64);
+  vec2 p = q * wind;
+  float swell = vnoise(p * 0.4 + uTime * vec2(0.16, 0.08));
+  float chop = vnoise(p * vec2(2.4, 1.45) + uTime * vec2(0.72, 0.42));
+  float fleck = vnoise(p * vec2(7.5, 3.6) + uTime * vec2(1.8, 0.75));
+  float wave = sin(p.x * 6.1 + uTime * 2.7 + swell * 7.5 + chop * 1.8);
+  float ripple = sin(dot(p, vec2(6.6, -7.2)) + uTime * 3.7 + chop * 4.6 + sand * 3.9);
+  float strength = detail * smoothstep(0.0, 0.39, depth) * (0.25 + swell);
+  water *= 1.0 + strength * (wave * 0.13 + ripple * 0.06 + (swell - 0.5) * 0.25);
+  // Project the light onto the water. As the camera turns, different slopes catch the sun.
+#if NUM_DIR_LIGHTS > 0
+    vec3 halfway = (directionalLights[0].direction + vec3(0.0, 0.0, 1.0)) * mat3(viewMatrix);
+    float facing = dot(wind * vec2(wave, ripple), normalize(halfway.xz)) * 0.61 + (chop - 0.5) * 0.6;
+    water = mix(water, uSky * 0.68, smoothstep(0.48, 1.02, facing) * strength * 0.22);
+    float glint = smoothstep(0.99, 1.31 + 2.0 * uPixel, facing + (fleck - 0.5) * 0.92 + (swell - 0.5) * 0.66);
+    water += mix(vec3(0.76, 0.72, 0.61), vec3(0.42, 0.58, 0.76), uNight) * glint * strength;
+#endif
 
-// The bed falls at most one step per tile. Look one tile towards higher ground
-// to carry breakers across the first shallow shelf, fading out on the flats.
-float wash = depth + detail * ((chop - 0.5) * 0.056 - wave * 0.022);
-float foam = 0.55 * (1.0 - smoothstep(0.0, 0.08, wash));
-if (bed > ${SEA_LEVEL - 2}.0 && detail > 0.001) {
-  vec2 stepX = vec2(1.0, 0.0);
-  float bank = max(max(bedAt(q + stepX), bedAt(q - stepX)), max(bedAt(q + stepX.yx), bedAt(q - stepX.yx)));
-  float shore = min(${SEA_LEVEL}.0 - bed, 1.0) + clamp(${SEA_LEVEL}.0 - bank, 0.0, 1.0);
-  float surf = (1.0 - smoothstep(0.94, 1.96, shore)) * smoothstep(0.03, 0.55, swell + 0.18 * chop) * detail;
-  float lace = vnoise(q * 7.5 + uTime * vec2(0.34, 0.46));
-  // Increasing phase offshore moves the lip landward, leaving scattered foam behind.
-  float drift = uTime * 0.36 + p.y * 0.08 + sand * 0.48 + swell * 0.32;
-  float phase = fract(shore * 0.78 + drift + chop * 0.12 + lace * 0.05) - 0.4;
-  float lip = 1.0 - smoothstep(0.014, 0.074 + lace * 0.04, abs(phase));
-  float froth = smoothstep(0.4, 0.62, lace - abs(phase - 0.1) * 1.6);
-  water *= 1.0 + surf * 0.18 * sin(phase * PI2);
-  foam += surf * (lip * (0.45 + chop * 0.65) + froth * 0.75);
+  // Average the surrounding shallows to round headlands and shelter narrow coves.
+  if (bed > ${SEA_LEVEL - 2}.0) {
+    vec2 d = vec2(0.92, -0.92);
+    vec4 bank = vec4(bedAt(q + d), bedAt(q - d), bedAt(q + d.xx), bedAt(q - d.xx));
+    float openSea = dot(clamp(${SEA_LEVEL}.0 - bank, 0.0, 1.0), vec4(0.25));
+    float shore = min(${SEA_LEVEL}.0 - bed, 1.0) + openSea * 2.0 - 1.0;
+    float surf = (1.0 - smoothstep(0.96, 1.96, shore)) * smoothstep(0.42, 0.98, swell + openSea * 0.6) * detail;
+    float lace = vnoise(q * 9.0 + uTime * vec2(0.34, 0.46));
+    // Increasing phase offshore moves the lip landward, leaving scattered foam behind.
+    float drift = uTime * 0.36 + (q.x + q.y) * 0.06 + sand * 0.38 + swell * 0.32;
+    float phase = fract(shore * 0.78 + drift + chop * 0.12 + lace * 0.052) - 0.4;
+    float lip = 1.0 - smoothstep(0.016, 0.071 + lace * 0.048, abs(phase));
+    float froth = smoothstep(0.4, 0.62, lace - abs(phase - 0.1) * 1.55);
+    float roll = sin(phase * PI2);
+    water *= 1.0 + surf * 0.26 * roll;
+    foam = surf * (lip * (0.52 + chop * 0.68) + froth * 0.8);
+    wash = (0.5 - roll * 0.5) * detail * (1.0 - smoothstep(0.0, 0.12, depth));
+  }
 }
+foam += 0.58 * (1.0 - smoothstep(0.0, 0.09, depth + wash * 0.062));
 water = mix(water, vec3(0.9, 0.99, 0.97), min(1.0, foam));
-diffuseColor = vec4(water, mix(0.62, 0.95, smoothstep(0.0, 0.8, depth)) * (1.0 - uUnderground * 0.7));`,
+float opacity = mix(0.62, 0.95, smoothstep(0.0, 0.8, depth)) - wash * 0.32;
+diffuseColor = vec4(water, opacity * (1.0 - uUnderground * 0.7));`,
       );
   };
   material.customProgramCacheKey = () => "slop-city-water";
