@@ -195,7 +195,7 @@ export const GROUPS: readonly ToolGroup[] = [
       {
         key: "ramp",
         name: "Highway ramp",
-        hint: "Click a road tile next to a highway.",
+        hint: "Click a road tile next to a highway. Cars need at least two places with ramps: one to get on, one to get off.",
         price: dollars(COST.ramp),
         gesture: "point",
         command: (_, at) => ({ type: "ramp", x: at.x, y: at.y }),
@@ -214,7 +214,12 @@ export const GROUPS: readonly ToolGroup[] = [
       net("rail", "Railway", COST.rail, "Carries three times as much as a road. Needs stations."),
       place("station"),
       tunnel("rail", "Railway tunnel"),
-      net("subway", "Subway tunnel", COST.subway, "Runs under everything. Needs stations on top."),
+      net(
+        "subway",
+        "Subway tunnel",
+        COST.subway,
+        "Runs under everything. Needs at least two stations on top, each within 3 tiles of homes or jobs.",
+      ),
       { ...place("metro"), underground: true },
     ],
   },

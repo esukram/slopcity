@@ -2,8 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { typeIndex } from "../src/sim/catalogue.ts";
 import { type Building, type City, placeBuilding } from "../src/sim/city.ts";
 import { TILES, tileAt } from "../src/sim/grid.ts";
+import { highwayAccess } from "../src/sim/links.ts";
 import { type Rng, randomInt } from "../src/sim/rng.ts";
-import { assign, buildGraph, origin, type Purpose, settle, target } from "../src/sim/traffic.ts";
+import { assign, buildGraph, exits, origin, type Purpose, runTraffic, settle, target } from "../src/sim/traffic.ts";
 import { flatCity, line, must } from "./helpers.ts";
 
 const home = (c: City, x: number, y: number) =>
@@ -69,6 +70,53 @@ describe("traffic", () => {
     const { p, load } = send(c, [[a, 10]], [[b, 50]]);
     expect(p.origins[0].done).toBeCloseTo(10, 6);
     expect(load[TILES + tileAt(52, 44)]).toBeCloseTo(10, 6);
+  });
+
+  test("a highway needs two places with ramps, or the map edge", () => {
+    const c = flatCity();
+    must(c, line("highway", 0, 50, 62, 50));
+    for (const x of [40, 60]) must(c, line("road", x, 44, x, 56));
+    const a = home(c, 41, 45);
+    const b = work(c, 61, 45);
+    must(c, { type: "ramp", x: 40, y: 49 });
+    expect(highwayAccess(c, tileAt(50, 50))).toBe(2);
+    expect(send(c, [[a, 5]], [[b, 50]]).p.origins[0].done).toBe(0);
+
+    // Without a way off, commuters can still drive to the neighbours.
+    const g = buildGraph(c);
+    const out: Purpose = { origins: [origin(c, g, a, 5)], targets: exits(g, 20) };
+    const load = new Float64Array(TILES * 4);
+    assign(g, out, load);
+    expect(out.origins[0].done).toBeCloseTo(5, 6);
+    expect(load[TILES * 2 + tileAt(10, 50)]).toBeCloseTo(5, 6);
+
+    must(c, { type: "ramp", x: 60, y: 49 });
+    const both = send(c, [[a, 5]], [[b, 50]]);
+    expect(both.p.origins[0].done).toBeCloseTo(5, 6);
+    expect(both.load[TILES * 2 + tileAt(50, 50)]).toBeCloseTo(5, 6);
+    expect(highwayAccess(c, tileAt(50, 50))).toBe(3);
+  });
+
+  test("stations count their passengers, and one station alone has none", () => {
+    const c = flatCity();
+    must(c, line("road", 28, 50, 48, 50));
+    must(c, line("subway", 28, 53, 48, 53));
+    must(c, { type: "place", key: "metro", x: 30, y: 53 });
+    const first = c.buildings[c.building[tileAt(30, 53)]]!;
+    first.powered = true;
+    for (let i = 0; i < 3; i++) {
+      home(c, 29 + i, 52);
+      work(c, 44 + i, 52);
+    }
+    for (let i = 0; i < 8; i++) runTraffic(c, 0);
+    expect(first.riders).toBe(0);
+    must(c, { type: "place", key: "metro", x: 45, y: 53 });
+    const second = c.buildings[c.building[tileAt(45, 53)]]!;
+    for (const b of [first, second]) b.powered = true;
+    for (let i = 0; i < 12; i++) runTraffic(c, 0);
+    // Three homes send three workers a month; everyone gets on at one end and off at the other.
+    expect(first.riders).toBeCloseTo(3, 1);
+    expect(second.riders).toBeCloseTo(3, 1);
   });
 
   test("no trip is lost or invented", () => {

@@ -27,6 +27,16 @@ async function press(page: Page, label: string): Promise<void> {
   await page.waitForFunction(click, PATIENCE, label);
 }
 
+async function cameraAtRest(page: Page): Promise<void> {
+  await page.waitForFunction(() => {
+    const { camera } = window.isoburg.view;
+    const before = camera.zoom;
+    return new Promise<boolean>((done) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => done(Math.abs(camera.zoom - before) < 0.01)));
+    });
+  }, PATIENCE);
+}
+
 /** A flat, dry map makes the mouse positions independent of the landscape. */
 async function chooseLand(page: Page): Promise<void> {
   await page.evaluate(() => {
@@ -93,6 +103,34 @@ try {
   await page.waitForFunction(() => window.isoburg.session.city.stats.people > 60, PATIENCE);
   await page.keyboard.press("Space");
   check(true, "people move in");
+
+  // Fight a fire with the mouse.
+  const fire = await page.evaluate(() => {
+    const { session, view } = window.isoburg;
+    session.run({ type: "disaster", kind: "fire" });
+    session.speed = 0;
+    const t = session.city.burning.findIndex((b) => b > 0);
+    const at = { x: (t % 128) + 0.5, y: Math.floor(t / 128) + 0.5 };
+    view.camera.centreOn(at.x, at.y);
+    return at;
+  });
+  await page.waitForFunction(() => {
+    const b = [...document.querySelectorAll<HTMLButtonElement>(".alarm button")].find(
+      (n) => n.textContent?.startsWith("Send fire crew") && n.offsetParent,
+    );
+    b?.click();
+    return b !== undefined;
+  }, PATIENCE);
+  await cameraAtRest(page);
+  const spot = await page.evaluate((at) => window.isoburg.view.project(at.x, at.y), fire);
+  await page.mouse.click(spot.x, spot.y);
+  check(
+    await page.evaluate(() => window.isoburg.session.city.emergency?.actors.length === 1),
+    "clicking a fire sends a crew there",
+  );
+  await page.keyboard.press("Space");
+  await page.waitForFunction(() => !window.isoburg.session.city.emergency, PATIENCE);
+  await page.keyboard.press("Space");
 
   await press(page, "City");
   await press(page, "Save");

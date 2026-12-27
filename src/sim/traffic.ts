@@ -46,13 +46,13 @@ const MAX_ROUNDS = 40;
 const NEGLIGIBLE = 1e-6;
 
 interface End {
-  b: Building;
   /** Pairs of node and access cost. */
   nodes: number[];
   /** Trips still to place, or room left. */
   amount: number;
 }
 interface Origin extends End {
+  b: Building;
   total: number;
   done: number;
   /** Share of trips that use a car on roads. */
@@ -83,6 +83,8 @@ export interface Graph {
   stopDistance: Uint8Array;
   busShare: Float32Array;
   present: number[];
+  /** Working stations and the track nodes they serve. */
+  stations: { b: Building; tracks: number[] }[];
   /** Share of the full capacity that the state of the networks allows. */
   upkeep: number;
 }
@@ -103,6 +105,7 @@ export function buildGraph(c: City): Graph {
   }
 
   const extra = new Map<number, number[]>();
+  const stations: Graph["stations"] = [];
   const join = (a: number, b: number, cost: number) => {
     for (const [from, to] of [
       [a, b],
@@ -120,7 +123,7 @@ export function buildGraph(c: City): Graph {
   }
   for (let t = 0; t < TILES; t++) {
     if (!(c.surface[t] & RAMP)) continue;
-    for (const n of neighbours(t))
+    for (const n of adjacent(t))
       if (c.surface[n] & HIGHWAY) join(nodeAt(t, Mode.road), nodeAt(n, Mode.highway), RAMP_COST);
   }
 
@@ -134,7 +137,7 @@ export function buildGraph(c: City): Graph {
       coverBus(busShare, b, c.policy.funding.transit / 100);
       continue;
     }
-    const around = [...new Set([...footprintOf(b)].flatMap(neighbours))]
+    const around = [...new Set([...footprintOf(b)].flatMap(adjacent))]
       .filter((t) => c.building[t] !== b.id)
       .sort((a, z) => a - z);
     const tracks =
@@ -142,6 +145,7 @@ export function buildGraph(c: City): Graph {
         ? [nodeAt(tileAt(b.x, b.y), Mode.subway)]
         : around.filter((t) => c.surface[t] & RAIL).map((t) => nodeAt(t, Mode.rail));
     if (tracks.length === 0) continue;
+    stations.push({ b, tracks });
     for (const t of around) if (c.surface[t] & ROAD) join(nodeAt(t, Mode.road), tracks[0], STATION_COST);
     for (let i = 1; i < tracks.length; i++) join(tracks[0], tracks[i], 1);
     for (let y = Math.max(0, b.y - ACCESS); y < Math.min(SIZE, b.y + type.size + ACCESS); y++) {
@@ -155,10 +159,10 @@ export function buildGraph(c: City): Graph {
       }
     }
   }
-  return { links, extra, stop, stopDistance, busShare, present, upkeep: upkeepOf(c) };
+  return { links, extra, stop, stopDistance, busShare, present, stations, upkeep: upkeepOf(c) };
 }
 
-const neighbours = (t: number): number[] => {
+const adjacent = (t: number): number[] => {
   const out: number[] = [];
   for (let d = 0; d < 4; d++) {
     const x = xOf(t) + DX[d];
@@ -221,7 +225,28 @@ export function origin(c: City, g: Graph, b: Building, trips: number): Origin {
 }
 
 export function target(c: City, g: Graph, b: Building, room: number): End {
-  return { b, nodes: accessOf(c, g, b), amount: room };
+  return { nodes: accessOf(c, g, b), amount: room };
+}
+
+/** Where roads, rails and highways leave the map: one target per side and kind, sharing the given room. */
+export function exits(g: Graph, room: number): End[] {
+  const found = new Map<number, End>();
+  for (const node of g.present) {
+    const tile = node % TILES;
+    const mode = Math.floor(node / TILES);
+    if (mode === Mode.subway) continue;
+    const x = xOf(tile);
+    const y = yOf(tile);
+    const side = y === 0 ? 0 : x === SIZE - 1 ? 1 : y === SIZE - 1 ? 2 : x === 0 ? 3 : -1;
+    if (side < 0) continue;
+    const key = side * MODES + mode;
+    const end = found.get(key);
+    if (end) end.nodes.push(node, 0);
+    else found.set(key, { nodes: [node, 0], amount: 0 });
+  }
+  const ends = [...found.values()];
+  for (const end of ends) end.amount = room / ends.length;
+  return ends;
 }
 
 const cost = new Int32Array(NODES);
@@ -229,6 +254,12 @@ const dist = new Int32Array(NODES);
 const flow = new Float64Array(NODES);
 const cars = new Float64Array(NODES);
 const success = new Float64Array(NODES);
+/** Passengers getting on or off at each track node this month. */
+const riders = new Float64Array(NODES);
+const isTrack = (node: number): boolean => {
+  const mode = Math.floor(node / TILES);
+  return mode === Mode.rail || mode === Mode.subway;
+};
 const FAR = 1 << 28;
 
 /**
@@ -396,11 +427,18 @@ function sendRound(g: Graph, p: Purpose, own: Float64Array): boolean {
       ways++;
     }
     success[u] = sum / ways;
+    const each = flow[u] / ways;
+    const onTrack = isTrack(u);
+    for (const v of next) if (onTrack !== isTrack(v)) riders[onTrack ? u : v] += each * success[v];
+    if (onTrack)
+      for (let k = firstSink[u]; k >= 0; k = sinks[k].next)
+        if (sinks[k].access === dist[u]) riders[u] += each * arrivals[sinks[k].target];
     own[u] += cars[u] * success[u];
   }
   let placed = 0;
   for (const { o, node } of starts) {
     const ok = o.amount * success[node];
+    if (isTrack(node)) riders[node] += ok;
     o.done += ok;
     o.amount -= ok;
     placed += ok;
@@ -419,6 +457,7 @@ function commuters(b: Building): number {
 export function runTraffic(c: City, jobsOutside: number): Record<"work" | "shop" | "goods", TripResult> {
   const g = buildGraph(c);
   const load = new Float64Array(NODES);
+  riders.fill(0);
   const homes: Building[] = [];
   const shops: Building[] = [];
   const works: Building[] = [];
@@ -434,12 +473,15 @@ export function runTraffic(c: City, jobsOutside: number): Record<"work" | "shop"
   }
   const jobs = [...shops, ...works];
 
+  const neighbours = exits(g, jobsOutside / 10);
   const work: Purpose = {
     origins: homes.map((b) => origin(c, g, b, commuters(b) / 10)),
-    targets: jobs.map((b) => target(c, g, b, b.occupancy / 10)),
+    targets: [...jobs.map((b) => target(c, g, b, b.occupancy / 10)), ...neighbours],
   };
   assign(g, work, load);
-  const workResult = settle(work, jobsOutside / 10);
+  // Commuters who reached the map edge have already used part of the jobs outside.
+  const drivenOut = neighbours.reduce((n, end) => n - end.amount, neighbours.length > 0 ? jobsOutside / 10 : 0);
+  const workResult = settle(work, jobsOutside / 10 - drivenOut);
 
   const shop: Purpose = {
     origins: homes.map((b) => origin(c, g, b, (0.2 * b.occupancy) / 10)),
@@ -461,6 +503,7 @@ export function runTraffic(c: City, jobsOutside: number): Record<"work" | "shop"
     targets: [
       ...shops.map((b) => target(c, g, b, (1.5 * b.occupancy) / 10)),
       ...ports.map((b) => target(c, g, b, (kindOf(b).trade ?? 0) / 4)),
+      ...exits(g, Number.POSITIVE_INFINITY),
     ],
   };
   assign(g, goods, load);
@@ -474,6 +517,10 @@ export function runTraffic(c: City, jobsOutside: number): Record<"work" | "shop"
     b.trips = nearestRoad(c, b.x, b.y, kindOf(b).size) ? 1 : 0;
     b.problem = b.trips ? TripProblem.none : TripProblem.noRoad;
   }
+
+  const counted = new Map(g.stations.map(({ b, tracks }) => [b.id, tracks.reduce((n, node) => n + riders[node], 0)]));
+  for (const b of activeBuildings(c))
+    if (kindOf(b).group === "transit") b.riders = 0.5 * b.riders + 0.5 * (counted.get(b.id) ?? 0);
 
   const layers = [c.loadRoad, c.loadRail, c.loadHighway, c.loadSubway];
   for (let mode = 0; mode < MODES; mode++) {

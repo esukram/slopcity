@@ -29,10 +29,12 @@ export class EmergencyBanner {
     private readonly show: (at: Tile) => void,
     selectCrew: (crew: Crew) => void,
     private readonly onEnd: () => void,
+    private readonly activeTool: () => string,
   ) {
     this.send = button("", () => {
       const crew = this.crew();
       if (crew) selectCrew(crew);
+      this.refresh();
     });
     this.root.append(
       this.text,
@@ -83,11 +85,21 @@ export class EmergencyBanner {
     const { name, crew, text } = KINDS[e.kind];
     const n = c.burning.some((b) => b > 0) ? this.sites().length : 0;
     const burning = n === 0 ? "Nothing is burning" : n === 1 ? "One place is burning" : `${n} places are burning`;
-    setText(
-      this.text,
-      `${name}. ${text(burning)} ${this.session.speed === 0 ? "The game is paused." : "The calendar stands still."}`,
-    );
+    const out = e.actors.filter((a) => a.kind === crew).length;
+    const paused = this.session.speed === 0;
+    const time = !paused
+      ? "The calendar stands still."
+      : out > 0
+        ? "The game is paused. Press Space and the crew starts."
+        : "The game is paused.";
+    setText(this.text, `${name}. ${text(burning)} ${time}`);
     this.send.hidden = crew === undefined;
-    if (crew) setText(this.send, `${crew === "fireCrew" ? "Send fire crew" : "Send police"} (${crewLimit(c, crew)})`);
+    if (!crew) return;
+    const all = crewLimit(c, crew);
+    setText(
+      this.send,
+      `${crew === "fireCrew" ? "Send fire crew" : "Send police"} (${Math.max(0, all - out)} of ${all} free)`,
+    );
+    this.send.classList.toggle("active", this.activeTool() === crew);
   }
 }

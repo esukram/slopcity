@@ -166,7 +166,8 @@ depth buffer, one directional light with a PCF shadow map, hemisphere fill light
 - **Day and night:** cosmetic and independent of the calendar (automatic slow cycle, or fixed).
 - **Map edge:** the terrain is cut open to show soil layers and the water body, like a model on a table.
 - **Underground view:** terrain becomes a dark contour sheet, buildings become ghost footprints, roads stay
-  as faint lines for orientation. Pipes and tunnels are coloured by state (supplied, dry, overloaded).
+  as faint lines for orientation. Pipes and tunnels are coloured by state (supplied, dry, overloaded). Stations carry their monthly passengers, trains run where
+  people ride, and tunnels without passengers are grey.
 - **Context loss:** all GPU data is derived from city state and models, so it is rebuilt.
 - **Shadows:** the shadow camera is fitted to the visible area plus the tallest caster, snapped to whole texels, and
   changes size only in fixed zoom steps. Otherwise shadows are blocky up close and shimmer while panning.
@@ -234,6 +235,10 @@ Each month and purpose, starting from an empty network, the trips are assigned i
    elsewhere. Accepted trips per origin are `trips * success`; accepted load per node is `flow * success`.
 5. Unserved trips start again from home at step 2 until none are left or no free destination is in reach. Nothing is ever
    counted as served without a destination. The purposes run on separate days to stay within the time budget.
+
+Places where a road, rail or highway leaves the map are destinations too: commuters to jobs outside and goods drive
+there and load the network on the way. A highway needs two places with ramps, or one and the map edge; the query card
+says so when it has fewer.
 
 Unserved work trips with road access use up the external jobs before they count as "no free jobs". The result and
 its reason are stored per building. A failed trip lowers local quality. It never evicts directly.

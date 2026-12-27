@@ -4,12 +4,12 @@ import { hasModel } from "../models/catalogue.ts";
 import { CityView } from "../render/city-view.ts";
 import { renderThumbnails } from "../render/thumbnails.ts";
 import { CATALOGUE } from "../sim/catalogue.ts";
-import type { City } from "../sim/city.ts";
+import { type City, centreOf, kindOf } from "../sim/city.ts";
 import type { Command } from "../sim/commands.ts";
 import type { CityEvent } from "../sim/events.ts";
 import { tileAt } from "../sim/grid.ts";
 import { hashCity } from "../sim/save.ts";
-import { button, el, money } from "../ui/dom.ts";
+import { button, el, money, setText } from "../ui/dom.ts";
 import { EmergencyBanner } from "../ui/emergency.ts";
 import { Hud } from "../ui/hud.ts";
 import { Minimap } from "../ui/minimap.ts";
@@ -18,7 +18,7 @@ import type { Panel } from "../ui/panel.ts";
 import { BudgetPanel } from "../ui/panels/budget.ts";
 import { CityPanel, HelpPanel, NewCityPanel, type Settings } from "../ui/panels/city.ts";
 import { AdvisorPanel, GraphPanel, NewsPanel, OrdinancePanel } from "../ui/panels/info.ts";
-import { inspect } from "../ui/query.ts";
+import { inspect, passengers } from "../ui/query.ts";
 import { Toolbar } from "../ui/toolbar.ts";
 import { QUERY, SIGN, type Tile, type Tool } from "../ui/tools.ts";
 import { MapInput } from "./input.ts";
@@ -181,6 +181,7 @@ const alarm = new EmergencyBanner(
   () => {
     if (toolbar.tool.key.endsWith("Crew")) toolbar.select(QUERY);
   },
+  () => toolbar.tool.key,
 );
 founding.append(
   el("p", {}, "Shape the land for free. Raise hills, dig bays, let streams run."),
@@ -283,6 +284,10 @@ function preview(at: Tile, drag: Tile | null): void {
     view.ghost = { key: b.key, x: cmd.x + b.size / 2, y: cmd.y + b.size / 2, size: b.size, ok: plan.ok };
   hint.className = plan.ok ? "hint good" : "hint bad";
   const price = plan.cost > 0 ? money(plan.cost) : "Free";
+  if (plan.ok && cmd?.type === "dispatch") {
+    hint.textContent = tool.hint;
+    return;
+  }
   hint.textContent = plan.ok
     ? `${tool.name}: ${price}`
     : `${tool.name}: ${plan.reason}${plan.cost > 0 ? ` (${price})` : ""}`;
@@ -357,7 +362,7 @@ function refreshCard(): void {
 const crewTool = (crew: "fireCrew" | "policeCrew", name: string): Tool => ({
   key: crew,
   name,
-  hint: "Click where the crew is needed. When all are out, the first one moves.",
+  hint: "Click the fire to send a crew there. It works on all marked tiles.",
   price: "",
   gesture: "point",
   command: (_, at) => ({ type: "dispatch", crew, x: at.x, y: at.y }),
@@ -381,14 +386,34 @@ function refreshUi(): void {
   for (const p of panels) if (p.isOpen) p.refresh();
 }
 
+/** Signs of the player, and passenger numbers in the underground view and the traffic overlay. */
+function labels(): { x: number; y: number; text: string; kind: string }[] {
+  const c = session.city;
+  const list = c.signs.map((s) => ({ x: s.x + 0.5, y: s.y + 0.5, text: s.text, kind: "place-sign" }));
+  const below = view.showsUnderground;
+  if (!below && minimap.overlay !== "traffic") return list;
+  for (const b of c.buildings) {
+    if (!b) continue;
+    const { key } = kindOf(b);
+    if (key !== "metro" && (key !== "station" || below)) continue;
+    list.push({
+      ...centreOf(b),
+      text: passengers(b),
+      kind: b.riders < 0.05 ? "place-sign station idle" : "place-sign station",
+    });
+  }
+  return list;
+}
+
 function refreshSigns(): void {
-  const list = session.city.signs;
+  const list = labels();
   while (signs.children.length > list.length) signs.lastElementChild?.remove();
-  while (signs.children.length < list.length) signs.append(el("span", { class: "place-sign" }));
+  while (signs.children.length < list.length) signs.append(el("span"));
   list.forEach((s, i) => {
     const node = signs.children[i] as HTMLElement;
-    if (node.textContent !== s.text) node.textContent = s.text;
-    const p = view.project(s.x + 0.5, s.y + 0.5, 0.9);
+    setText(node, s.text);
+    if (node.className !== s.kind) node.className = s.kind;
+    const p = view.project(s.x, s.y, view.showsUnderground ? 0.15 : 0.9);
     node.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) translate(-50%, -100%)`;
   });
 }

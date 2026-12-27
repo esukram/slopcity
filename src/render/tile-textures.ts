@@ -19,6 +19,8 @@ export interface TileTextures {
 }
 
 export const PRESENT = 16;
+/** Subway tunnels only: somebody rides here. */
+export const IN_USE = 32;
 
 /** Bits of the flags channel. */
 export const GroundFlag = {

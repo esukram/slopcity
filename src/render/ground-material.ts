@@ -197,9 +197,11 @@ if (uUnderground > 0.0) {
   }
   if (info.w > 0) {
     vec3 s = network(p, info.w & 15, 0.05);
-    sheet = mix(sheet, vec3(0.62, 0.45, 0.12), inside(s.x, 0.2));
-    sheet = mix(sheet, vec3(0.16, 0.12, 0.06), inside(s.x, 0.14));
-    sheet = mix(sheet, vec3(1.0, 0.78, 0.3), stripe(s.x, 0.06, 0.016));
+    // Tunnels without passengers are grey.
+    float used = (info.w & 32) != 0 ? 1.0 : 0.0;
+    sheet = mix(sheet, mix(vec3(0.3, 0.32, 0.36), vec3(0.62, 0.45, 0.12), used), inside(s.x, 0.2));
+    sheet = mix(sheet, mix(vec3(0.12, 0.13, 0.15), vec3(0.16, 0.12, 0.06), used), inside(s.x, 0.14));
+    sheet = mix(sheet, mix(vec3(0.5, 0.53, 0.58), vec3(1.0, 0.78, 0.3), used), stripe(s.x, 0.06, 0.016));
   }
   if (info.z > 0) {
     vec3 q = network(p, info.z & 15, 0.02);

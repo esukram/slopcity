@@ -1,5 +1,5 @@
 import { Color } from "three";
-import { DX, DY, TILES, xOf, yOf } from "../sim/grid.ts";
+import { DX, DY, NEXT, SIZE, TILES, xOf, yOf } from "../sim/grid.ts";
 import type { Instances } from "./instances.ts";
 
 /** Connections and heights of all networks, shared by the static scene and the vehicles. */
@@ -7,13 +7,19 @@ export interface NetworkMaps {
   road: Uint8Array;
   rail: Uint8Array;
   highway: Uint8Array;
+  /** Direction from a ramp tile to its highway plus 1, 0 for other tiles. */
+  ramp: Uint8Array;
   loadRoad: Float32Array;
   loadRail: Float32Array;
   loadHighway: Float32Array;
+  subway: Uint8Array;
+  loadSubway: Float32Array;
   /** World height of the driving surface at a point. */
   surface(net: Net, tile: number, x: number, y: number): number;
 }
-export type Net = "road" | "rail" | "highway";
+export type Net = "road" | "rail" | "highway" | "subway";
+const NETS: readonly Net[] = ["road", "rail", "highway", "subway"];
+const onTracks = (net: Net): boolean => net === "rail" || net === "subway";
 
 interface Vehicle {
   net: Net;
@@ -26,6 +32,8 @@ interface Vehicle {
   t: number;
   speed: number;
   seed: number;
+  /** 1 on the way up a ramp, -1 on the way down. */
+  climb: -1 | 0 | 1;
 }
 
 const PAINT = [0xd3493b, 0x3f7fbe, 0xf3eee2, 0x3b424d, 0xf0bd45, 0x8fa3ad, 0x5c8a6c].map((h) => {
@@ -33,20 +41,20 @@ const PAINT = [0xd3493b, 0x3f7fbe, 0xf3eee2, 0x3b424d, 0xf0bd45, 0x8fa3ad, 0x5c8
   return [c.r, c.g, c.b] as const;
 });
 
-const LIMITS: Record<Net, number> = { road: 700, highway: 260, rail: 40 };
-const LANE: Record<Net, number> = { road: 0.115, highway: 0.21, rail: 0 };
+const LIMITS: Record<Net, number> = { road: 700, highway: 260, rail: 40, subway: 40 };
+const LANE: Record<Net, number> = { road: 0.115, highway: 0.21, rail: 0, subway: 0 };
 
 /** Cars, trucks and trains that follow the simulated load. They show traffic but do not affect it. */
 export class Vehicles {
   private fleet: Vehicle[] = [];
   private maps: NetworkMaps | null = null;
-  private wanted: Record<Net, number> = { road: 0, rail: 0, highway: 0 };
+  private wanted: Record<Net, number> = { road: 0, rail: 0, highway: 0, subway: 0 };
   /** Tiles repeated in proportion to their load, for spawning. */
-  private readonly spawn: Record<Net, number[]> = { road: [], rail: [], highway: [] };
+  private readonly spawn: Record<Net, number[]> = { road: [], rail: [], highway: [], subway: [] };
 
   update(maps: NetworkMaps): void {
     this.maps = maps;
-    for (const net of ["road", "rail", "highway"] as const) {
+    for (const net of NETS) {
       const load = this.loadOf(maps, net);
       const mask = maps[net];
       const spots: number[] = [];
@@ -57,19 +65,24 @@ export class Vehicles {
         for (let n = Math.ceil(Math.min(load[t], 140) / 14); n > 0; n--) spots.push(t);
       }
       this.spawn[net] = spots;
-      this.wanted[net] = Math.min(LIMITS[net], Math.round(total / (net === "rail" ? 160 : 11)));
+      // A line in use always shows at least one train.
+      this.wanted[net] = Math.min(
+        LIMITS[net],
+        onTracks(net) && total > 0 ? Math.max(1, Math.round(total / 160)) : Math.round(total / 11),
+      );
     }
     this.fleet = this.fleet.filter((v) => maps[v.net][v.tile] & 15);
   }
 
   private loadOf(m: NetworkMaps, net: Net): Float32Array {
-    return net === "road" ? m.loadRoad : net === "rail" ? m.loadRail : m.loadHighway;
+    return { road: m.loadRoad, rail: m.loadRail, highway: m.loadHighway, subway: m.loadSubway }[net];
   }
 
-  advance(dt: number, out: Instances): void {
+  /** Moves everything. Subway trains go to `below`, which is only shown in the underground view. */
+  advance(dt: number, out: Instances, below: Instances): void {
     const maps = this.maps;
     if (!maps) return;
-    const count: Record<Net, number> = { road: 0, rail: 0, highway: 0 };
+    const count: Record<Net, number> = { road: 0, rail: 0, highway: 0, subway: 0 };
     this.fleet = this.fleet.filter((v) => {
       const load = this.loadOf(maps, v.net)[v.tile];
       // Jams slow everything down.
@@ -79,10 +92,10 @@ export class Vehicles {
       count[v.net]++;
       return count[v.net] <= this.wanted[v.net] + 4;
     });
-    for (const net of ["road", "rail", "highway"] as const) {
+    for (const net of NETS) {
       for (let i = 0; i < 6 && count[net] < this.wanted[net]; i++, count[net]++) this.add(net, maps);
     }
-    for (const v of this.fleet) this.draw(v, maps, out);
+    for (const v of this.fleet) this.draw(v, maps, v.net === "subway" ? below : out);
   }
 
   private add(net: Net, maps: NetworkMaps): void {
@@ -94,30 +107,65 @@ export class Vehicles {
     const roll = Math.random();
     this.fleet.push({
       net,
-      model: net === "rail" ? "train" : roll < 0.8 ? "car" : roll < 0.95 ? "truck" : "coach",
+      model: onTracks(net) ? "train" : roll < 0.8 ? "car" : roll < 0.95 ? "truck" : "coach",
       tint: PAINT[Math.floor(Math.random() * PAINT.length)],
       tile,
       from: (to + 2) % 4,
       to,
       t: Math.random(),
-      speed: net === "highway" ? 2.6 : net === "rail" ? 1.7 : 1.1 + Math.random() * 0.4,
+      speed: net === "highway" ? 2.6 : onTracks(net) ? 1.7 : 1.1 + Math.random() * 0.4,
       seed: Math.random(),
+      climb: 0,
     });
   }
 
+  /** Moves a vehicle to the next tile. Returns false when it leaves the map or has nowhere to go. */
   private enterNext(maps: NetworkMaps, v: Vehicle): boolean {
-    const next = v.tile + DX[v.to] + DY[v.to] * 128;
-    const mask = maps[v.net][next];
-    if (next < 0 || next >= TILES || !(mask & 15)) return false;
+    const next = NEXT[v.tile * 4 + v.to];
+    if (next < 0) return false;
     const back = (v.to + 2) % 4;
+    if (v.climb === 1) {
+      v.net = "highway";
+      v.speed = 2.6;
+    } else if (v.net === "highway" && maps.ramp[next] - 1 === back && !(maps.highway[next] & 15)) {
+      v.net = "road";
+      v.speed = 1.3;
+      v.climb = -1;
+    }
+    const down = v.climb === -1 && v.net === "road" && maps.ramp[next] - 1 === back;
+    v.climb = down ? -1 : 0;
+    const mask = maps[v.net][next] & 15;
+    if (mask === 0) return false;
     const load = this.loadOf(maps, v.net);
-    const to = pickArm(mask, back, (d) => 1 + load[next + DX[d] + DY[d] * 128]);
-    if (to < 0) return false;
+    let to = pickArm(mask, back, (d) => 1 + load[Math.max(0, NEXT[next * 4 + d])]);
+    // At the edge of the map vehicles drive on to the neighbours.
+    if (to < 0 || (to === back && isBorder(next))) return false;
+    if (v.net === "road" && !down) {
+      const up = maps.ramp[next] - 1;
+      if (up >= 0 && up !== back && Math.random() < this.rampShare(maps, next, NEXT[next * 4 + up])) {
+        to = up;
+        v.climb = 1;
+      }
+    } else if (v.net === "highway") {
+      const exit = [0, 1, 2, 3].find((d) => {
+        const n = NEXT[next * 4 + d];
+        return (
+          d !== back && n >= 0 && maps.ramp[n] - 1 === (d + 2) % 4 && Math.random() < this.rampShare(maps, n, next)
+        );
+      });
+      if (exit !== undefined) to = exit;
+    }
     v.tile = next;
     v.from = back;
     v.to = to;
     v.t -= 1;
     return true;
+  }
+
+  /** How many vehicles change between road and highway, judged by the load of both. */
+  private rampShare(maps: NetworkMaps, road: number, highway: number): number {
+    const fast = maps.loadHighway[highway];
+    return fast < 0.4 ? 0 : Math.min(0.7, Math.max(0.2, fast / (fast + maps.loadRoad[road])));
   }
 
   private draw(v: Vehicle, maps: NetworkMaps, out: Instances): void {
@@ -134,18 +182,20 @@ export class Vehicles {
     const l = Math.hypot(dx, dy) || 1;
     dx /= l;
     dy /= l;
-    const lane = LANE[v.net];
+    const lane = v.climb === 0 ? LANE[v.net] : rampLane(v.climb === 1 ? s : 1 - s);
     const x = xOf(v.tile) + 0.5 + px - dy * lane;
     const z = yOf(v.tile) + 0.5 + py + dx * lane;
-    const y = maps.surface(v.net, v.tile, x, z);
+    const y = maps.surface(v.net, v.tile, x, z) + (v.climb === 0 ? 0 : RAMP_RISE * (v.climb === 1 ? s : 1 - s));
     const ahead = maps.surface(v.net, v.tile, x + dx * 0.08, z + dy * 0.08);
-    const rise = (ahead - y) / 0.08;
+    const rise = v.climb === 0 ? (ahead - y) / 0.08 : v.climb * RAMP_RISE;
     out.add(v.model, {
       x,
       y,
       z,
       turn: Math.atan2(-dy, dx),
       tilt: [dx * rise, dy * rise],
+      // Drawn larger below ground, where nothing else competes with them.
+      scale: v.net === "subway" ? 1.5 : 1,
       tint: v.tint,
       seed: v.seed,
       powered: 1,
@@ -154,6 +204,18 @@ export class Vehicles {
     });
   }
 }
+
+/** Height of the highway deck above the road. */
+const RAMP_RISE = 0.3;
+
+/** Distance from the middle of the road on a ramp: out to the slip lane and back into the highway lane. */
+function rampLane(height: number): number {
+  const out = Math.min(1, height / 0.22);
+  const back = Math.max(0, (height - 0.82) / 0.18);
+  return LANE.road + (0.365 - LANE.road) * out + (LANE.highway - 0.365) * back;
+}
+
+const isBorder = (t: number): boolean => xOf(t) === 0 || yOf(t) === 0 || xOf(t) === SIZE - 1 || yOf(t) === SIZE - 1;
 
 /** Weighted choice among open arms; turning back only at dead ends. */
 function pickArm(mask: number, back: number, weight: (d: number) => number): number {

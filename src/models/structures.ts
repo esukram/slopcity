@@ -71,7 +71,7 @@ function deck(kind: "road" | "rail"): Builder {
   return b;
 }
 
-/** Elevated highway tile with openings given by a connection mask (N 1, E 2, S 4, W 8). */
+/** Elevated highway tile. Low four bits: connections (N 1, E 2, S 4, W 8); next four: sides with a ramp. */
 function highway(mask: number): Builder {
   const b = new ModelBuilder();
   b.box({ y: 0.22, w: 1, d: 1, h: 0.08, wall: plain(C.concrete), roof: C.asphalt });
@@ -81,7 +81,8 @@ function highway(mask: number): Builder {
     [0, 1, 4],
     [-1, 0, 8],
   ] as const;
-  const straight = mask === 5 || mask === 10;
+  const links = mask & 15;
+  const straight = links === 5 || links === 10;
   for (const [dx, dz, bit] of arms) {
     if (mask & bit) {
       for (const at of [0.14, 0.38]) b.patch(dx * at, dz * at, dx ? 0.13 : 0.02, dx ? 0.02 : 0.13, 0.304, C.white);
@@ -95,16 +96,19 @@ function highway(mask: number): Builder {
           h: 0.03,
           wall: plain(C.yellow),
         });
-    } else
+    } else {
+      // Where a ramp arrives, the barrier only fills the gap between its two lanes.
+      const length = (mask >> 4) & bit ? 0.5 : 1;
       b.box({
         x: dx * 0.485,
         y: 0.3,
         z: dz * 0.485,
-        w: dx ? 0.03 : 1,
-        d: dx ? 1 : 0.03,
+        w: dx ? 0.03 : length,
+        d: dx ? length : 0.03,
         h: 0.07,
         wall: plain(C.white),
       });
+    }
   }
   return b;
 }
@@ -128,19 +132,16 @@ export const structures: Record<string, (v: number) => Builder> = {
   site: (v) => scaffold(v),
   deck: (v) => deck((["road", "rail"] as const)[v]),
   highway,
-  /** Road climbing along +x from the ground to highway level. */
+  /** On-ramp and off-ramp beside the road, climbing along +x to highway level. The road passes between them. */
   slip: () => {
     const b = new ModelBuilder();
-    const w = 0.24;
-    b.quad([-0.5, 0.012, w], [0.5, 0.3, w], [0.5, 0.3, -w], [-0.5, 0.012, -w], plain(C.asphalt));
-    for (const s of [-1, 1]) {
-      const z = s * w;
-      const low: [number, number, number] = [-0.5, 0, z];
-      const foot: [number, number, number] = [0.5, 0, z];
-      const top: [number, number, number] = [0.5, 0.35, z];
-      const start: [number, number, number] = [-0.5, 0.06, z];
-      if (s > 0) b.quad(low, foot, top, start, plain(C.concrete));
-      else b.quad(foot, low, start, top, plain(C.concrete));
+    for (const side of [-1, 1]) {
+      const near = side * 0.26;
+      const far = side * 0.47;
+      const [front, rear] = side > 0 ? [far, near] : [near, far];
+      b.quad([-0.5, 0.014, front], [0.5, 0.302, front], [0.5, 0.302, rear], [-0.5, 0.014, rear], plain(C.asphalt));
+      b.quad([-0.5, 0, front], [0.5, 0, front], [0.5, 0.33, front], [-0.5, 0.04, front], plain(C.concrete));
+      b.quad([0.5, 0, rear], [-0.5, 0, rear], [-0.5, 0.04, rear], [0.5, 0.33, rear], plain(C.concrete));
     }
     return b;
   },
@@ -170,12 +171,6 @@ export const structures: Record<string, (v: number) => Builder> = {
     b.box({ x: 0, y: 0.36, z: -0.05, w: 0.62, d: 0.34, h: 0.14, wall: plain(C.concrete) });
     b.quad([-0.3, 0, -0.02], [0.3, 0, -0.02], [0.3, 0.36, -0.02], [-0.3, 0.36, -0.02], plain(0x16181c));
     b.box({ x: 0, y: 0.5, z: -0.05, w: 1, d: 0.38, h: 0.05, wall: plain(C.concreteDark) });
-    return b;
-  },
-  ramp: () => {
-    const b = new ModelBuilder();
-    b.box({ x: 0.34, y: 0, z: 0.34, w: 0.03, d: 0.03, h: 0.4, wall: plain(C.steelDark) });
-    b.box({ x: 0.34, y: 0.34, z: 0.34, w: 0.24, d: 0.03, h: 0.13, wall: plain(0x2f7a4d) });
     return b;
   },
   pylon: () => {

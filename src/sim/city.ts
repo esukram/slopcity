@@ -69,6 +69,8 @@ export interface Building {
   /** Share of successful trips last month. */
   trips: number;
   problem: TripProblem;
+  /** Stations: trips per month that start or end here, smoothed. */
+  riders: number;
 }
 
 export interface Tunnel {
@@ -402,6 +404,7 @@ export function placeBuilding(c: City, type: number, x: number, y: number, field
     waitPower: 0,
     waitWater: 0,
     trips: 1,
+    riders: 0,
     problem: TripProblem.none,
     ...fields,
   };

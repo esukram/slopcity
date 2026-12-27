@@ -27,6 +27,19 @@ export function crewLimit(c: City, crew: "fireCrew" | "policeCrew"): number {
   return 1 + stations * 2;
 }
 
+/** Tiles a crew can protect from a position. */
+export function crewArea(x: number, y: number): number[] {
+  const tiles: number[] = [];
+  const reach = Math.ceil(CREW_REACH);
+  for (let ty = y - reach; ty <= y + reach; ty++) {
+    for (let tx = x - reach; tx <= x + reach; tx++) {
+      if (inMap(tx, ty) && (tx - x) * (tx - x) + (ty - y) * (ty - y) < CREW_REACH * CREW_REACH)
+        tiles.push(tileAt(tx, ty));
+    }
+  }
+  return tiles;
+}
+
 /** Sends a crew; the oldest one moves when all are out. */
 export function dispatchCrew(c: City, crew: "fireCrew" | "policeCrew", x: number, y: number): void {
   const e = c.emergency;

@@ -24,7 +24,7 @@ import {
   type Tunnel,
   yearOf,
 } from "./city.ts";
-import { dispatchCrew, startDisaster } from "./disasters.ts";
+import { crewArea, dispatchCrew, startDisaster } from "./disasters.ts";
 import type { Emit } from "./events.ts";
 import {
   DX,
@@ -789,7 +789,7 @@ function planUnpriced(c: City, cmd: Command): Plan {
     }
     case "dispatch":
       if (!c.emergency) return refuse("There is no emergency");
-      return planSetting(() => dispatchCrew(c, cmd.crew, cmd.x, cmd.y));
+      return accept(0, crewArea(cmd.x, cmd.y), () => dispatchCrew(c, cmd.crew, cmd.x, cmd.y));
     case "disaster":
       if (c.emergency) return refuse("One disaster at a time");
       return accept(0, [], (emit) => startDisaster(c, cmd.kind, emit));

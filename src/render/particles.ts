@@ -108,8 +108,8 @@ void main() {
   }
 }
 
-export type IconKind = "power" | "water" | "fire";
-const ICONS: readonly IconKind[] = ["power", "water", "fire"];
+export type IconKind = "power" | "water" | "fire" | "crew";
+const ICONS: readonly IconKind[] = ["power", "water", "fire", "crew"];
 
 /** Blinking warning symbols above buildings and zones. */
 export class Icons {
@@ -138,7 +138,7 @@ uniform sampler2D tIcons;
 uniform float uTime;
 varying float vIcon;
 void main() {
-  vec4 c = texture2D(tIcons, vec2((gl_PointCoord.x + vIcon) / 3.0, 1.0 - gl_PointCoord.y));
+  vec4 c = texture2D(tIcons, vec2((gl_PointCoord.x + vIcon) / 4.0, 1.0 - gl_PointCoord.y));
   // Missing supplies blink; a fire stays visible all the time.
   if (c.a < 0.2 || (vIcon < 1.5 && fract(uTime * 0.8) > 0.68)) discard;
   gl_FragColor = c;
@@ -182,7 +182,7 @@ void main() {
 
 function iconTexture(): CanvasTexture {
   const canvas = document.createElement("canvas");
-  canvas.width = 192;
+  canvas.width = 256;
   canvas.height = 64;
   const g = canvas.getContext("2d")!;
   const badge = (x: number, color: string, ground = "#1c2430") => {
@@ -220,6 +220,17 @@ function iconTexture(): CanvasTexture {
   g.bezierCurveTo(156, 25, 157, 29, 157, 32);
   g.bezierCurveTo(161, 26, 163, 18, 162, 9);
   g.fill();
+  // A shield with a cross for crews at work.
+  badge(224, "#ffffff", "#1d4b8f");
+  g.beginPath();
+  g.moveTo(224, 11);
+  g.lineTo(241, 17);
+  g.quadraticCurveTo(242, 42, 224, 53);
+  g.quadraticCurveTo(206, 42, 207, 17);
+  g.fill();
+  g.fillStyle = "#1d4b8f";
+  g.fillRect(220, 20, 8, 24);
+  g.fillRect(212, 27, 24, 8);
   const t = new CanvasTexture(canvas);
   t.colorSpace = SRGBColorSpace;
   return t;

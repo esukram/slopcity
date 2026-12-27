@@ -85,6 +85,8 @@ export function deserialise(bytes: Uint8Array): City {
       new Uint8Array(current.buffer).set(body);
     } else target[tag] = complete(current, JSON.parse(decoder.decode(body)));
   }
+  // Added after the first version; older saves do not have it.
+  for (const b of blank.buildings) if (b) b.riders ??= 0;
   validate(blank);
   return blank;
 }

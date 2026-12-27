@@ -2,6 +2,7 @@ import { Color, PCFShadowMap, Scene, WebGLRenderer } from "three";
 import { modelFor, shapeOf } from "../models/catalogue.ts";
 import { SCHEMES } from "../models/palette.ts";
 import {
+  type Actor,
   activeBuildings,
   BRIDGE,
   type Building,
@@ -15,15 +16,15 @@ import {
   Phase,
   PIPE,
   RAIL,
-  RAMP,
   ROAD,
   SUBWAY,
   TUNNEL,
 } from "../sim/city.ts";
 import { DX, DY, E, inMap, N, NEXT, S, SEA_LEVEL, SIZE, TILES, tileAt, vertexAt, W, xOf, yOf } from "../sim/grid.ts";
-import { plainLinks, surfaceLinks } from "../sim/links.ts";
+import { plainLinks, rampDirection, surfaceLinks } from "../sim/links.ts";
 import { hash2 } from "../sim/rng.ts";
 import { highest, isFlat, isWet, lowest, slopeDirection, surfaceHeight } from "../sim/terrain.ts";
+import { nearestRoad } from "../sim/traffic.ts";
 import { createBuildingMaterial } from "./building-material.ts";
 import { CityCamera } from "./camera.ts";
 import { STEP, WATER_Y } from "./constants.ts";
@@ -33,7 +34,7 @@ import { type Instance, Instances } from "./instances.ts";
 import { type OverlayKey, paintOverlay } from "./overlays.ts";
 import { type IconKind, Icons, Particles } from "./particles.ts";
 import { Streams } from "./streams.ts";
-import { bytesOf, createTileTextures, GroundFlag, PRESENT } from "./tile-textures.ts";
+import { bytesOf, createTileTextures, GroundFlag, IN_USE, PRESENT } from "./tile-textures.ts";
 import { createUniforms } from "./uniforms.ts";
 import { type Net, type NetworkMaps, Vehicles } from "./vehicles.ts";
 import { Flood, Water } from "./water.ts";
@@ -68,6 +69,7 @@ export class CityView {
   private readonly buildings: Instances;
   private readonly trees: Instances;
   private readonly moving: Instances;
+  private readonly below: Instances;
   private readonly particles: Particles;
   private readonly icons: Icons;
   private readonly vehicles = new Vehicles();
@@ -100,6 +102,7 @@ export class CityView {
     this.buildings = new Instances(material, modelFor);
     this.trees = new Instances(material, modelFor);
     this.moving = new Instances(material, modelFor);
+    this.below = new Instances(material, modelFor);
     this.particles = new Particles(this.shared);
     this.icons = new Icons(this.shared);
     this.scene.background = this.light.background;
@@ -112,6 +115,7 @@ export class CityView {
       this.buildings.group,
       this.trees.group,
       this.moving.group,
+      this.below.group,
       this.particles.points,
       this.icons.points,
     );
@@ -120,6 +124,9 @@ export class CityView {
       road: new Uint8Array(TILES),
       rail: new Uint8Array(TILES),
       highway: new Uint8Array(TILES),
+      ramp: new Uint8Array(TILES),
+      subway: new Uint8Array(TILES),
+      loadSubway: none,
       loadRoad: none,
       loadRail: none,
       loadHighway: none,
@@ -153,6 +160,10 @@ export class CityView {
     this.overlay = overlay;
     this.underground = underground;
     this.syncGround();
+  }
+
+  get showsUnderground(): boolean {
+    return this.underground;
   }
 
   pick(px: number, py: number): { x: number; y: number } | null {
@@ -200,6 +211,7 @@ export class CityView {
     this.maps.loadRoad = c.loadRoad;
     this.maps.loadRail = c.loadRail;
     this.maps.loadHighway = c.loadHighway;
+    this.maps.loadSubway = c.loadSubway;
     this.vehicles.update(this.maps);
   }
 
@@ -225,6 +237,8 @@ export class CityView {
       this.maps.road[t] = s & ROAD ? surfaceLinks(c, t, ROAD) | PRESENT : 0;
       this.maps.rail[t] = s & RAIL ? surfaceLinks(c, t, RAIL) | PRESENT : 0;
       this.maps.highway[t] = s & HIGHWAY ? surfaceLinks(c, t, HIGHWAY) | PRESENT : 0;
+      this.maps.ramp[t] = rampDirection(c, t) + 1;
+      this.maps.subway[t] = c.under[t] & SUBWAY ? plainLinks(c.under, t, SUBWAY) | PRESENT : 0;
       this.deck[t] = s & BRIDGE ? bridgeHeight(c, t) * STEP : Number.NaN;
     }
   }
@@ -248,7 +262,7 @@ export class CityView {
       info[t * 4] = c.zone[t];
       info[t * 4 + 1] = flags;
       info[t * 4 + 2] = c.under[t] & PIPE ? plainLinks(c.under, t, PIPE) | PRESENT : 0;
-      info[t * 4 + 3] = c.under[t] & SUBWAY ? plainLinks(c.under, t, SUBWAY) | PRESENT : 0;
+      info[t * 4 + 3] = this.maps.subway[t] ? this.maps.subway[t] | (c.loadSubway[t] > 0.05 ? IN_USE : 0) : 0;
     }
     for (const t of this.marks.tiles) info[t * 4 + 1] |= GroundFlag.highlight;
     for (const t of this.marks.refused) info[t * 4 + 1] |= GroundFlag.refused;
@@ -282,7 +296,18 @@ export class CityView {
     out.end();
     for (const { x, y, lift } of this.fireSites(c))
       icons.push({ x, y: surfaceHeight(c.height, x, y) * STEP + lift, z: y, kind: "fire" });
+    for (const a of c.emergency?.actors ?? []) {
+      if (a.kind !== "fireCrew" && a.kind !== "policeCrew") continue;
+      const { x, y } = this.crewPost(c, a);
+      icons.push({ x, y: surfaceHeight(c.height, x, y) * STEP + 0.75, z: y, kind: "crew" });
+    }
     this.icons.set(icons);
+  }
+
+  /** Crews park on the nearest road, where the player can see them. */
+  private crewPost(c: City, a: Actor): { x: number; y: number } {
+    const road = nearestRoad(c, Math.floor(a.x), Math.floor(a.y), 1);
+    return road ? { x: xOf(road.tile) + 0.5, y: yOf(road.tile) + 0.5 } : { x: a.x, y: a.y };
   }
 
   /** One place per burning building, and every other tile of a burning wood. */
@@ -390,13 +415,13 @@ export class CityView {
       const ew = (this.linksOf(t) & (E | W)) !== 0;
       const turn = ew ? 0 : Math.PI / 2;
       const foot = lowest(c.height, tx, ty) * STEP - 0.1;
-      if (s & HIGHWAY) out.add(`highway:${this.maps.highway[t] & 15}`, { ...plain, x, y, z });
+      if (s & HIGHWAY) out.add(this.highwayModel(t), { ...plain, x, y, z });
       else out.add(`deck:${s & RAIL ? 1 : 0}`, { ...plain, x, y, z, turn });
       const top = s & HIGHWAY ? y + 0.24 : y - 0.08;
       if ((ew ? tx : ty) % 2 === 0)
         out.add("pier", { ...plain, x, y: foot, z, turn, tall: Math.max(0.05, top - foot) });
     } else if (s & HIGHWAY && !(s & TUNNEL)) {
-      out.add(`highway:${this.maps.highway[t] & 15}`, { ...plain, x, y: ground, z, tilt });
+      out.add(this.highwayModel(t), { ...plain, x, y: ground, z, tilt });
       if ((tx + ty) % 2 === 0 && !(s & (ROAD | RAIL))) out.add("pier", { ...plain, x, y: ground - 0.1, z, tall: 0.34 });
     }
     if (s & TUNNEL && slope) {
@@ -410,15 +435,9 @@ export class CityView {
         turn: (-d * Math.PI) / 2,
       });
     }
-    if (s & RAMP) {
-      for (let d = 0; d < 4; d++) {
-        const n = NEXT[t * 4 + d];
-        if (n >= 0 && c.surface[n] & HIGHWAY) {
-          out.add("slip", { ...plain, x, y: ground, z, turn: [Math.PI / 2, 0, -Math.PI / 2, Math.PI][d], tilt });
-          break;
-        }
-      }
-    }
+    const up = this.maps.ramp[t] - 1;
+    if (up >= 0)
+      out.add("slip", { ...plain, x, y: ground, z, turn: [Math.PI / 2, 0, -Math.PI / 2, Math.PI][up], tilt });
     if (s & LINE) {
       const crossing = (s & NETWORKS) !== 0;
       const wet = isWet(c.height, tx, ty);
@@ -445,6 +464,16 @@ export class CityView {
     }
   }
 
+  /** Model of a highway tile with its connections and the sides where ramps arrive. */
+  private highwayModel(t: number): string {
+    let ramps = 0;
+    for (let d = 0; d < 4; d++) {
+      const n = NEXT[t * 4 + d];
+      if (n >= 0 && this.maps.ramp[n] - 1 === (d + 2) % 4) ramps |= 1 << d;
+    }
+    return `highway:${(this.maps.highway[t] & 15) | (ramps << 4)}`;
+  }
+
   private linksOf(t: number): number {
     return (this.maps.road[t] | this.maps.rail[t] | this.maps.highway[t]) & 15;
   }
@@ -452,6 +481,7 @@ export class CityView {
   private drivingHeight(net: Net, tile: number, x: number, y: number): number {
     const c = this.city;
     if (!c) return 0;
+    if (net === "subway") return surfaceHeight(c.height, x, y) * STEP + 0.02;
     const deck = this.deck[tile];
     const base = Number.isNaN(deck) ? surfaceHeight(c.height, x, y) * STEP : deck;
     return base + (net === "highway" ? DECK : 0);
@@ -516,6 +546,7 @@ export class CityView {
     this.flood.mesh.visible = surface;
     this.trees.group.visible = surface && u.uFlatten.value < 0.5;
     this.moving.group.visible = surface;
+    this.below.group.visible = !surface;
     this.particles.points.visible = surface && u.uFlatten.value < 0.5;
     this.buildings.showProps(this.camera.zoom > 24 && u.uFlatten.value < 0.5);
 
@@ -531,7 +562,9 @@ export class CityView {
     const out = this.moving;
     const plain = { turn: 0, tint: WHITE, seed: 0, powered: 1, abandoned: 0, occupancy: 1 };
     out.begin();
-    this.vehicles.advance(dt, out);
+    this.below.begin();
+    this.vehicles.advance(dt, out, this.below);
+    this.below.end();
     this.spin += dt;
     for (const w of this.turbines)
       out.add("rotor", { ...plain, x: w.x, y: w.y, z: w.z + 0.12, seed: 0, turn: 0, roll: this.spin * w.speed });
@@ -548,6 +581,12 @@ export class CityView {
       });
     }
     for (const a of c.emergency?.actors ?? []) {
+      if (a.kind === "fireCrew" || a.kind === "policeCrew") {
+        const at = this.crewPost(c, a);
+        const y = surfaceHeight(c.height, at.x, at.y) * STEP;
+        out.add(a.kind, { ...plain, x: at.x, y, z: at.y, turn: 0.6, scale: 1.5 });
+        continue;
+      }
       const y = surfaceHeight(c.height, a.x, a.y) * STEP;
       const turn = a.kind === "tornado" ? this.spin * 7 : a.kind === "monster" ? Math.atan2(a.dx, a.dy) : 0.6;
       const bob = a.kind === "monster" ? Math.abs(Math.sin(this.spin * 5)) * 0.12 : 0;

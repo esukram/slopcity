@@ -536,6 +536,11 @@ input[type="number"] {
   color: var(--ink);
 }
 
+.alarm button.active {
+  background: var(--enamel);
+  color: #fff;
+}
+
 .place-sign {
   position: absolute;
   top: 0;
@@ -549,6 +554,14 @@ input[type="number"] {
     600 14px / 1.4 "Barlow Semi Condensed",
     sans-serif;
   white-space: nowrap;
+}
+
+.place-sign.station {
+  background: var(--ink);
+}
+
+.place-sign.idle {
+  background: var(--signal);
 }
 
 /* Details of one tile */
