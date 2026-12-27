@@ -98,7 +98,7 @@ export class CityView {
     this.renderer.info.autoReset = false;
     const material = createBuildingMaterial(this.shared);
     this.ground = new Ground(this.shared, this.tiles);
-    this.water = new Water(this.shared, this.tiles.height);
+    this.water = new Water(this.shared, this.tiles);
     this.streams = new Streams(this.shared);
     this.flood = new Flood(this.shared, this.tiles);
     this.light = new Daylight(this.shared);
