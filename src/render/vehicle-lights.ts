@@ -51,7 +51,6 @@ varying vec2 vPoint;
 varying float vEnd;
 varying float vWarmth;
 varying float vBrake;
-varying vec2 vRoad;
 void main() {
   int part = int(position.z);
   vec3 right = vec3(-iForward.z, 0.0, iForward.x);
@@ -70,21 +69,26 @@ void main() {
       vPoint.x = 0.5*position.x - 0.5;
       d = -rear + 0.16*vPoint.x;
     }
-    float width = mix(0.18 + min(0.05, 2.0*uPixel), 0.085, smoothstep(0.0, 1.0, abs(iRoad.w)));
-    float merge = iRoad.w < 0.0 ? 0.16*smoothstep(-0.32, 0.25, d - edge)*smoothstep(0.0, 0.22, iRoad.x) : 0.0;
+    // Narrow before an exit and ease back to full width at the end of the ramp.
+    float ramp = iRoad.w == 2.0 ? 1.0 - iRoad.x : abs(iRoad.w)*4.0*iRoad.x;
+    if (iRoad.w == 1.0) ramp = min(ramp, 4.0*(1.0 - iRoad.x));
+    float width = mix(0.18 + min(0.05, 2.0*uPixel), 0.10, smoothstep(0.0, 1.0, ramp));
+    float merge = iRoad.w < 0.0 && part < 2 ? 0.15*smoothstep(-0.17, 0.30, d - edge)*smoothstep(0.0, 0.22, iRoad.x) : 0.0;
     p += iForward.xyz * d - right * (width*vPoint.y + merge);
-    vRoad = p.xz;
     p.y += 0.019 + max(0.0, d - iRoad.x) * (iRoad.y - iForward.y);
     gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
   } else {
     vEnd = part < 5 ? 1.0 : -1.0;
     vPoint = position.xy;
-    p += iForward.xyz * (vEnd > 0.0 ? iCentre.w : -rear);
+    // On sloping ramps the model only tilts with the ramp itself.
+    vec3 heading = iForward.xyz;
+    if (abs(iRoad.w) == 1.0) heading.y = 0.3*iRoad.w;
+    p += heading * (vEnd > 0.0 ? iCentre.w : -rear);
     p += right * (part % 2 == 0 ? 0.026 : -0.026);
     p.y += 0.042 * (1.0 - 0.9*uFlatten);
     vec4 view = modelViewMatrix * vec4(p, 1.0);
     // Lamps catch the camera as the car turns.
-    float facing = vEnd * (mat3(modelViewMatrix)*iForward.xyz).z;
+    float facing = vEnd * (mat3(modelViewMatrix)*heading).z;
     float brake = vEnd < 0.0 ? vBrake : 0.0;
     vEnd *= (0.14 + 1.08*smoothstep(-0.62, 0.82, facing)) * (1.0 + 0.29*brake);
     view.xy += vPoint * clamp(3.6*uPixel, 0.055, 0.126) * (1.0 + 0.15*brake);
@@ -97,7 +101,6 @@ varying vec2 vPoint;
 varying float vEnd;
 varying float vWarmth;
 varying float vBrake;
-varying vec2 vRoad;
 void main() {
   vec3 color;
   float light;
@@ -111,9 +114,7 @@ void main() {
     float t = vPoint.x*(1.0 + 0.2*vWarmth);
     float side = abs(vPoint.y) - 0.16*(1.0 - smoothstep(0.10, 0.65, t));
     float fan = 1.0 - smoothstep(0.0, 0.25 + 0.75*t, abs(side));
-    // Headlights stand out more in the gaps between street lamps (ground-material.ts).
-    vec2 pool = 0.5 - 0.5*cos(vRoad*6.2832);
-    light = (0.74 - 0.28*pool.x*pool.y) * fan * smoothstep(0.0, 0.1, t) * (1.0 - smoothstep(0.08, 1.0, t));
+    light = (0.66 - 0.13*vBrake) * fan * smoothstep(0.0, 0.1, t) * (1.0 - smoothstep(0.08, 1.0, t));
     color = mix(vec3(1.0, 0.84, 0.62), vec3(1.0, 0.61, 0.23), vWarmth);
   } else {
     float r2 = dot(vPoint, vPoint);
@@ -141,20 +142,26 @@ void main() {
     if (i >= this.centre.count) return;
     const edge = 1 - v.t;
     const next = NEXT[v.tile * 4 + v.to];
+    const exit = v.net === "highway" && next >= 0 && maps.ramp[next] - 1 === (v.to + 2) % 4;
     // Interpolate congestion so the tail glow carries across tile boundaries.
-    const load = v.net === "road" ? maps.loadRoad[v.tile] * edge + (maps.loadRoad[next] ?? 0) * v.t : 0;
+    const here = v.net === "road" ? maps.loadRoad[v.tile] : 0;
+    const ahead = exit || (v.net === "road" && v.climb !== 1) ? (maps.loadRoad[next] ?? 0) : 0;
+    const load = here * edge + ahead * v.t;
     const brake = Math.max(2 * Math.abs(dx * dz), clamp((load - 55) / 95, 0, 0.74));
     // Bumper offsets follow wheeled() in models/structures.ts.
     this.centre.setXYZW(i, x, y, z, v.model === "car" ? 0.08 : v.model === "truck" ? 0.132 : 0.14);
+    // The slip deck inherits the terrain grade in addition to the vehicle tilt.
+    if (v.climb) {
+      const end = maps.surface(v.climb === 1 ? "highway" : "road", v.tile, x + dx * edge, z + dz * edge);
+      rise = (end - y) / Math.max(0.001, edge);
+    }
     this.forward.setXYZW(i, dx, rise, dz, brake);
-    const exit = v.net === "highway" && next >= 0 && maps.ramp[next] - 1 === (v.to + 2) % 4;
-    const ramp = exit ? v.t : v.climb * Math.min(1, edge * 4, v.climb === 1 ? v.t * 4 : 1);
     let slope = 0;
     if (edge < REACH - 0.001 && next >= 0) {
       const tip = maps.surface(v.climb === 1 ? "highway" : v.net, next, x + dx * REACH, z + dz * REACH);
       slope = (tip - y - edge * rise) / (REACH - edge) - (exit ? 0.3 : 0);
     }
-    this.road.setXYZW(i, edge, slope, v.seed, ramp);
+    this.road.setXYZW(i, edge, slope, v.seed, exit ? 2 : v.climb);
     g.instanceCount++;
   }
 }
