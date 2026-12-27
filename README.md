@@ -22,27 +22,29 @@ podman run --rm --init --security-opt label=disable -p 5173:5173 \
 ```
 
 A first town needs a power plant, a road, zones within three tiles of the road, and a power line from
-the plant to the zones. The in-game Help panel lists all keys.
+the plant to the zones. The in-game Help panel explains the basic controls.
 
 ## Check
 
 ```sh
 bun run check                     # types, lint and tests in parallel
-bun run build && bun run smoke    # plays the built game in headless Chrome (needs Node and Chrome)
-bun scripts/playtest.ts 30 7      # scripted mayor: 30 years at 7% tax, yearly summary
+bun run build && bun run smoke    # plays the built game in headless Chrome (needs Node 22.18+ and Chrome)
+bun scripts/playtest.ts 30 7      # scripted mayor: 30 years at 7% tax, periodic summaries
 bun scripts/profile.ts 60         # slowest simulation days in a 60-year-old city
 ```
+
+The smoke test looks for Chrome at `/usr/bin/google-chrome`; set `CHROME` to use another path.
 
 ## Structure
 
 | Folder | Content |
 | --- | --- |
-| `src/sim` | Pure, deterministic simulation with no browser APIs (enforced by a lint rule) |
+| `src/sim` | Pure, deterministic simulation; a lint rule forbids imports from the other layers |
 | `src/render` | Three.js scene; reads city state and never changes it |
 | `src/models` | Procedural building kit and models |
 | `src/ui`, `src/audio`, `src/app` | Interface, WebAudio sound, main loop and storage |
 | `test`, `scripts` | Tests, scripted mayor, screenshot and balance scripts |
 
-- Every player action is a `Command`: `plan()` works out cost, tiles and problems, and `apply()` commits the same plan.
-- New buildings are a row in `src/sim/catalogue.ts` and a model in `src/models/civic.ts`.
+- Every player action is a `Command`: `plan()` works out cost, tiles and problems, and `apply()` plans again on the current city and commits it.
+- New buildings are a row in `src/sim/catalogue.ts`, a model in `src/models/civic.ts` and a tool in `src/ui/tools.ts`.
 - Full architecture and simulation rules are in [docs/DESIGN.md](docs/DESIGN.md).
