@@ -240,8 +240,8 @@ export class Streams {
       const surface = Math.max(bed + lift, WATER_Y);
       const fall = Math.max(0, lastSurface - surface) * clamp((surface - WATER_Y) / 0.18, 0, 1);
       const distance = Math.hypot(x - lastX, z - lastZ);
-      const decay = 3.4 + 1.8 * hash2(Math.floor(level), seed, 7);
-      rough = Math.min(1, rough * Math.exp(-distance * decay) + fall * (5.1 + 2.7 * lip));
+      const decay = 2.9 + 3.8 * hash2(ledge, seed, 7);
+      rough = Math.min(1, rough * Math.exp(-distance * decay) + fall * (4.1 + 4.4 * lip));
       // Integrate travel time so a single moving pattern speeds up over falls and slows in pools.
       travel += distance / (0.32 + 0.72 * Math.sqrt(rough));
       lastX = x;
@@ -266,7 +266,7 @@ export class Streams {
         position.push(px, ground + (isBank ? 0.006 : depth + 0.014), pz);
         flow.push(along, v, travel, rough);
         // Carry the tributary across the receiving bank, tapering its own banks first.
-        const end = joins ? clamp((remaining - 0.16 * v * v) / 0.24, 0, 1) : 1;
+        const end = joins ? clamp((remaining - 0.05 - 0.13 * v * v) / 0.21, 0, 1) : 1;
         fade.push(opacity * end * (Math.abs(v) >= 1 ? clamp((ground - WATER_Y) / 0.12, 0, 1) : 1));
       }
       if (drop > 0.02 && y > WATER_Y) this.placeStones(x, z, dx, dz, half, s);
@@ -343,15 +343,22 @@ float eddy = vnoise(vec2(across * 1.6, travel * 2.4 - uTime * 1.7)) - 0.5;
 vec2 p = vec2(across + eddy * 0.36, travel - uTime + across * across * 0.1 + eddy * 0.09);
 float current = vnoise(p * vec2(2.4, 2.8));
 p.x += (current - 0.5) * 0.24;
-float ripple = vnoise(p * vec2(6.5, 5.0) + 4.0);
-float spray = mix(0.5, vnoise(p * vec2(9.0, 17.0) + vec2(7.0, uTime * 2.8)), detail);
+// Cross the two scales of ripples so the foam doesn't trace the noise grid.
+mat2 turn = mat2(0.8, 0.6, -0.6, 0.8);
+float ripple = vnoise(turn * (p * vec2(6.5, 5.0)) + 4.0);
+float spray = mix(0.5, vnoise((p * vec2(9.0, 17.0) + vec2(7.0, uTime * 2.8)) * turn), detail);
 float light = current * 0.5 + ripple * 0.4 + spray * 0.1;
 vec3 water = mix(vec3(0.027, 0.23, 0.32), vec3(0.09, 0.48, 0.47),
                  smoothstep(0.09, 1.04, light + edge * 0.16 + eddy * 0.18));
 water *= 1.0 - 0.17 * smoothstep(0.77, 1.0, edge);
 water = mix(water, uSky * 0.72, smoothstep(0.57, 0.84, light) * 0.29);
-float glint = smoothstep(0.79, 0.93 + uPixel, ripple * 0.64 + light * 0.36);
-water += glint * detail * (1.0 - uNight * 0.65) * (0.3 + rough * 0.12);
+#if NUM_DIR_LIGHTS > 0
+  // Favour the sunward face of a passing ripple.
+  vec2 slope = vec2(dFdx(ripple), dFdy(ripple)) / uPixel;
+  float facing = dot(-slope, directionalLights[0].direction.xy);
+  float glint = smoothstep(0.73, 1.02, light + clamp(facing * 0.012, -0.24, 0.24));
+  water += glint * detail * (1.0 - uNight * 0.65) * (0.21 + rough * 0.2);
+#endif
 water = mix(water, vec3(0.14, 0.5, 0.47), vFade.y * 0.87);
 
 // A pale wash below the lips, with white cores that gather and disperse in the current.
@@ -361,13 +368,14 @@ float plume = current * 0.33 + ripple * 0.33 + spray * 0.34 + eddy * 0.17;
 water = mix(water, vec3(0.18, 0.63, 0.65), churn * smoothstep(0.22, 0.66, plume) * 0.63);
 float froth = smoothstep(0.45, 0.72, plume + boil * 0.074) * churn;
 // Scatter bubbles along the plumes. Skew and bend their cells to avoid rows in the slower water.
-vec2 bubbles = mat2(0.8, 0.6, -0.6, 0.8) * (p * vec2(4.6, 20.0) + vec2(spray, ripple) * 0.62);
+vec2 bubbles = turn * (p * vec2(4.6, 20.0) + vec2(spray, ripple) * 0.62);
 vec2 cell = floor(bubbles);
 vec2 centre = 0.28 + 0.44 * vec2(hash12(cell), hash12(cell + 3.0));
 float radius = 0.42 * hash12(cell + 8.0) - 0.13;
 float aa = clamp(0.5 * length(fwidth(bubbles)), 0.01, 0.25);
 float bubble = 1.0 - smoothstep(radius - aa, radius + aa, length(fract(bubbles) - centre));
-float white = max(froth * (0.55 + 0.45 * spray), bubble * rough * detail * smoothstep(0.18, 0.53, plume));
+bubble *= smoothstep(0.15, 1.0, rough) * detail * smoothstep(0.18, 0.53, plume);
+float white = max(froth * (0.55 + 0.45 * spray), bubble);
 water = mix(water, vec3(0.88, 0.99, 0.96), white);
 
 float grain = vnoise(vec2(along * 11.0, across * 5.0));
