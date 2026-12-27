@@ -8,10 +8,10 @@ import { serialise } from "../src/sim/save.ts";
 import { step } from "../src/sim/step.ts";
 
 /**
- * Usage: bun scripts/showcase.ts out.isoburg [seed]. Builds a city file that contains every building
+ * Usage: bun scripts/showcase.ts out.slopcity [seed]. Builds a city file that contains every building
  * and every kind of structure, and prints where they are.
  */
-const [out = "shots/showcase.isoburg", seed = "4"] = process.argv.slice(2);
+const [out = "shots/showcase.slopcity", seed = "4"] = process.argv.slice(2);
 const c = createCity(
   { name: "Musterstadt", difficulty: "easy", startYear: 2050, seed: 1 },
   generateLand({ seed: Number(seed), hills: 0.75, water: 0.45, trees: 0.5 }),

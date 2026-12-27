@@ -25,7 +25,7 @@ import { MapInput } from "./input.ts";
 import { Session } from "./session.ts";
 import * as storage from "./storage.ts";
 
-const SETTINGS_KEY = "isoburg-settings";
+const SETTINGS_KEY = "slop-city-settings";
 const settings: Settings = { sound: true, music: false, daylight: "auto" };
 try {
   Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}"));
@@ -505,9 +505,9 @@ async function start(): Promise<void> {
 /** For the smoke test and for bug reports from the browser console. */
 declare global {
   interface Window {
-    isoburg: { session: Session; view: CityView; open: (c: City) => void; hash: () => number };
+    slopCity: { session: Session; view: CityView; open: (c: City) => void; hash: () => number };
   }
 }
-window.isoburg = { session, view, open: openCity, hash: () => hashCity(session.city) };
+window.slopCity = { session, view, open: openCity, hash: () => hashCity(session.city) };
 
 void start();

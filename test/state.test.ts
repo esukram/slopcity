@@ -75,6 +75,6 @@ describe("state", () => {
     expect(() => deserialise(broken((c) => c.tunnels.push({ net: 1, a: 5, b: 300 })))).toThrow("damaged");
     const bytes = serialise(new Mayor(5).city);
     expect(() => deserialise(bytes.slice(0, bytes.length - 40))).toThrow("damaged");
-    expect(() => deserialise(new Uint8Array(100))).toThrow("not an Isoburg city");
+    expect(() => deserialise(new Uint8Array(100))).toThrow("not a Slop City file");
   });
 });

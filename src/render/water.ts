@@ -77,7 +77,7 @@ water = mix(water, vec3(0.86, 0.93, 0.92), clamp(surf, 0.0, 1.0));
 diffuseColor = vec4(water, mix(0.62, 0.95, smoothstep(0.0, 0.8, depth)) * (1.0 - uUnderground * 0.7));`,
       );
   };
-  material.customProgramCacheKey = () => "isoburg-water";
+  material.customProgramCacheKey = () => "slop-city-water";
   return material;
 }
 
@@ -154,6 +154,6 @@ water = mix(water, vec3(0.8, 0.86, 0.84), smoothstep(0.3, 0.16, reach) * 0.55);
 diffuseColor = vec4(water, 0.86 * smoothstep(0.02, 0.16, reach));`,
       );
   };
-  material.customProgramCacheKey = () => "isoburg-flood";
+  material.customProgramCacheKey = () => "slop-city-flood";
   return material;
 }

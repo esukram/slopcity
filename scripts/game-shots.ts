@@ -4,7 +4,7 @@ import { launch, serve } from "./browser.ts";
 
 /**
  * Opens the built game, optionally loads a city file, runs small scripts in the page and takes
- * screenshots. Usage: node scripts/game-shots.ts city.isoburg|- name=js [name=js ...]
+ * screenshots. Usage: node scripts/game-shots.ts city.slopcity|- name=js [name=js ...]
  */
 const [file, ...shots] = process.argv.slice(2);
 const { url, server } = await serve(process.env.DIST ?? "dist");
@@ -28,7 +28,7 @@ page.on(
 );
 page.on("pageerror", (e) => console.log("pageerror", String(e)));
 await page.goto(url);
-await page.waitForFunction(() => "isoburg" in window);
+await page.waitForFunction(() => "slopCity" in window);
 await frames(3);
 if (file !== "-") {
   const input = await page.evaluateHandle(() => {
@@ -39,7 +39,7 @@ if (file !== "-") {
     return document.querySelector<HTMLInputElement>("input[type=file]");
   });
   await (input.asElement() as unknown as { uploadFile(p: string): Promise<void> }).uploadFile(file);
-  await page.waitForFunction(() => window.isoburg.session.city.founded, { timeout: 20_000 });
+  await page.waitForFunction(() => window.slopCity.session.city.founded, { timeout: 20_000 });
   console.log("loaded", (await readFile(file)).length, "bytes");
 }
 for (const shot of shots) {

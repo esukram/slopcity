@@ -7,4 +7,4 @@ const server = Bun.serve({
   development: true,
   routes: { "/": index },
 });
-console.log(`Isoburg runs on ${server.url}`);
+console.log(`Slop City runs on ${server.url}`);

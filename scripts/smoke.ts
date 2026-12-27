@@ -29,7 +29,7 @@ async function press(page: Page, label: string): Promise<void> {
 
 async function cameraAtRest(page: Page): Promise<void> {
   await page.waitForFunction(() => {
-    const { camera } = window.isoburg.view;
+    const { camera } = window.slopCity.view;
     const before = camera.zoom;
     return new Promise<boolean>((done) => {
       requestAnimationFrame(() => requestAnimationFrame(() => done(Math.abs(camera.zoom - before) < 0.01)));
@@ -60,17 +60,19 @@ try {
   page.on("pageerror", (e) => problems.push(String(e)));
   page.on("console", (m) => m.type() === "error" && !m.text().includes("404") && problems.push(m.text().slice(0, 400)));
   await page.goto(url);
-  await page.waitForFunction(() => "isoburg" in window && document.querySelector(".panel:not([hidden])"), PATIENCE);
+  await page.waitForFunction(() => "slopCity" in window && document.querySelector(".panel:not([hidden])"), PATIENCE);
 
   await chooseLand(page);
   await press(page, "Shape the land");
   await press(page, "Found the city");
   check(
-    await page.evaluate(() => window.isoburg.session.city.founded && window.isoburg.session.city.name === "Smokestadt"),
+    await page.evaluate(
+      () => window.slopCity.session.city.founded && window.slopCity.session.city.name === "Smokestadt",
+    ),
     "a new city is founded from the start panel",
   );
   await page.keyboard.press("Space");
-  check(await page.evaluate(() => window.isoburg.session.speed === 0), "space pauses the game");
+  check(await page.evaluate(() => window.slopCity.session.speed === 0), "space pauses the game");
 
   await page.keyboard.press("r");
   await page.mouse.move(470, 330);
@@ -78,13 +80,13 @@ try {
   await page.mouse.move(600, 400, { steps: 4 });
   const priced = await page.evaluate(() => document.querySelector(".hint")?.textContent ?? "");
   await page.mouse.up();
-  const roads = await page.evaluate(() => window.isoburg.session.city.surface.reduce((n, s) => n + (s & 1), 0));
+  const roads = await page.evaluate(() => window.slopCity.session.city.surface.reduce((n, s) => n + (s & 1), 0));
   check(/\$\d+/.test(priced), `dragging a road shows its price (${priced})`);
   check(roads > 3, `the drag builds a road (${roads} tiles)`);
   await page.keyboard.press("Escape");
 
   const refused = await page.evaluate(() => {
-    const { session } = window.isoburg;
+    const { session } = window.slopCity;
     const failed: string[] = [];
     const run = (cmd: Parameters<typeof session.run>[0]) => {
       const p = session.run(cmd);
@@ -100,13 +102,13 @@ try {
   });
   check(refused.length === 0, `the starter town is accepted ${refused.join("; ")}`);
   await page.keyboard.press("4");
-  await page.waitForFunction(() => window.isoburg.session.city.stats.people > 60, PATIENCE);
+  await page.waitForFunction(() => window.slopCity.session.city.stats.people > 60, PATIENCE);
   await page.keyboard.press("Space");
   check(true, "people move in");
 
   // Fight a fire with the mouse.
   const fire = await page.evaluate(() => {
-    const { session, view } = window.isoburg;
+    const { session, view } = window.slopCity;
     session.run({ type: "disaster", kind: "fire" });
     session.speed = 0;
     const t = session.city.burning.findIndex((b) => b > 0);
@@ -122,14 +124,14 @@ try {
     return b !== undefined;
   }, PATIENCE);
   await cameraAtRest(page);
-  const spot = await page.evaluate((at) => window.isoburg.view.project(at.x, at.y), fire);
+  const spot = await page.evaluate((at) => window.slopCity.view.project(at.x, at.y), fire);
   await page.mouse.click(spot.x, spot.y);
   check(
-    await page.evaluate(() => window.isoburg.session.city.emergency?.actors.length === 1),
+    await page.evaluate(() => window.slopCity.session.city.emergency?.actors.length === 1),
     "clicking a fire sends a crew there",
   );
   await page.keyboard.press("Space");
-  await page.waitForFunction(() => !window.isoburg.session.city.emergency, PATIENCE);
+  await page.waitForFunction(() => !window.slopCity.session.city.emergency, PATIENCE);
   await page.keyboard.press("Space");
 
   await press(page, "City");
@@ -138,11 +140,11 @@ try {
     () => [...document.querySelectorAll(".panel .note")].some((n) => n.textContent === "Saved."),
     PATIENCE,
   );
-  const before = await page.evaluate(() => window.isoburg.hash());
+  const before = await page.evaluate(() => window.slopCity.hash());
   await page.goto("about:blank");
   await page.goto(url);
-  await page.waitForFunction(() => "isoburg" in window && window.isoburg.session.city.founded, PATIENCE);
-  const after = await page.evaluate(() => window.isoburg.hash());
+  await page.waitForFunction(() => "slopCity" in window && window.slopCity.session.city.founded, PATIENCE);
+  const after = await page.evaluate(() => window.slopCity.hash());
   check(before === after, "the reloaded city is identical");
 
   // A second city with the same settings must not touch the saves of the first.
@@ -167,7 +169,7 @@ try {
   check(twins === 1, "the second city really has the same name");
   check(manual === 2, `both cities keep their own save (${manual})`);
   const vortex = await page.evaluate(() => {
-    const { session, view, hash } = window.isoburg;
+    const { session, view, hash } = window.slopCity;
     // The empty city has no buildings, so the storm starts in the centre.
     view.camera.centreOn(64, 64);
     view.camera.setZoom(80);

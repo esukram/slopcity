@@ -2,7 +2,7 @@ import type { City } from "../sim/city.ts";
 import { yearOf } from "../sim/city.ts";
 import { deserialise, serialise } from "../sim/save.ts";
 
-const DB = "isoburg";
+const DB = "slop-city";
 const STORE = "cities";
 const AUTO = "auto:";
 export const autosaveId = (c: City): string => `${AUTO}${c.origin}`;
@@ -94,7 +94,7 @@ export async function exportFile(c: City): Promise<void> {
   const url = URL.createObjectURL(new Blob([await pack(c)], { type: "application/octet-stream" }));
   const a = document.createElement("a");
   a.href = url;
-  a.download = `${c.name.replace(/[^\p{L}\p{N}]+/gu, "-")}-${yearOf(c)}.isoburg`;
+  a.download = `${c.name.replace(/[^\p{L}\p{N}]+/gu, "-")}-${yearOf(c)}.slopcity`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }

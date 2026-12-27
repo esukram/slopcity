@@ -190,6 +190,6 @@ float stones = smoothstep(0.76, 0.83, vnoise(vec2(along * 3.0, y * 7.0)));
 diffuseColor.rgb = soil * (0.92 + 0.14 * vnoise(vec2(along * 5.0, y * 9.0))) + stones * 0.06;`,
       );
   };
-  material.customProgramCacheKey = () => "isoburg-soil";
+  material.customProgramCacheKey = () => "slop-city-soil";
   return material;
 }

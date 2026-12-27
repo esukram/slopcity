@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "isoburg",
+      "name": "slop-city",
       "dependencies": {
         "three": "0.188.0",
       },

@@ -326,6 +326,6 @@ float shore = (1.0 - smoothstep(1.05, 1.55, edge + (grain - 0.5) * 0.25)) * mix(
 diffuseColor = vec4(mix(bank, water, wet), max(wet, shore) * vFade);`,
       );
   };
-  material.customProgramCacheKey = () => "isoburg-stream";
+  material.customProgramCacheKey = () => "slop-city-stream";
   return material;
 }

@@ -151,6 +151,6 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(grey * 0.55 + 0.12), uFlatten * 0.
 totalEmissiveRadiance += glow;`,
       );
   };
-  material.customProgramCacheKey = () => "isoburg-building";
+  material.customProgramCacheKey = () => "slop-city-building";
   return material;
 }

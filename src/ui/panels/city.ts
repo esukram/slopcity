@@ -162,7 +162,7 @@ export class CityPanel extends Panel {
       box.addEventListener("change", () => set(box.checked));
       return el("label", { class: "check" }, box, label);
     };
-    const file = el("input", { attrs: { type: "file", accept: ".isoburg", hidden: "" } });
+    const file = el("input", { attrs: { type: "file", accept: ".slopcity", hidden: "" } });
     file.addEventListener("change", () => {
       const f = file.files?.[0];
       file.value = "";

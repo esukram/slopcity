@@ -53,8 +53,8 @@ export function serialise(c: City): Uint8Array<ArrayBuffer> {
 
 export function deserialise(bytes: Uint8Array): City {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (bytes.length < 12 || view.getUint32(0, true) !== MAGIC) throw new Error("This is not an Isoburg city");
-  if (view.getUint32(4, true) > VERSION) throw new Error("This city comes from a newer version of Isoburg");
+  if (bytes.length < 12 || view.getUint32(0, true) !== MAGIC) throw new Error("This is not a Slop City file");
+  if (view.getUint32(4, true) > VERSION) throw new Error("This city comes from a newer version of Slop City");
   const blank = createCity(
     { name: "", difficulty: "easy", startYear: 1900, seed: 1 },
     { height: new Uint8Array(129 * 129), trees: new Uint8Array(TILES), stream: new Uint8Array(TILES) },

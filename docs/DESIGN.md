@@ -1,4 +1,4 @@
-# Isoburg (working title): design
+# Slop City: design
 
 Status: revision 4, final after three council rounds (8/10 from each delegate).
 

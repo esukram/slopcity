@@ -260,6 +260,6 @@ diffuseColor.rgb = ground;`,
 totalEmissiveRadiance += glow;`,
       );
   };
-  material.customProgramCacheKey = () => "isoburg-ground";
+  material.customProgramCacheKey = () => "slop-city-ground";
   return material;
 }
