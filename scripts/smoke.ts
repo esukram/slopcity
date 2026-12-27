@@ -1,0 +1,136 @@
+import type { Page } from "puppeteer-core";
+import { launch, serve } from "./browser.ts";
+
+/**
+ * Plays the built game in headless Chrome with real mouse and keyboard input: new city, road by
+ * dragging, town, save, reload. Fails if the reloaded city differs in any byte.
+ */
+const PATIENCE = { timeout: 60_000 };
+const { url, server } = await serve(process.env.DIST ?? "dist");
+const browser = await launch();
+const problems: string[] = [];
+
+function check(ok: boolean, what: string): void {
+  console.log(`${ok ? "ok  " : "FAIL"} ${what}`);
+  if (!ok) problems.push(what);
+}
+
+/** Clicks a visible button, waiting until it appears. */
+async function press(page: Page, label: string): Promise<void> {
+  const click = (text: string) => {
+    const b = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+      (n) => n.textContent?.trim() === text && n.offsetParent,
+    );
+    b?.click();
+    return b !== undefined;
+  };
+  await page.waitForFunction(click, PATIENCE, label);
+}
+
+/** A flat, dry map makes the mouse positions independent of the landscape. */
+async function chooseLand(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const set = (label: string, value: string) => {
+      const input = document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`);
+      if (!input) throw new Error(`no input ${label}`);
+      input.value = value;
+      input.dispatchEvent(new Event("input"));
+    };
+    set("Map number", "7");
+    set("Hills", "0");
+    set("Water", "0");
+    set("Name", "Smokestadt");
+  });
+}
+
+try {
+  const page = await browser.newPage();
+  // Small and without high pixel density: software rendering is slow.
+  await page.setViewport({ width: 960, height: 640 });
+  page.on("pageerror", (e) => problems.push(String(e)));
+  page.on("console", (m) => m.type() === "error" && !m.text().includes("404") && problems.push(m.text().slice(0, 400)));
+  await page.goto(url);
+  await page.waitForFunction(() => "isoburg" in window && document.querySelector(".panel:not([hidden])"), PATIENCE);
+
+  await chooseLand(page);
+  await press(page, "Shape the land");
+  await press(page, "Found the city");
+  check(
+    await page.evaluate(() => window.isoburg.session.city.founded && window.isoburg.session.city.name === "Smokestadt"),
+    "a new city is founded from the start panel",
+  );
+  await page.keyboard.press("Space");
+  check(await page.evaluate(() => window.isoburg.session.speed === 0), "space pauses the game");
+
+  await page.keyboard.press("r");
+  await page.mouse.move(470, 330);
+  await page.mouse.down();
+  await page.mouse.move(600, 400, { steps: 4 });
+  const priced = await page.evaluate(() => document.querySelector(".hint")?.textContent ?? "");
+  await page.mouse.up();
+  const roads = await page.evaluate(() => window.isoburg.session.city.surface.reduce((n, s) => n + (s & 1), 0));
+  check(/\$\d+/.test(priced), `dragging a road shows its price (${priced})`);
+  check(roads > 3, `the drag builds a road (${roads} tiles)`);
+  await page.keyboard.press("Escape");
+
+  const refused = await page.evaluate(() => {
+    const { session } = window.isoburg;
+    const failed: string[] = [];
+    const run = (cmd: Parameters<typeof session.run>[0]) => {
+      const p = session.run(cmd);
+      if (!p.ok) failed.push(`${JSON.stringify(cmd)}: ${p.reason}`);
+    };
+    run({ type: "place", key: "coal", x: 20, y: 20 });
+    run({ type: "line", net: "road", ax: 20, ay: 30, bx: 50, by: 30 });
+    run({ type: "line", net: "line", ax: 22, ay: 24, bx: 22, by: 29 });
+    run({ type: "line", net: "line", ax: 22, ay: 30, bx: 22, by: 31 });
+    run({ type: "zone", zone: 1, ax: 22, ay: 31, bx: 34, by: 33 });
+    run({ type: "zone", zone: 3, ax: 35, ay: 31, bx: 44, by: 33 });
+    return failed;
+  });
+  check(refused.length === 0, `the starter town is accepted ${refused.join("; ")}`);
+  await page.keyboard.press("4");
+  await page.waitForFunction(() => window.isoburg.session.city.stats.people > 60, PATIENCE);
+  await page.keyboard.press("Space");
+  check(true, "people move in");
+
+  await press(page, "City");
+  await press(page, "Save");
+  await page.waitForFunction(
+    () => [...document.querySelectorAll(".panel .note")].some((n) => n.textContent === "Saved."),
+    PATIENCE,
+  );
+  const before = await page.evaluate(() => window.isoburg.hash());
+  await page.goto("about:blank");
+  await page.goto(url);
+  await page.waitForFunction(() => "isoburg" in window && window.isoburg.session.city.founded, PATIENCE);
+  const after = await page.evaluate(() => window.isoburg.hash());
+  check(before === after, "the reloaded city is identical");
+
+  // A second city with the same settings must not touch the saves of the first.
+  await press(page, "City");
+  await press(page, "New city");
+  await page.waitForFunction(() => document.querySelector('input[aria-label="Map number"]'), PATIENCE);
+  await chooseLand(page);
+  await press(page, "Shape the land");
+  await press(page, "Found the city");
+  await press(page, "City");
+  await press(page, "Save");
+  await page.waitForFunction(() => document.querySelectorAll(".slots li button").length >= 6, PATIENCE);
+  const manual = await page.evaluate(
+    () =>
+      [...document.querySelectorAll(".slots li strong")].filter((n) => !n.textContent?.includes("automatic")).length,
+  );
+  const twins = await page.evaluate(
+    () =>
+      new Set([...document.querySelectorAll(".slots li strong")].map((n) => n.textContent?.replace(" (automatic)", "")))
+        .size,
+  );
+  check(twins === 1, "the second city really has the same name");
+  check(manual === 2, `both cities keep their own save (${manual})`);
+  check(problems.length === 0, `no errors in the console ${problems.join("; ")}`);
+} finally {
+  await browser.close();
+  server.close();
+}
+process.exit(problems.length ? 1 : 0);

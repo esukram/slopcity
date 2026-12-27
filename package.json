@@ -1,0 +1,27 @@
+{
+  "name": "isoburg",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun scripts/dev.ts",
+    "build": "bun build ./index.html --outdir dist --minify --sourcemap=linked",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check .",
+    "test": "bun test",
+    "check": "sh scripts/check.sh",
+    "smoke": "node scripts/smoke.ts"
+  },
+  "dependencies": {
+    "three": "0.188.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.12",
+    "@fontsource/barlow": "6.0.1",
+    "@fontsource/barlow-semi-condensed": "6.0.1",
+    "@types/bun": "1.5.0",
+    "@types/three": "0.188.0",
+    "puppeteer-core": "26.3.0",
+    "typescript": "7.1.2"
+  }
+}

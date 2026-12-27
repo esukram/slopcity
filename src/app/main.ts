@@ -1,0 +1,488 @@
+import { Music } from "../audio/music.ts";
+import { Sound, type SoundName } from "../audio/sound.ts";
+import { hasModel } from "../models/catalogue.ts";
+import { CityView } from "../render/city-view.ts";
+import { renderThumbnails } from "../render/thumbnails.ts";
+import { CATALOGUE } from "../sim/catalogue.ts";
+import type { City } from "../sim/city.ts";
+import type { Command } from "../sim/commands.ts";
+import type { CityEvent } from "../sim/events.ts";
+import { tileAt } from "../sim/grid.ts";
+import { hashCity } from "../sim/save.ts";
+import { button, el, money } from "../ui/dom.ts";
+import { EmergencyBanner } from "../ui/emergency.ts";
+import { Hud } from "../ui/hud.ts";
+import { Minimap } from "../ui/minimap.ts";
+import { Newsroom, type Story } from "../ui/news.ts";
+import type { Panel } from "../ui/panel.ts";
+import { BudgetPanel } from "../ui/panels/budget.ts";
+import { CityPanel, HelpPanel, NewCityPanel, type Settings } from "../ui/panels/city.ts";
+import { AdvisorPanel, GraphPanel, NewsPanel, OrdinancePanel } from "../ui/panels/info.ts";
+import { inspect } from "../ui/query.ts";
+import { Toolbar } from "../ui/toolbar.ts";
+import { QUERY, SIGN, type Tile, type Tool } from "../ui/tools.ts";
+import { MapInput } from "./input.ts";
+import { Session } from "./session.ts";
+import * as storage from "./storage.ts";
+
+const SETTINGS_KEY = "isoburg-settings";
+const settings: Settings = { sound: true, music: false, daylight: "auto" };
+try {
+  Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}"));
+} catch {
+  // Without storage the defaults apply.
+}
+
+const canvas = document.querySelector("canvas")!;
+const ui = document.querySelector<HTMLElement>("#ui")!;
+const view = new CityView(canvas);
+const sound = new Sound();
+const music = new Music();
+
+let pictures = new Map<string, string>();
+
+// ---- Session -----------------------------------------------------------------------------------
+
+const newCity = new NewCityPanel((c) => openCity(c, false));
+const session = new Session(newCity.create());
+const newsroom = new Newsroom(() => session.city, announce);
+
+const BUILT_SOUND: Partial<Record<string, SoundName>> = {
+  zone: "zone",
+  line: "zap",
+  pipe: "water",
+  stream: "water",
+  trees: "trees",
+};
+
+session.listen((e) => {
+  newsroom.hear(e);
+  playEvent(e);
+  if (e.type === "demolished") view.dust(e.x, e.y);
+  if (e.type === "disasterStarted") {
+    showPlace({ x: e.x, y: e.y });
+    if (session.speed === 0) hud.setSpeed(2);
+  }
+  if (e.type === "yearEnded") {
+    void autosave();
+    if (!session.city.autoBudget) {
+      resumeSpeed = session.speed;
+      hud.setSpeed(0);
+      budget.open();
+    }
+  }
+});
+
+/** Every city has its own automatic slot. Returns false when the browser refuses to store it. */
+async function autosave(): Promise<boolean> {
+  const { city } = session;
+  if (!city.founded) return true;
+  try {
+    await storage.save(city, storage.autosaveId(city));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Keeps the running city before another one takes its place. */
+async function leaveCity(next: () => void): Promise<void> {
+  if ((await autosave()) || confirm(`${session.city.name} could not be saved. Leave it anyway?`)) next();
+}
+
+function playEvent(e: CityEvent): void {
+  if (e.type === "built") sound.play(BUILT_SOUND[e.what] ?? "build");
+  else if (e.type === "terrain") sound.play("land");
+  else if (e.type === "demolished") sound.play("dig");
+  else if (e.type === "disasterStarted") sound.play("alarm");
+  else if (e.type === "milestone") sound.play("fanfare");
+  else if (e.type === "blackout" || e.type === "plantRetired") sound.play("zap");
+  else if (e.type === "fireSpread" && Math.random() < 0.1) sound.play("crash");
+}
+
+function openCity(c: City, resume = true): void {
+  session.open(c);
+  newsroom.reset();
+  toasts.replaceChildren();
+  view.open(c);
+  toolbar.closeFlyout();
+  toolbar.select(QUERY);
+  hud.setSpeed(0);
+  resumeSpeed = 0;
+  for (const p of panels) if (resume || p !== newCity) p.reset();
+  card.hidden = true;
+  refreshUi();
+  if (resume)
+    announce({ date: "", headline: `Welcome back to ${c.name}`, text: "Time stands still until you choose a speed." });
+}
+
+// ---- Panels and HUD ----------------------------------------------------------------------------
+
+let resumeSpeed = 0;
+const jump = (x: number, y: number) => view.camera.centreOn(x + 0.5, y + 0.5);
+const budget = new BudgetPanel(session);
+const ordinances = new OrdinancePanel(session);
+const graphs = new GraphPanel(session);
+const advisors = new AdvisorPanel(session, (key) => minimap.show(key));
+const news = new NewsPanel(session, newsroom, jump);
+const help = new HelpPanel();
+const cityPanel = new CityPanel(session, {
+  open: (c) => leaveCity(() => openCity(c)),
+  newCity: () => void leaveCity(() => newCity.open()),
+  settings,
+  onSettings: applySettings,
+});
+const panels: Panel[] = [budget, ordinances, graphs, advisors, news, help, cityPanel, newCity];
+
+const closeBudget = budget.close.bind(budget);
+budget.close = () => {
+  closeBudget();
+  if (resumeSpeed) hud.setSpeed(resumeSpeed);
+  resumeSpeed = 0;
+};
+
+const hud = new Hud(session, [
+  { name: "Budget", icon: "budget", open: () => budget.toggle() },
+  { name: "Ordinances", icon: "rules", open: () => ordinances.toggle() },
+  { name: "Advisors", icon: "people", open: () => advisors.toggle() },
+  { name: "Newspaper", icon: "news", open: () => news.toggle() },
+  { name: "History", icon: "graph", open: () => graphs.toggle() },
+  { name: "City", icon: "city", open: () => cityPanel.toggle() },
+]);
+
+const minimap = new Minimap(session, view, applyMode, () => help.toggle());
+const toolbar = new Toolbar(
+  () => session.city,
+  () => {
+    if (pictures.size === 0) {
+      const models = CATALOGUE.filter((t) => !t.zone && hasModel(t.key)).map((t) => ({ key: t.key, size: t.size }));
+      pictures = renderThumbnails(models, 112);
+    }
+    return pictures;
+  },
+  () => {
+    hovered = null;
+    clearPreview();
+    applyMode();
+    describeTool();
+  },
+);
+
+const hint = el("p", { class: "hint", attrs: { role: "status" } });
+const card = el("section", { class: "card", attrs: { "aria-label": "Details" } });
+card.hidden = true;
+const toasts = el("div", { class: "toasts", attrs: { role: "log" } });
+const signs = el("div", { class: "signs" });
+const founding = el("div", { class: "founding" });
+const alarm = new EmergencyBanner(
+  session,
+  showPlace,
+  (crew) => toolbar.select(crewTool(crew, crew === "fireCrew" ? "Fire crew" : "Police")),
+  () => {
+    if (toolbar.tool.key.endsWith("Crew")) toolbar.select(QUERY);
+  },
+);
+founding.append(
+  el("p", {}, "Shape the land for free. Raise hills, dig bays, let streams run."),
+  button("Other map", () => newCity.open()),
+  button(
+    "Found the city",
+    () => {
+      if (!session.run({ type: "found" }).ok) return;
+      sound.play("fanfare");
+      hud.setSpeed(2);
+      refreshUi();
+      announce({
+        date: "",
+        headline: `${session.city.name} is founded`,
+        text: "Start with a power plant, a road and a few zones. The help panel explains the rest.",
+      });
+    },
+    { class: "primary" },
+  ),
+);
+ui.append(
+  signs,
+  hud.root,
+  toolbar.root,
+  minimap.root,
+  hint,
+  card,
+  toasts,
+  founding,
+  alarm.root,
+  ...panels.map((p) => p.root),
+);
+
+function applySettings(): void {
+  sound.enabled = settings.sound;
+  if (settings.music) music.start(sound.unlock());
+  else music.stop();
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  } catch {
+    // Settings then last for this visit only.
+  }
+}
+
+function applyMode(): void {
+  const underground = minimap.underground || toolbar.tool.underground === true;
+  view.setMode(underground ? "none" : minimap.overlay, underground);
+  minimap.mark(underground);
+}
+
+function announce(s: Story): void {
+  const { at } = s;
+  const toast = el(
+    "article",
+    { class: s.urgent ? "toast urgent" : "toast" },
+    el("h3", {}, s.headline),
+    el("p", {}, s.text),
+    at ? button("Go there", () => jump(at.x, at.y), { class: "quiet" }) : null,
+  );
+  toasts.append(toast);
+  while (toasts.children.length > 3) toasts.firstElementChild?.remove();
+  setTimeout(() => toast.remove(), s.urgent ? 14_000 : 9000);
+}
+
+// ---- Tools -------------------------------------------------------------------------------------
+
+/** What the preview shows, and the state of the city it was made for. */
+let hovered: { at: Tile; drag: Tile | null; stamp: string } | null = null;
+const stamp = () => `${session.city.revision}/${session.city.steps}`;
+
+function clearPreview(): void {
+  hovered = null;
+  view.ghost = null;
+  view.setMarks({ tiles: [], refused: [] });
+}
+
+function describeTool(): void {
+  const { tool } = toolbar;
+  hint.className = "hint";
+  hint.textContent = tool.price ? `${tool.name}: ${tool.price}. ${tool.hint}` : tool.hint;
+}
+
+function commandFor(tool: Tool, from: Tile, to: Tile): Command | null {
+  return tool.command ? tool.command(tool.gesture === "point" ? to : from, to) : null;
+}
+
+/** Works the plan out again and shows its tiles, price or reason. */
+function preview(at: Tile, drag: Tile | null): void {
+  const { tool } = toolbar;
+  const cmd = commandFor(tool, drag ?? at, at);
+  const plan = cmd ? session.plan(cmd) : null;
+  hovered = { at, drag, stamp: stamp() };
+  if (!plan) {
+    view.setMarks({ tiles: [tileAt(at.x, at.y)], refused: [] });
+    return;
+  }
+  view.setMarks({ tiles: plan.tiles, refused: plan.refused });
+  const b = tool.building;
+  if (b && cmd?.type === "place")
+    view.ghost = { key: b.key, x: cmd.x + b.size / 2, y: cmd.y + b.size / 2, size: b.size, ok: plan.ok };
+  hint.className = plan.ok ? "hint good" : "hint bad";
+  const price = plan.cost > 0 ? money(plan.cost) : "Free";
+  hint.textContent = plan.ok
+    ? `${tool.name}: ${price}`
+    : `${tool.name}: ${plan.reason}${plan.cost > 0 ? ` (${price})` : ""}`;
+}
+
+const input = new MapInput(canvas, view, {
+  hover(at, drag) {
+    if (!at) {
+      clearPreview();
+      describeTool();
+      return;
+    }
+    const same =
+      hovered && hovered.at.x === at.x && hovered.at.y === at.y && hovered.drag === drag && hovered.stamp === stamp();
+    if (!same) preview(at, drag);
+  },
+  use(from, to) {
+    const { tool } = toolbar;
+    if (tool.key === QUERY.key) {
+      showCard(to);
+      return;
+    }
+    if (tool.key === SIGN.key) {
+      askSign(to);
+      return;
+    }
+    const cmd = commandFor(tool, from, to);
+    if (!cmd) return;
+    const result = session.run(cmd);
+    if (!result.ok) sound.play("error");
+    preview(to, null);
+    refreshUi();
+  },
+  cancel() {
+    clearPreview();
+    describeTool();
+  },
+});
+
+function askSign(at: Tile): void {
+  const old = session.city.signs.find((s) => s.x === at.x && s.y === at.y);
+  const text = prompt("Text for the sign", old?.text ?? "");
+  if (text !== null) session.run({ type: "sign", x: at.x, y: at.y, text });
+}
+
+let inspected: Tile | null = null;
+function showCard(at: Tile | null): void {
+  inspected = at;
+  card.hidden = at === null;
+  if (at) sound.play("click");
+  refreshCard();
+}
+
+function refreshCard(): void {
+  if (!inspected) return;
+  const r = inspect(session.city, tileAt(inspected.x, inspected.y));
+  card.replaceChildren(
+    el(
+      "header",
+      {},
+      el("h2", {}, r.title),
+      button("Close", () => showCard(null), { class: "quiet" }),
+    ),
+    r.problem ? el("p", { class: "problem" }, r.problem) : "",
+    el("dl", {}, ...r.facts.flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)])),
+    r.note ? el("p", { class: "note" }, r.note) : "",
+  );
+}
+
+// ---- Emergencies -------------------------------------------------------------------------------
+
+const crewTool = (crew: "fireCrew" | "policeCrew", name: string): Tool => ({
+  key: crew,
+  name,
+  hint: "Click where the crew is needed. When all are out, the first one moves.",
+  price: "",
+  gesture: "point",
+  command: (_, at) => ({ type: "dispatch", crew, x: at.x, y: at.y }),
+});
+
+/** Moves the camera to a tile and close enough to see what happens there. */
+function showPlace(at: Tile): void {
+  jump(at.x, at.y);
+  view.camera.zoomAtLeast(38);
+}
+
+// ---- Frame loop --------------------------------------------------------------------------------
+
+function refreshUi(): void {
+  hud.refresh();
+  toolbar.refresh();
+  minimap.refresh();
+  refreshCard();
+  alarm.refresh();
+  founding.hidden = session.city.founded || newCity.isOpen;
+  for (const p of panels) if (p.isOpen) p.refresh();
+}
+
+function refreshSigns(): void {
+  const list = session.city.signs;
+  while (signs.children.length > list.length) signs.lastElementChild?.remove();
+  while (signs.children.length < list.length) signs.append(el("span", { class: "place-sign" }));
+  list.forEach((s, i) => {
+    const node = signs.children[i] as HTMLElement;
+    if (node.textContent !== s.text) node.textContent = s.text;
+    const p = view.project(s.x + 0.5, s.y + 0.5, 0.9);
+    node.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) translate(-50%, -100%)`;
+  });
+}
+
+const HOURS = { day: 12, evening: 18.7, night: 23 } as const;
+/** One cosmetic day takes six minutes and starts in the morning. */
+const hourAt = (seconds: number): number =>
+  settings.daylight === "auto" ? (9 + (seconds / 360) * 24) % 24 : HOURS[settings.daylight];
+
+let last = performance.now();
+let clock = 0;
+let sinceSync = 0;
+let sinceUi = 0;
+
+function frame(now: number): void {
+  const dt = Math.min(0.1, (now - last) / 1000);
+  last = now;
+  clock += dt;
+  sinceSync += dt;
+  sinceUi += dt;
+  input.update(dt);
+  session.advance(dt);
+  if (session.changed && (sinceSync > 0.25 || session.speed === 0 || session.city.emergency)) {
+    view.sync(session.treesChanged);
+    session.changed = false;
+    session.treesChanged = false;
+    sinceSync = 0;
+  }
+  if (sinceUi > 0.25) {
+    sinceUi = 0;
+    refreshUi();
+    input.refresh();
+  }
+  view.render(dt, hourAt(clock), session.speed > 0 || !session.city.founded);
+  refreshSigns();
+  minimap.drawFrame();
+  requestAnimationFrame(frame);
+}
+
+function resize(): void {
+  view.resize(innerWidth, innerHeight, devicePixelRatio);
+}
+window.addEventListener("resize", resize);
+
+const unlock = () => {
+  sound.unlock();
+  if (settings.music) applySettings();
+};
+window.addEventListener("pointerdown", unlock, { once: true });
+window.addEventListener("keydown", unlock, { once: true });
+
+window.addEventListener("keydown", (e) => {
+  const typing = e.target instanceof HTMLElement && e.target.matches("input, select, textarea");
+  if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === "Escape") {
+    if (input.dragging) input.reset();
+    else {
+      toolbar.closeFlyout();
+      toolbar.select(QUERY);
+      showCard(null);
+    }
+  } else if (e.key === " ") hud.setSpeed(session.speed === 0 ? resumeSpeed || 2 : 0);
+  else if (/^[1-4]$/.test(e.key)) hud.setSpeed(Number(e.key));
+  else if (!input.key(e) && !toolbar.hotkey(e.key.toLowerCase())) return;
+  e.preventDefault();
+});
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden" && session.city.founded) void autosave();
+});
+
+async function start(): Promise<void> {
+  resize();
+  view.open(session.city);
+  describeTool();
+  applyMode();
+  const saves = await storage.list().catch(() => []);
+  if (saves[0]) {
+    try {
+      openCity(await storage.load(saves[0].id));
+    } catch {
+      newCity.open();
+    }
+  } else newCity.open();
+  refreshUi();
+  requestAnimationFrame(frame);
+}
+
+/** For the smoke test and for bug reports from the browser console. */
+declare global {
+  interface Window {
+    isoburg: { session: Session; view: CityView; open: (c: City) => void; hash: () => number };
+  }
+}
+window.isoburg = { session, view, open: openCity, hash: () => hashCity(session.city) };
+
+void start();
