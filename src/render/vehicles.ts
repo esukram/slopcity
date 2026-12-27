@@ -23,7 +23,7 @@ export type Net = "road" | "rail" | "highway" | "subway";
 const NETS: readonly Net[] = ["road", "rail", "highway", "subway"];
 const onTracks = (net: Net): boolean => net === "rail" || net === "subway";
 
-interface Vehicle {
+export interface Vehicle {
   net: Net;
   model: string;
   tint: readonly [number, number, number];
@@ -88,7 +88,6 @@ export class Vehicles {
 
   /** Moves everything. Subway trains go to `below`, which is only shown in the underground view. */
   advance(dt: number, out: Instances, below: Instances): void {
-    this.lights.begin();
     const maps = this.maps;
     if (!maps) return;
     const count: Record<Net, number> = { road: 0, rail: 0, highway: 0, subway: 0 };
@@ -104,6 +103,7 @@ export class Vehicles {
     for (const net of NETS) {
       for (let i = 0; i < 6 && count[net] < this.wanted[net]; i++, count[net]++) this.add(net, maps);
     }
+    this.lights.begin(count.road + count.highway > 0);
     for (const v of this.fleet) this.draw(v, maps, v.net === "subway" ? below : out);
   }
 
@@ -204,7 +204,7 @@ export class Vehicles {
     const y = maps.surface(v.net, v.tile, x, z) + (v.climb === 0 ? 0 : RAMP_RISE * (v.climb === 1 ? s : 1 - s));
     const ahead = maps.surface(v.net, v.tile, x + dx * 0.08, z + dy * 0.08);
     const rise = v.climb === 0 ? (ahead - y) / 0.08 : v.climb * RAMP_RISE;
-    if (!onTracks(v.net)) this.lights.add(v.model, x, y, z, dx, rise, dy);
+    if (!onTracks(v.net)) this.lights.add(v, maps, x, y, z, dx, rise, dy);
     out.add(v.model, {
       x,
       y,
