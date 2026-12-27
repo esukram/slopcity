@@ -211,7 +211,7 @@ export class Streams {
     const first = position.length / 3;
     let [lastX, lastZ] = points[0];
     const seed = Math.floor(lastX) + SIZE * Math.floor(lastZ);
-    let lastLevel = land(lastX, lastZ);
+    let lastSurface = land(lastX, lastZ) * STEP;
     let travel = 0;
     let rough = 0;
     let before = Number.NaN;
@@ -235,21 +235,23 @@ export class Streams {
       const lift = Math.min(clearance, (STEP / LEDGES - clearance) * (0.7 + 1.6 * hash2(ledge, seed, 9)));
       const drop = before - y;
 
-      // Build up turbulence with the fall of the bed and let it dissipate downstream.
+      // Each lip feeds a short wake. The submerged bed can't stir up the flat sea.
+      const surface = Math.max(bed + lift, WATER_Y);
+      const fall = Math.max(0, lastSurface - surface) * clamp((surface - WATER_Y) / 0.18, 0, 1);
       const distance = Math.hypot(x - lastX, z - lastZ);
-      rough = Math.min(1, rough * Math.exp(-distance * 1.6) + Math.max(0, lastLevel - level) * LEDGES);
+      rough = Math.min(1, rough * Math.exp(-distance * 3.1) + fall * 6.4);
       // Integrate travel time so a single moving pattern speeds up over falls and slows in pools.
       travel += distance / (0.32 + 0.68 * rough);
       lastX = x;
       lastZ = z;
-      lastLevel = level;
+      lastSurface = surface;
       before = y;
 
       const along = s / DETAIL;
       const volume = drained[i] * (1 - t) + drained[i + 1] * t;
       // A spring starts as a trickle. Fan out over the sea and lose the banks first.
       const start = Math.min(1, 0.2 + along * 0.4);
-      const sea = clamp((WATER_Y - bed + 0.04) / 0.28, 0, 1);
+      const sea = clamp((WATER_Y - bed + 0.07) / 0.36, 0, 1);
       const half = (0.2 + 0.1 * Math.min(1, volume / 70) + sea * 0.22) * start;
       const end = joins || sea > 0 ? Math.min(1, (total - s) / (DETAIL * 0.6)) : 1;
       const opacity = Math.min(1, along * 1.5) * end * (1 - sea);
@@ -324,13 +326,13 @@ float soft = max(fwidth(across), 0.02);
 float wet = 1.0 - smoothstep(0.98 - soft, 0.98 + soft, edge);
 
 // The centre runs ahead of the shallows. Slower eddies bend the faster threads of current.
-float detail = 1.0 - smoothstep(0.018, 0.07, uPixel);
+float detail = 1.0 - smoothstep(0.014, 0.05, uPixel);
 float eddy = vnoise(vec2(across * 1.6, travel * 2.4 - uTime * 1.7)) - 0.5;
 vec2 p = vec2(across + eddy * 0.36, travel - uTime + across * across * 0.1 + eddy * 0.09);
 float current = vnoise(p * vec2(2.4, 2.8));
 p.x += (current - 0.5) * 0.24;
 float ripple = vnoise(p * vec2(6.5, 5.0) + 4.0);
-float spray = vnoise(p * vec2(9.0, 17.0) + vec2(7.0, uTime * 2.8));
+float spray = mix(0.5, vnoise(p * vec2(9.0, 17.0) + vec2(7.0, uTime * 2.8)), detail);
 float light = current * 0.5 + ripple * 0.4 + spray * 0.1;
 vec3 water = mix(vec3(0.027, 0.23, 0.32), vec3(0.09, 0.48, 0.47),
                  smoothstep(0.09, 1.04, light + edge * 0.16 + eddy * 0.18));
@@ -339,17 +341,19 @@ water = mix(water, uSky * 0.72, smoothstep(0.57, 0.84, light) * 0.29);
 float glint = smoothstep(0.8, 0.9 + uPixel, ripple * 0.65 + spray * 0.35);
 water += glint * detail * (1.0 - uNight * 0.65) * 0.38;
 
-// Aerated plumes break up into small bubbles as the current carries them beyond each drop.
-float churn = smoothstep(0.08, 0.85, rough);
-float plume = current * 0.3 + ripple * 0.34 + spray * 0.36 + eddy * 0.16;
-float froth = smoothstep(0.5, 0.75, plume + rough * 0.045) * churn;
-vec2 bubbles = p * vec2(4.8, 21.0);
+// A pale wash below the lips, with white cores that gather and disperse in the current.
+float churn = smoothstep(0.07, 0.72, rough);
+float plume = current * 0.32 + ripple * 0.32 + spray * 0.36 + eddy * 0.17;
+water = mix(water, vec3(0.19, 0.64, 0.67), churn * smoothstep(0.22, 0.66, plume) * 0.65);
+float froth = smoothstep(0.53, 0.74, plume + rough * 0.088) * churn;
+// Scatter bubbles along the plumes. Skew and bend their cells to avoid rows in the slower water.
+vec2 bubbles = mat2(0.8, 0.6, -0.6, 0.8) * (p * vec2(4.6, 20.0) + vec2(spray, ripple) * 0.62);
 vec2 cell = floor(bubbles);
 vec2 centre = 0.28 + 0.44 * vec2(hash12(cell), hash12(cell + 3.0));
-float radius = 0.28 * hash12(cell + 8.0);
+float radius = 0.42 * hash12(cell + 8.0) - 0.13;
 float aa = clamp(0.5 * length(fwidth(bubbles)), 0.01, 0.25);
 float bubble = 1.0 - smoothstep(radius - aa, radius + aa, length(fract(bubbles) - centre));
-float white = max(froth, bubble * churn * detail * smoothstep(0.05, 0.48, spray));
+float white = max(froth, bubble * rough * detail * smoothstep(0.18, 0.53, plume));
 water = mix(water, vec3(0.88, 0.99, 0.96), white);
 
 float grain = vnoise(vec2(along * 11.0, across * 5.0));
