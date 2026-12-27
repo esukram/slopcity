@@ -1,5 +1,4 @@
 import {
-  AdditiveBlending,
   BufferAttribute,
   DynamicDrawUsage,
   InstancedBufferAttribute,
@@ -7,11 +6,11 @@ import {
   Mesh,
   ShaderMaterial,
 } from "three";
-import { NEXT } from "../sim/grid.ts";
+import { clamp, NEXT } from "../sim/grid.ts";
 import type { SharedUniforms } from "./uniforms.ts";
 import type { NetworkMaps, Vehicle } from "./vehicles.ts";
 
-const REACH = 0.54;
+const REACH = 0.62;
 
 /** Night traffic in one draw, depth-tested against the vehicles, buildings and ground. */
 export class VehicleLights {
@@ -24,61 +23,69 @@ export class VehicleLights {
     private readonly shared: SharedUniforms,
     capacity: number,
   ) {
-    // One instance per vehicle. The third component identifies two road patches and four lamps.
-    const parts = [0, 1, 2, 3, 4, 5];
+    // One instance per vehicle. The third component identifies three road patches and four lamps.
+    const parts = [0, 1, 2, 3, 4, 5, 6];
     const corners = parts.flatMap((p) => [-1, 1, p, 1, 1, p, -1, -1, p, 1, -1, p]);
     const g = new InstancedBufferGeometry();
     g.setAttribute("position", new BufferAttribute(new Float32Array(corners), 3));
     g.setIndex(parts.flatMap((p) => [0, 2, 1, 2, 3, 1].map((i) => p * 4 + i)));
-    const poses = (name: string, size: number) => {
-      const a = new InstancedBufferAttribute(new Float32Array(capacity * size), size);
+    const poses = (name: string) => {
+      const a = new InstancedBufferAttribute(new Float32Array(capacity * 4), 4);
       g.setAttribute(name, a.setUsage(DynamicDrawUsage));
       return a;
     };
-    this.centre = poses("iCentre", 4);
-    this.forward = poses("iForward", 4);
-    this.road = poses("iRoad", 3);
+    this.centre = poses("iCentre");
+    this.forward = poses("iForward");
+    this.road = poses("iRoad");
     const material = new ShaderMaterial({
       uniforms: shared,
       transparent: true,
-      blending: AdditiveBlending,
       depthWrite: false,
       vertexShader: /* glsl */ `
 attribute vec4 iCentre;
 attribute vec4 iForward;
-attribute vec3 iRoad;
+attribute vec4 iRoad;
 uniform float uPixel;
 uniform float uFlatten;
 varying vec2 vPoint;
 varying float vEnd;
 varying float vWarmth;
+varying float vBrake;
 void main() {
   int part = int(position.z);
   vec3 right = vec3(-iForward.z, 0.0, iForward.x);
   vec3 p = iCentre.xyz;
   vWarmth = iRoad.z;
-  if (part < 2) {
+  float rear = iCentre.w > 0.1 ? 0.14 : iCentre.w;
+  vBrake = iForward.w;
+  if (part < 3) {
     vEnd = 0.0;
     // Break the beam at the tile edge, just above the paint and ramp deck.
     float edge = clamp(iRoad.x, iCentre.w, ${REACH});
     vec2 span = part == 0 ? vec2(iCentre.w, edge) : vec2(edge, ${REACH});
     float d = position.x < 0.0 ? span.x : span.y;
     vPoint = vec2((d - iCentre.w) / (${REACH} - iCentre.w), position.y);
-    p += iForward.xyz * d - right * (0.16*vPoint.y);
+    if (part == 2) {
+      vPoint.x = 0.5*position.x - 0.5;
+      d = -rear + 0.16*vPoint.x;
+    }
+    float width = iRoad.w != 0.0 ? 0.085 : 0.18;
+    float merge = iRoad.w < 0.0 ? 0.18*smoothstep(-0.18, 0.12, d - edge)*smoothstep(0.0, 0.22, iRoad.x) : 0.0;
+    p += iForward.xyz * d - right * (width*vPoint.y + merge);
     p.y += 0.017 + max(0.0, d - iRoad.x) * (iRoad.y - iForward.y);
     gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
   } else {
-    vEnd = part < 4 ? 1.0 : -1.0;
+    vEnd = part < 5 ? 1.0 : -1.0;
     vPoint = position.xy;
-    p += iForward.xyz * (vEnd > 0.0 ? iCentre.w : -iForward.w);
+    p += iForward.xyz * (vEnd > 0.0 ? iCentre.w : -rear);
     p += right * (part % 2 == 0 ? 0.026 : -0.026);
     p.y += 0.042 * (1.0 - 0.9*uFlatten);
     vec4 view = modelViewMatrix * vec4(p, 1.0);
-    // Lamps catch the camera as the car turns. Tails brighten into the bend.
+    // Lamps catch the camera as the car turns.
     float facing = vEnd * (mat3(modelViewMatrix)*iForward.xyz).z;
-    float turn = vEnd < 0.0 ? abs(iForward.x*iForward.z)*2.0 : 0.0;
-    vEnd *= (0.45 + 0.65*smoothstep(-0.55, 0.82, facing)) * (1.0 + 0.45*turn);
-    view.xy += vPoint * clamp(3.6*uPixel, 0.057, 0.126) * (1.0 + 0.26*turn);
+    float brake = vEnd < 0.0 ? vBrake : 0.0;
+    vEnd *= (0.21 + 0.98*smoothstep(-0.62, 0.82, facing)) * (1.0 + 0.38*brake);
+    view.xy += vPoint * clamp(3.6*uPixel, 0.059, 0.126) * (1.0 + 0.24*brake);
     gl_Position = projectionMatrix * view;
   }
 }`,
@@ -87,19 +94,25 @@ uniform float uNight;
 varying vec2 vPoint;
 varying float vEnd;
 varying float vWarmth;
+varying float vBrake;
 void main() {
   vec3 color;
   float light;
-  if (vEnd == 0.0) {
+  if (vEnd == 0.0 && vPoint.x < 0.0) {
+    // Short, soft red reflection on the pavement.
+    vec2 p = vec2(vPoint.x + 0.2, abs(vPoint.y) - 0.14);
+    light = (0.18 + 0.18*vBrake)*exp(-dot(p*p, vec2(7.5, 12.0)));
+    color = vec3(1.0, 0.04, 0.009);
+  } else if (vEnd == 0.0) {
     // Two soft beams widen and meet just ahead of the bumper.
-    float t = vPoint.x;
+    float t = vPoint.x*(1.0 + 0.28*vWarmth);
     float side = abs(vPoint.y) - 0.16*(1.0 - smoothstep(0.02, 0.58, t));
     float fan = 1.0 - smoothstep(0.0, 0.27 + 0.73*t, abs(side));
-    light = 0.44 * fan * smoothstep(0.0, 0.1, t) * (1.0 - smoothstep(0.02, 1.0, t));
-    color = mix(vec3(1.0, 0.82, 0.56), vec3(1.0, 0.63, 0.28), vWarmth);
+    light = 0.57 * fan * smoothstep(0.0, 0.1, t) * (1.0 - smoothstep(0.02, 1.0, t));
+    color = mix(vec3(1.0, 0.84, 0.62), vec3(1.0, 0.61, 0.23), vWarmth);
   } else {
     float r2 = dot(vPoint, vPoint);
-    light = abs(vEnd) * (0.95*exp(-19.0*r2) + 0.31*exp(-4.5*r2));
+    light = abs(vEnd) * (0.91*exp(-18.0*r2) + 0.33*exp(-4.5*r2));
     color = vEnd < 0.0 ? vec3(0.88, 0.026, 0.008) : vec3(1.0, 0.86, 0.68 - 0.23*vWarmth);
   }
   gl_FragColor = vec4(color, light*uNight);
@@ -121,16 +134,19 @@ void main() {
     const g = this.mesh.geometry;
     const i = g.instanceCount;
     if (i >= this.centre.count) return;
-    // Distances to the front and rear lamps of the models in structures.ts.
-    this.centre.setXYZW(i, x, y, z, v.model === "car" ? 0.08 : v.model === "truck" ? 0.132 : 0.14);
-    this.forward.setXYZW(i, dx, rise, dz, v.model === "car" ? 0.08 : 0.14);
     const edge = 1 - v.t;
     const next = NEXT[v.tile * 4 + v.to];
-    const slope =
-      edge < REACH && next >= 0 && !v.climb
-        ? (maps.surface(v.net, next, x + dx * REACH, z + dz * REACH) - y - edge * rise) / (REACH - edge)
-        : 0;
-    this.road.setXYZ(i, edge, slope, v.seed);
+    // Ease the tails up through bends and on the approach to a slower tile.
+    const queue = v.net === "road" && next >= 0 ? clamp((maps.loadRoad[next] - maps.loadRoad[v.tile]) / 55, 0, 1) : 0;
+    const brake = Math.max(2 * Math.abs(dx * dz), queue * 4 * edge * v.t);
+    this.centre.setXYZW(i, x, y, z, v.model === "car" ? 0.08 : v.model === "truck" ? 0.132 : 0.14);
+    this.forward.setXYZW(i, dx, rise, dz, brake);
+    const exit = v.net === "highway" && maps.ramp[next] - 1 === (v.to + 2) % 4;
+    let slope = 0;
+    if (exit) slope = -0.3;
+    else if (edge < REACH - 0.001 && next >= 0 && !v.climb)
+      slope = (maps.surface(v.net, next, x + dx * REACH, z + dz * REACH) - y - edge * rise) / (REACH - edge);
+    this.road.setXYZW(i, edge, slope, v.seed, v.climb || Number(exit));
     g.instanceCount++;
   }
 }
