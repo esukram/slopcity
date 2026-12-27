@@ -240,7 +240,8 @@ export class Streams {
       const surface = Math.max(bed + lift, WATER_Y);
       const fall = Math.max(0, lastSurface - surface) * clamp((surface - WATER_Y) / 0.18, 0, 1);
       const distance = Math.hypot(x - lastX, z - lastZ);
-      rough = Math.min(1, rough * Math.exp(-distance * 4.2) + fall * (5.1 + 2.7 * lip));
+      const decay = 3.4 + 1.8 * hash2(Math.floor(level), seed, 7);
+      rough = Math.min(1, rough * Math.exp(-distance * decay) + fall * (5.1 + 2.7 * lip));
       // Integrate travel time so a single moving pattern speeds up over falls and slows in pools.
       travel += distance / (0.32 + 0.72 * Math.sqrt(rough));
       lastX = x;
@@ -253,18 +254,20 @@ export class Streams {
       // A spring starts as a trickle. Fan out over the sea and lose the banks first.
       const start = Math.min(1, 0.2 + along * 0.4);
       const sea = clamp((WATER_Y - bed + 0.07) / 0.36, 0, 1);
-      const half = (0.2 + 0.1 * Math.min(1, volume / 70) + sea * 0.22) * start;
-      const end = joins || sea > 0 ? Math.min(1, (total - s) / (DETAIL * 0.6)) : 1;
-      const opacity = Math.min(1, along * 1.5) * end * (1 - sea);
+      const half = (0.2 + 0.1 * Math.min(1, volume / 70) + clamp(WATER_Y - bed, 0, 0.22)) * start;
+      const remaining = (total - s) / DETAIL;
+      const opacity = Math.min(1, along * 1.5, sea > 0 ? remaining / 0.6 : 1) * (1 - sea);
       for (const v of ACROSS) {
         const px = x - dz * half * v;
         const pz = z + dx * half * v;
         const ground = Math.max(land(px, pz) * STEP, WATER_Y);
         const isBank = Math.abs(v) > 1;
-        const sheet = bed + lift * (1 - 0.6 * v * v);
-        position.push(px, isBank ? ground + 0.006 : Math.max(sheet, ground) + 0.014, pz);
+        const depth = Math.max(0, surface - ground) * (1 - 0.88 * v * v);
+        position.push(px, ground + (isBank ? 0.006 : depth + 0.014), pz);
         flow.push(along, v, travel, rough);
-        fade.push(Math.abs(v) >= 1 ? opacity * clamp((ground - WATER_Y) / 0.12, 0, 1) : opacity);
+        // Carry the tributary across the receiving bank, tapering its own banks first.
+        const end = joins ? clamp((remaining - 0.16 * v * v) / 0.24, 0, 1) : 1;
+        fade.push(opacity * end * (Math.abs(v) >= 1 ? clamp((ground - WATER_Y) / 0.12, 0, 1) : 1));
       }
       if (drop > 0.02 && y > WATER_Y) this.placeStones(x, z, dx, dz, half, s);
       if (s === 0) continue;
@@ -348,7 +351,7 @@ vec3 water = mix(vec3(0.027, 0.23, 0.32), vec3(0.09, 0.48, 0.47),
 water *= 1.0 - 0.17 * smoothstep(0.77, 1.0, edge);
 water = mix(water, uSky * 0.72, smoothstep(0.57, 0.84, light) * 0.29);
 float glint = smoothstep(0.79, 0.93 + uPixel, ripple * 0.64 + light * 0.36);
-water += glint * detail * (1.0 - uNight * 0.65) * 0.42;
+water += glint * detail * (1.0 - uNight * 0.65) * (0.3 + rough * 0.12);
 water = mix(water, vec3(0.14, 0.5, 0.47), vFade.y * 0.87);
 
 // A pale wash below the lips, with white cores that gather and disperse in the current.
@@ -364,7 +367,7 @@ vec2 centre = 0.28 + 0.44 * vec2(hash12(cell), hash12(cell + 3.0));
 float radius = 0.42 * hash12(cell + 8.0) - 0.13;
 float aa = clamp(0.5 * length(fwidth(bubbles)), 0.01, 0.25);
 float bubble = 1.0 - smoothstep(radius - aa, radius + aa, length(fract(bubbles) - centre));
-float white = max(froth * (0.67 + 0.33 * spray), bubble * rough * detail * smoothstep(0.18, 0.53, plume));
+float white = max(froth * (0.55 + 0.45 * spray), bubble * rough * detail * smoothstep(0.18, 0.53, plume));
 water = mix(water, vec3(0.88, 0.99, 0.96), white);
 
 float grain = vnoise(vec2(along * 11.0, across * 5.0));
