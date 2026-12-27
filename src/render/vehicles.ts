@@ -1,6 +1,8 @@
 import { Color } from "three";
 import { DX, DY, NEXT, SIZE, TILES, xOf, yOf } from "../sim/grid.ts";
 import type { Instances } from "./instances.ts";
+import type { SharedUniforms } from "./uniforms.ts";
+import { VehicleLights } from "./vehicle-lights.ts";
 
 /** Connections and heights of all networks, shared by the static scene and the vehicles. */
 export interface NetworkMaps {
@@ -42,15 +44,21 @@ const PAINT = [0xd3493b, 0x3f7fbe, 0xf3eee2, 0x3b424d, 0xf0bd45, 0x8fa3ad, 0x5c8
 });
 
 const LIMITS: Record<Net, number> = { road: 700, highway: 260, rail: 40, subway: 40 };
+const EXTRA_PER_NET = 4;
 const LANE: Record<Net, number> = { road: 0.115, highway: 0.32, rail: 0, subway: 0 };
 
 /** Cars, trucks and trains that follow the simulated load. They show traffic but do not affect it. */
 export class Vehicles {
+  readonly lights: VehicleLights;
   private fleet: Vehicle[] = [];
   private maps: NetworkMaps | null = null;
   private wanted: Record<Net, number> = { road: 0, rail: 0, highway: 0, subway: 0 };
   /** Tiles repeated in proportion to their load, for spawning. */
   private readonly spawn: Record<Net, number[]> = { road: [], rail: [], highway: [], subway: [] };
+
+  constructor(shared: SharedUniforms) {
+    this.lights = new VehicleLights(shared, LIMITS.road + LIMITS.highway + 2 * EXTRA_PER_NET);
+  }
 
   update(maps: NetworkMaps): void {
     this.maps = maps;
@@ -80,6 +88,7 @@ export class Vehicles {
 
   /** Moves everything. Subway trains go to `below`, which is only shown in the underground view. */
   advance(dt: number, out: Instances, below: Instances): void {
+    this.lights.begin();
     const maps = this.maps;
     if (!maps) return;
     const count: Record<Net, number> = { road: 0, rail: 0, highway: 0, subway: 0 };
@@ -90,7 +99,7 @@ export class Vehicles {
       v.t += dt * v.speed * (1 - 0.75 * crowd * crowd);
       if (v.t >= 1 && !this.enterNext(maps, v)) return false;
       count[v.net]++;
-      return count[v.net] <= this.wanted[v.net] + 4;
+      return count[v.net] <= this.wanted[v.net] + EXTRA_PER_NET;
     });
     for (const net of NETS) {
       for (let i = 0; i < 6 && count[net] < this.wanted[net]; i++, count[net]++) this.add(net, maps);
@@ -195,6 +204,7 @@ export class Vehicles {
     const y = maps.surface(v.net, v.tile, x, z) + (v.climb === 0 ? 0 : RAMP_RISE * (v.climb === 1 ? s : 1 - s));
     const ahead = maps.surface(v.net, v.tile, x + dx * 0.08, z + dy * 0.08);
     const rise = v.climb === 0 ? (ahead - y) / 0.08 : v.climb * RAMP_RISE;
+    if (!onTracks(v.net)) this.lights.add(v.model, x, y, z, dx, rise, dy);
     out.add(v.model, {
       x,
       y,
