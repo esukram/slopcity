@@ -266,7 +266,7 @@ export class Streams {
         position.push(px, ground + (isBank ? 0.006 : depth + 0.014), pz);
         flow.push(along, v, travel, rough);
         // Carry the tributary across the receiving bank, tapering its own banks first.
-        const end = joins ? clamp((remaining - 0.05 - 0.13 * v * v) / 0.21, 0, 1) : 1;
+        const end = joins ? clamp((remaining - 0.08 - 0.12 * v * v) / 0.2, 0, 1) : 1;
         fade.push(opacity * end * (Math.abs(v) >= 1 ? clamp((ground - WATER_Y) / 0.12, 0, 1) : 1));
       }
       if (drop > 0.02 && y > WATER_Y) this.placeStones(x, z, dx, dz, half, s);
@@ -345,7 +345,8 @@ float current = vnoise(p * vec2(2.4, 2.8));
 p.x += (current - 0.5) * 0.24;
 // Cross the two scales of ripples so the foam doesn't trace the noise grid.
 mat2 turn = mat2(0.8, 0.6, -0.6, 0.8);
-float ripple = vnoise(turn * (p * vec2(6.5, 5.0)) + 4.0);
+vec2 wave = turn * (p * vec2(6.5, 5.0)) + 4.0;
+float ripple = vnoise(wave);
 float spray = mix(0.5, vnoise((p * vec2(9.0, 17.0) + vec2(7.0, uTime * 2.8)) * turn), detail);
 float light = current * 0.5 + ripple * 0.4 + spray * 0.1;
 vec3 water = mix(vec3(0.027, 0.23, 0.32), vec3(0.09, 0.48, 0.47),
@@ -353,10 +354,10 @@ vec3 water = mix(vec3(0.027, 0.23, 0.32), vec3(0.09, 0.48, 0.47),
 water *= 1.0 - 0.17 * smoothstep(0.77, 1.0, edge);
 water = mix(water, uSky * 0.72, smoothstep(0.57, 0.84, light) * 0.29);
 #if NUM_DIR_LIGHTS > 0
-  // Favour the sunward face of a passing ripple.
-  vec2 slope = vec2(dFdx(ripple), dFdy(ripple)) / uPixel;
-  float facing = dot(-slope, directionalLights[0].direction.xy);
-  float glint = smoothstep(0.73, 1.02, light + clamp(facing * 0.012, -0.24, 0.24));
+  // Sample a fixed fraction of a ripple towards the sun, independent of pixel density.
+  vec2 sun = mat2(dFdx(wave), dFdy(wave)) * directionalLights[0].direction.xy;
+  float facing = ripple - vnoise(wave + sun * (0.28 / max(length(sun), 0.0001)));
+  float glint = smoothstep(0.71, 0.99, light + facing * 0.8);
   water += glint * detail * (1.0 - uNight * 0.65) * (0.21 + rough * 0.2);
 #endif
 water = mix(water, vec3(0.14, 0.5, 0.47), vFade.y * 0.87);
@@ -364,9 +365,9 @@ water = mix(water, vec3(0.14, 0.5, 0.47), vFade.y * 0.87);
 // A pale wash below the lips, with white cores that gather and disperse in the current.
 float boil = vnoise(vec2(across * 2.8 + eddy, along * 4.3 + current * 1.5));
 float churn = smoothstep(0.09, 1.0, rough + (boil - 0.5) * 0.43);
-float plume = current * 0.33 + ripple * 0.33 + spray * 0.34 + eddy * 0.17;
+float plume = current * 0.23 + ripple * 0.35 + spray * 0.42 + eddy * 0.13;
 water = mix(water, vec3(0.18, 0.63, 0.65), churn * smoothstep(0.22, 0.66, plume) * 0.63);
-float froth = smoothstep(0.45, 0.72, plume + boil * 0.074) * churn;
+float froth = smoothstep(0.49, 0.74, plume + boil * 0.074) * churn;
 // Scatter bubbles along the plumes. Skew and bend their cells to avoid rows in the slower water.
 vec2 bubbles = turn * (p * vec2(4.6, 20.0) + vec2(spray, ripple) * 0.62);
 vec2 cell = floor(bubbles);
