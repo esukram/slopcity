@@ -1,5 +1,5 @@
 import { MeshLambertMaterial } from "three";
-import { SEA_LEVEL } from "../sim/grid.ts";
+import { SEA_LEVEL, SIZE } from "../sim/grid.ts";
 import { STEP } from "./constants.ts";
 import { NOISE } from "./glsl.ts";
 import type { TileTextures } from "./tile-textures.ts";
@@ -19,6 +19,7 @@ export function createGroundMaterial(shared: SharedUniforms, tiles: TileTextures
       tGround: { value: tiles.ground },
       tOverlay: { value: tiles.overlay },
       tShore: { value: tiles.shore },
+      tCanopy: { value: tiles.canopy },
     });
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -44,10 +45,13 @@ uniform sampler2D tNet;
 uniform sampler2D tGround;
 uniform sampler2D tOverlay;
 uniform sampler2D tShore;
+uniform sampler2D tCanopy;
 uniform float uTime;
 uniform float uNight;
 uniform float uUnderground;
+uniform float uFlatten;
 uniform float uPixel;
+uniform vec2 uTornado;
 flat varying vec2 vTile;
 varying vec3 vPos;
 varying vec3 vUp;
@@ -101,13 +105,15 @@ float fine = vnoise(vPos.xz * 9.0);
 float blade = vnoise(vPos.xz * 26.0);
 float detail = 1.0 - smoothstep(0.02, 0.09, uPixel);
 float altitude = (vPos.y - ${f(SEA_LEVEL * STEP)}) / ${f(STEP)};
-vec3 grass = mix(vec3(0.205, 0.335, 0.115), vec3(0.33, 0.42, 0.155), smoothstep(0.3, 0.75, broad));
-grass = mix(grass, vec3(0.40, 0.385, 0.20), smoothstep(7.0, 17.0, altitude + broad * 5.0) * 0.8);
-vec3 ground = grass * (0.94 + 0.09 * fine + 0.1 * (blade - 0.5) * detail);
+vec3 grass = mix(vec3(0.13,0.31,0.108),vec3(0.365,0.48,0.155),smoothstep(0.25,0.78,broad));
+grass = mix(grass, vec3(0.39, 0.395, 0.22), smoothstep(7.0, 17.0, altitude + broad * 5.0) * 0.7);
+float shade = texture2D(tCanopy,vPos.xz / ${SIZE}.0).r * (1.0-uFlatten);
+grass = mix(grass, vec3(0.029,0.085,0.042), shade*(0.88-0.21*fine));
+vec3 ground = grass * (0.91 + 0.16 * fine + 0.19 * (blade - 0.5) * detail);
 float steep = 1.0 - vUp.y;
 float rock = smoothstep(0.1, 0.15, steep) * smoothstep(0.42, 0.68, fbm(vPos.xz * 0.9 + 4.0) + altitude * 0.012);
 ground = mix(ground, vec3(0.37, 0.33, 0.27) * (0.85 + 0.3 * fine), rock * 0.75);
-float shore = texture2D(tShore, vPos.xz / 128.0).r;
+float shore = texture2D(tShore, vPos.xz / ${SIZE}.0).r;
 float beach = smoothstep(0.34, 0.46, shore + (broad - 0.5) * 0.22) * (1.0 - smoothstep(0.3, 1.1, altitude));
 beach = max(beach, smoothstep(0.02, -0.1, altitude));
 ground = mix(ground, vec3(0.68, 0.565, 0.36) * (0.95 + 0.08 * blade), beach);
@@ -130,24 +136,25 @@ if ((info.y & 1) != 0) {
   ground = mix(ground, mix(vec3(0.3, 0.26, 0.22), vec3(0.46, 0.4, 0.34), debris), 0.85 * inside(max(abs(p.x), abs(p.y)), 0.47 + 0.03 * fine));
 }
 
-// Rails.
-if (net.y > 0) {
-  vec3 r = network(p, net.y & 15, 0.02);
-  ground = mix(ground, vec3(0.32, 0.29, 0.26) * (0.85 + 0.3 * blade), inside(r.x, 0.19));
-  ground = mix(ground, vec3(0.17, 0.115, 0.075), inside(r.x, 0.145) * stripe(abs(fract(r.y * 8.0) - 0.5), 0.0, 0.17));
-  ground = mix(ground, vec3(0.5, 0.52, 0.56), stripe(r.x, 0.085, 0.014));
-}
-
 // Roads.
 if (net.x > 0) {
   int mask = net.x & 15;
   vec3 r = network(p, mask, 0.16);
-  ground = mix(ground, vec3(0.545, 0.515, 0.455), inside(r.x, 0.36));
-  ground = mix(ground, vec3(0.36, 0.345, 0.32), inside(r.x, 0.29));
-  vec3 asphalt = vec3(0.098, 0.104, 0.12) * (0.95 + 0.12 * fine);
+  float joint = stripe(fract(r.y*5.0),0.5,0.038);
+  vec3 paving = vec3(0.55,0.52,0.47) * (0.95 + fine*0.1 - 0.29*detail*joint);
+  ground = mix(ground, paving, inside(r.x, 0.36));
+  ground = mix(ground, vec3(0.72,0.69,0.61), stripe(r.x,0.302,0.011));
+  ground = mix(ground, vec3(0.054,0.049,0.05), inside(r.x,0.291));
+  // Two worn tracks per lane, with a little aggregate showing through.
+  float wear = stripe(abs(r.x - 0.115),0.041,0.024);
+  vec3 asphalt = vec3(0.105,0.112,0.13) * (0.96 + 0.12*fine + detail*(0.16*(blade-0.5) - 0.12*wear));
   ground = mix(ground, asphalt, inside(r.x, 0.275));
   vec3 paint = vec3(0.72, 0.7, 0.62);
-  if (r.z == 2.0) ground = mix(ground, paint, stripe(r.x, 0.0, 0.013) * step(0.5, fract(r.y * 4.0 + 0.25)) * 0.85);
+  if (r.z == 2.0) {
+    float dash = stripe(fract(r.y * 4.0 + 0.25), 0.5, 0.24);
+    ground = mix(ground, paint, inside(r.x, 0.012) * mix(0.5,dash,detail) * 0.85);
+    ground = mix(ground, paint, stripe(r.x,0.235,0.007) * detail * 0.55);
+  }
   if (r.z > 2.5) {
     // Zebra crossings at the arms of a junction.
     vec2 a = abs(p);
@@ -155,7 +162,8 @@ if (net.x > 0) {
     int arm = vertical ? (p.y < 0.0 ? 1 : 4) : (p.x > 0.0 ? 2 : 8);
     float along = vertical ? a.y : a.x;
     float across = vertical ? p.x : p.y;
-    if ((mask & arm) != 0) ground = mix(ground, paint, stripe(along, 0.42, 0.045) * step(0.5, fract(across * 11.0)) * inside(abs(across), 0.25) * 0.8);
+    float zebra = mix(0.48, stripe(fract(across * 11.0),0.5,0.24), detail);
+    if ((mask & arm) != 0) ground = mix(ground, paint, stripe(along, 0.42, 0.045) * zebra * inside(abs(across), 0.25) * 0.85);
   }
   if ((info.y & 4) != 0) {
     // Street lamps in the middle of each tile. The pattern repeats per tile, so it has no seams.
@@ -165,10 +173,31 @@ if (net.x > 0) {
   }
 }
 
+// Ballast and sleepers stop at a level crossing. The steel rails continue through the asphalt.
+if (net.y > 0) {
+  vec3 r = network(p, net.y & 15, 0.02);
+  float bed = net.x == 0 ? 1.0 : 1.0-inside(network(p,net.x & 15,0.16).x,0.31);
+  vec3 stone = vec3(0.25,0.235,0.22) * (0.68 + 0.64*blade);
+  ground = mix(ground, stone, inside(r.x, 0.195) * bed);
+  float tie = mix(0.4,stripe(fract(r.y*8.0),0.5,0.21),detail);
+  ground = mix(ground, vec3(0.135,0.078,0.043), inside(r.x,0.15) * tie * bed);
+  ground = mix(ground, vec3(0.06,0.05,0.04), stripe(r.x,0.084,0.025));
+  ground = mix(ground, vec3(0.59,0.63,0.66), stripe(r.x,0.087,0.011));
+}
+
 // Flood water.
 if ((info.y & 64) != 0) {
   float swell = vnoise(vPos.xz * 3.0 + uTime * 0.6);
   ground = mix(ground, mix(vec3(0.16, 0.27, 0.27), vec3(0.3, 0.42, 0.4), swell), 0.85);
+}
+
+// The cloud casts a broad, soft shadow downsun and a tighter one at the foot.
+if (uTornado.x >= 0.0) {
+  vec2 offset = vPos.xz - uTornado;
+  vec2 sun = vec2(viewMatrix[0].x, viewMatrix[2].x);
+  float cloud = 1.0 - smoothstep(0.0, 3.4, length(offset - 1.65*sun));
+  float foot = 1.0 - smoothstep(0.0, 1.05, length(offset));
+  ground *= 1.0 - 0.33*cloud - 0.42*foot;
 }
 
 // Data overlay.

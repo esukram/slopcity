@@ -19,7 +19,7 @@ const LOOK: Record<
 > = {
   smoke: { color: [0.055, 0.052, 0.055], life: 4.2, rise: 0.42, size: 0.16, grow: 0.17, alpha: 0.5 },
   steam: { color: [0.92, 0.94, 0.97], life: 4.5, rise: 0.36, size: 0.42, grow: 0.22, alpha: 0.42 },
-  flame: { color: [1, 0.13, 0.008], life: 0.8, rise: 0.8, size: 0.36, grow: -0.24, alpha: 0.95 },
+  flame: { color: [1, 0.063, 0.003], life: 0.73, rise: 0.98, size: 0.39, grow: -0.44, alpha: 1 },
   dust: { color: [0.62, 0.52, 0.4], life: 1.1, rise: 0.25, size: 0.2, grow: 0.5, alpha: 0.6 },
 };
 
@@ -41,30 +41,43 @@ export class Particles {
     g.setAttribute("look", new BufferAttribute(this.look, 4).setUsage(DynamicDrawUsage));
     g.setAttribute("shape", new BufferAttribute(this.shape, 2).setUsage(DynamicDrawUsage));
     const material = new ShaderMaterial({
-      uniforms: { uScale: this.scale, uNight: shared.uNight },
+      uniforms: { uScale: this.scale, uNight: shared.uNight, uTime: shared.uTime },
       vertexShader: /* glsl */ `
 attribute vec4 look;
 attribute vec2 shape;
 uniform float uScale;
 varying vec4 vLook;
 varying float vGlow;
+varying float vPhase;
 void main() {
   vLook = look;
   vGlow = shape.y;
+  vPhase = float(gl_VertexID)*2.4;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   // Flames never shrink below a few pixels, so a fire is visible from any height.
   gl_PointSize = max(shape.x * uScale, shape.y * 7.0);
 }`,
       fragmentShader: /* glsl */ `
 uniform float uNight;
+uniform float uTime;
 varying vec4 vLook;
 varying float vGlow;
+varying float vPhase;
 void main() {
-  float d = length(gl_PointCoord - 0.5) * 2.0;
-  float a = vLook.a * smoothstep(1.0, 0.25, d);
+  vec2 p = gl_PointCoord * 2.0 - 1.0;
+  float d = length(p);
+  float a = vLook.a * (1.0 - smoothstep(0.25, 1.0, d));
   if (a < 0.01) discard;
-  vec3 color = vLook.rgb * mix(1.0 - uNight * 0.7, 1.0, vGlow);
-  color = mix(color, vec3(1.0, 0.5, 0.05), vGlow * smoothstep(0.5, 0.0, d));
+  vec3 color = vLook.rgb * (1.0 - uNight * 0.7);
+  if (vGlow > 0.5) {
+    // Narrow, wavering tips, with the brightest part at the foot of a flame.
+    float wave = sin(6.0*p.y + 11.0*uTime + vPhase);
+    p.x += wave * 0.095 * (1.0-p.y);
+    float flame = length(vec2(p.x / (0.41 + 0.25*p.y), p.y));
+    float core = length(vec2(3.2*p.x, 1.8*(p.y-0.32)));
+    color = mix(vLook.rgb, vec3(1.0,0.84,0.19), 1.0-smoothstep(0.18,1.3,core));
+    a = 0.18*a + vLook.a*(1.0-smoothstep(0.5,0.98,flame));
+  }
   gl_FragColor = vec4(color, a);
   #include <colorspace_fragment>
 }`,

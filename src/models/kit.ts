@@ -1,7 +1,7 @@
-import { BufferAttribute, BufferGeometry, Color } from "three";
+import { BufferAttribute, BufferGeometry, Color, CylinderGeometry, Quaternion, Vector3 } from "three";
 import { C } from "./palette.ts";
 
-/** Wall patterns drawn by the building shader. Zero means a plain surface. */
+/** Surface patterns drawn by the building shader. Zero means plain paint. */
 export const Facade = {
   none: 0,
   /** Small separate windows: homes, schools. */
@@ -14,6 +14,15 @@ export const Facade = {
   industrial: 4,
   /** Large panes on the ground floor. */
   shop: 5,
+  /** Alternating red and blue emergency lights. */
+  beacon: 6,
+  foliage: 7,
+  tiles: 8,
+  flatRoof: 9,
+  lawn: 10,
+  paving: 11,
+  lamp: 12,
+  pool: 13,
 } as const;
 export type FacadeStyle = (typeof Facade)[keyof typeof Facade];
 
@@ -21,6 +30,28 @@ export const FLOOR = 0.14;
 const CELL = 0.125;
 
 type V3 = readonly [number, number, number];
+
+/** Bake a small curved part into the same flat-shaded mesh as the rest of the model. */
+export function part(b: ModelBuilder, shape: BufferGeometry, color: number): void {
+  const pos = shape.getAttribute("position");
+  const index = shape.getIndex()!;
+  const vertex = (i: number): V3 => {
+    const n = index.getX(i);
+    return [pos.getX(n), pos.getY(n), pos.getZ(n)];
+  };
+  for (let i = 0; i < index.count; i += 3) b.tri(vertex(i), vertex(i + 1), vertex(i + 2), { color });
+  shape.dispose();
+}
+
+/** A tapered limb, axle or wheel between two points. */
+export function rod(b: ModelBuilder, from: V3, to: V3, r: number, end: number, color: number, sides = 8): void {
+  const a = new Vector3(...from);
+  const delta = new Vector3(...to).sub(a);
+  const centre = a.addScaledVector(delta, 0.5);
+  const shape = new CylinderGeometry(end, r, delta.length(), sides);
+  shape.applyQuaternion(new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), delta.normalize()));
+  part(b, shape.translate(centre.x, centre.y, centre.z), color);
+}
 
 interface Buffers {
   position: number[];
@@ -59,6 +90,8 @@ export interface Model {
   /** Small things without shadow, hidden when zoomed out. */
   props: BufferGeometry | null;
   height: number;
+  /** Position of the main roof in local coordinates, for effects such as fire. */
+  roof: { x: number; y: number; z: number; radius: number };
 }
 
 const linear = new Map<number, V3>();
@@ -82,6 +115,7 @@ export class ModelBuilder {
   private readonly small = newBuffers();
   private out = this.main;
   private top = 0;
+  private roof: Model["roof"] | undefined;
 
   /** Everything built inside goes to the props mesh. */
   props(build: () => void): void {
@@ -142,8 +176,19 @@ export class ModelBuilder {
     const outer = ring(w / 2, d / 2);
     this.walls(outer, y, h, wall);
     const lift = (p: readonly [number, number], py: number): V3 => [p[0], py, p[1]];
-    const roofPaint: Paint = { color: roof };
+    const roofPaint: Paint =
+      wall.facade === Facade.beacon ? wall : { color: roof, facade: parapet ? Facade.flatRoof : Facade.none };
     const top = y + h;
+    // Rank roofs by height and usable width. Masts and chimneys can be much taller than the building.
+    const radius = Math.min(w, d) * 0.5;
+    if (
+      this.out === this.main &&
+      radius >= 0.15 &&
+      top > 0.1 &&
+      (!this.roof || radius * top > this.roof.radius * this.roof.y)
+    ) {
+      this.roof = { x, y: top, z, radius };
+    }
     if (parapet <= 0) {
       this.quad(lift(outer[0], top), lift(outer[1], top), lift(outer[2], top), lift(outer[3], top), roofPaint);
       return;
@@ -185,8 +230,8 @@ export class ModelBuilder {
       lift(inner[2], top),
       lift(inner[3], top),
       roofPaint,
-      0,
-      0,
+      1,
+      1,
       0.92,
       0.92,
     );
@@ -212,7 +257,25 @@ export class ModelBuilder {
     const drop = (h / hd) * eaves;
     const e = hw + eaves;
     const f = hd + eaves;
-    const tiles: Paint = { color: roof };
+    const tiles: Paint = { color: roof, facade: Facade.tiles };
+    // Fascia boards give the overhang a visible edge from either street.
+    const edge = y - drop;
+    for (const s of [-1, 1]) {
+      const fascia = { color: C.cream };
+      this.quad(
+        map(-s * e, edge - 0.017, s * f),
+        map(s * e, edge - 0.017, s * f),
+        map(s * e, edge, s * f),
+        map(-s * e, edge, s * f),
+        fascia,
+      );
+      for (const end of [-1, 1]) {
+        const corner = map(end * e, edge, s * f);
+        const ridge = map(end * e, y + h, 0);
+        const [a, b] = s === end ? [corner, ridge] : [ridge, corner];
+        this.quad([a[0], a[1] - 0.019, a[2]], [b[0], b[1] - 0.019, b[2]], b, a, fascia);
+      }
+    }
     this.quad(map(-e, y - drop, f), map(e, y - drop, f), map(e, y + h, 0), map(-e, y + h, 0), tiles, 0, 0, 0.86, 1.08);
     this.quad(
       map(e, y - drop, -f),
@@ -246,7 +309,8 @@ export class ModelBuilder {
     const a = w / 2 + eaves;
     const b = d / 2 + eaves;
     const r = ridge / 2;
-    const p: Paint = { color: roof };
+    const p: Paint = { color: roof, facade: Facade.tiles };
+    this.slab(x, z, 2 * a, 2 * b, y - 0.016, 0.015, C.cream);
     const left: V3 = [x - r, y + h, z];
     const right: V3 = [x + r, y + h, z];
     this.quad([x - a, y, z + b], [x + a, y, z + b], right, left, p, 0, 0, 0.86, 1.08);
@@ -281,7 +345,11 @@ export class ModelBuilder {
         continue;
       }
       this.quad(b, a, at(i + 1, top, y + h), at(i, top, y + h), wall, 0, 0, low, 1.05);
-      if (cap !== null) this.tri(at(i, top, y + h), at(i + 1, top, y + h), [x, y + h, z], { color: cap });
+      if (cap !== null)
+        this.tri(at(i, top, y + h), at(i + 1, top, y + h), [x, y + h, z], {
+          color: cap,
+          facade: cap === C.pool ? Facade.pool : Facade.none,
+        });
     }
   }
 
@@ -294,40 +362,34 @@ export class ModelBuilder {
   patch(x: number, z: number, w: number, d: number, y: number, color: number): void {
     const a = w / 2;
     const b = d / 2;
-    this.quad([x - a, y, z + b], [x + a, y, z + b], [x + a, y, z - b], [x - a, y, z - b], { color });
+    this.quad([x - a, y, z + b], [x + a, y, z + b], [x + a, y, z - b], [x - a, y, z - b], {
+      color,
+      facade: color === C.pool ? Facade.pool : Facade.none,
+    });
   }
 
   tree(x: number, z: number, size: number, y = 0.03, kind: "round" | "pine" = "round"): void {
+    this.cylinder({ x, y, z, r: size * 0.07, h: size * 0.35, sides: 3, wall: { color: C.trunk }, cap: null });
     if (kind === "pine") {
-      this.cylinder({
-        x,
-        y: y + size * 0.12,
-        z,
-        r: size * 0.36,
-        top: 0,
-        h: size * 0.62,
-        sides: 5,
-        wall: { color: C.pine },
-      });
-      this.cylinder({
-        x,
-        y: y + size * 0.5,
-        z,
-        r: size * 0.25,
-        top: 0,
-        h: size * 0.6,
-        sides: 5,
-        wall: { color: C.pine },
-      });
+      for (let i = 0; i < 3; i++)
+        this.cylinder({
+          x,
+          y: y + size * (0.2 + i * 0.22),
+          z,
+          r: size * (0.36 - i * 0.067),
+          top: 0,
+          h: size * 0.475,
+          sides: 6,
+          wall: { color: [0x285e4a, C.pine, 0x679850][i], facade: Facade.foliage },
+        });
       return;
     }
-    this.cylinder({ x, y, z, r: size * 0.07, h: size * 0.35, sides: 3, wall: { color: C.trunk }, cap: null });
-    this.crown(x, y + size * 0.25, z, size, C.leaf);
+    this.crown(x, y + size * 0.25, z, size, x + z > 0 ? C.leafLight : C.leaf);
   }
 
   /** Low-poly tree crown: two rings and a tip. */
   crown(x: number, y: number, z: number, size: number, color: number): void {
-    const wall: Paint = { color };
+    const wall: Paint = { color, facade: Facade.foliage };
     this.cylinder({ x, y, z, r: size * 0.24, top: size * 0.38, h: size * 0.3, sides: 5, wall, cap: null });
     this.cylinder({ x, y: y + size * 0.3, z, r: size * 0.38, top: 0, h: size * 0.42, sides: 5, wall });
   }
@@ -338,10 +400,21 @@ export class ModelBuilder {
     this.box({ x, y: 0.067, z, w: w * 0.62, d: d * 0.62, h: 0.024, wall: { color: C.dark }, roof: color });
   }
 
+  /** Rooftop air handler with a dark louvred intake and round exhaust fan. */
+  vent(x: number, y: number, z: number): void {
+    this.slab(x, z, 0.18, 0.145, y, 0.075, C.steel);
+    this.cylinder({ x, y: y + 0.075, z, r: 0.058, h: 0.014, sides: 8, wall: { color: C.steelDark }, cap: C.dark });
+    this.patch(x, z, 0.022, 0.022, y + 0.09, C.steel);
+    this.slab(x, z + 0.073, 0.14, 0.005, y + 0.02, 0.035, C.steelDark);
+  }
+
   /** Paved lot with a kerb and an inner surface. Never quite fills the footprint. */
   lot(w: number, d: number, inner: number, rim = 0.07): void {
     this.slab(0, 0, w - 0.05, d - 0.05, -0.02, 0.045, C.pavement);
-    this.patch(0, 0, w - 0.05 - rim * 2, d - 0.05 - rim * 2, 0.028, inner);
+    const a = w / 2 - 0.025 - rim;
+    const b = d / 2 - 0.025 - rim;
+    const facade = inner === C.lawn || inner === C.lawnDark ? Facade.lawn : Facade.paving;
+    this.quad([-a, 0.028, b], [a, 0.028, b], [a, 0.028, -b], [-a, 0.028, -b], { color: inner, facade }, 1, 1);
   }
 
   build(): Model {
@@ -349,6 +422,7 @@ export class ModelBuilder {
       main: toGeometry(this.main),
       props: this.small.position.length > 0 ? toGeometry(this.small) : null,
       height: this.top,
+      roof: this.roof ?? { x: 0, y: this.top * 0.65, z: 0, radius: 0.32 },
     };
   }
 }

@@ -1,7 +1,7 @@
 import { civic } from "./civic.ts";
-import { type Model, ModelBuilder } from "./kit.ts";
-import { C } from "./palette.ts";
+import type { Model, ModelBuilder } from "./kit.ts";
 import { structures } from "./structures.ts";
+import { forestTree } from "./trees.ts";
 import * as zones from "./zones.ts";
 
 /** Number of distinct shapes per zoned family. */
@@ -24,13 +24,7 @@ const recipes: Record<string, Recipe> = {
   I1: (v) => zones.denseIndustrial(1, v),
   I2: (v) => zones.denseIndustrial(2, v),
   I3: (v) => zones.denseIndustrial(3, v),
-  tree: (v) => {
-    const b = new ModelBuilder();
-    if (v === 0) b.crown(0, 0.03, 0, 0.62, C.leaf);
-    else if (v === 1) b.crown(0, 0.03, 0, 0.55, C.leafLight);
-    else b.tree(0, 0, 0.62, -0.04, "pine");
-    return b;
-  },
+  tree: forestTree,
 };
 
 /** How many shapes each zoned family really has, to keep the number of draw calls low. */

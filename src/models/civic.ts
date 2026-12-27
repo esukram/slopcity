@@ -1,4 +1,4 @@
-import { Facade, FLOOR, ModelBuilder } from "./kit.ts";
+import { Facade, FLOOR, ModelBuilder, rod } from "./kit.ts";
 import { C } from "./palette.ts";
 import { chimney } from "./zones.ts";
 
@@ -18,17 +18,86 @@ function flag(b: ModelBuilder, x: number, y: number, z: number, color: number, h
   b.box({ x: x + 0.09, y: y + h - 0.12, z, w: 0.16, d: 0.012, h: 0.1, wall: plain(color) });
 }
 
-/** Hyperbolic cooling tower in three rings. */
+/** Flared shell on a dark intake with a recessed lip and open throat. */
 function coolingTower(b: ModelBuilder, x: number, z: number, r: number, h: number): void {
-  const wall = plain(0xd8d3c8);
-  b.cylinder({ x, y: 0.025, z, r, top: r * 0.72, h: h * 0.45, sides: 14, wall, cap: null });
-  b.cylinder({ x, y: 0.025 + h * 0.45, z, r: r * 0.72, top: r * 0.66, h: h * 0.3, sides: 14, wall, cap: null });
-  b.cylinder({ x, y: 0.025 + h * 0.75, z, r: r * 0.66, top: r * 0.76, h: h * 0.25, sides: 14, wall, cap: C.dark });
+  const shell = { x, z, sides: 20, wall: plain(0xd8d3c8), cap: null };
+  b.cylinder({ ...shell, y: 0.025, r: r * 0.94, h: h * 0.1, wall: plain(C.dark) });
+  const profile = [
+    [0.1, 1],
+    [0.32, 0.82],
+    [0.55, 0.69],
+    [0.72, 0.66],
+    [0.87, 0.69],
+    [1, 0.765],
+  ];
+  for (let i = 1; i < profile.length; i++) {
+    const [low, base] = profile[i - 1];
+    const [high, top] = profile[i];
+    b.cylinder({ ...shell, y: 0.025 + low * h, r: r * base, top: r * top, h: (high - low) * h });
+  }
+  b.cylinder({ ...shell, y: h - 0.034, r: r * 0.795, h: 0.07, cap: C.white, wall: plain(C.concreteDark) });
+  b.cylinder({ ...shell, y: h + 0.036, r: r * 0.705, h: 0.004, cap: C.steelDark });
+  b.cylinder({ ...shell, y: h + 0.04, r: r * 0.617, h: 0.002, cap: 0x252c37 });
+  b.props(() => {
+    for (let i = 0; i < 16; i++) {
+      const a = (i * Math.PI) / 8;
+      rod(
+        b,
+        [x + r * Math.cos(a), 0.025, z + r * Math.sin(a)],
+        [x + r * Math.cos(a + 0.15), 0.03 + h * 0.1, z + r * Math.sin(a + 0.15)],
+        0.023,
+        0.019,
+        C.concrete,
+        4,
+      );
+    }
+  });
 }
 
 function parkingRow(b: ModelBuilder, x: number, z: number, n: number, step = 0.17): void {
   const paint = [C.red, C.white, C.blue, C.dark, C.yellow];
+  b.patch(x + ((n - 1) * step) / 2, z, n * step, 0.22, 0.031, C.asphalt);
+  for (let i = 0; i < n; i++) b.patch(x + (i - 0.5) * step, z, 0.009, 0.19, 0.033, C.white);
   for (let i = 0; i < n; i++) b.car(x + i * step, z, true, paint[(i * 3 + n) % 5]);
+}
+
+function helipad(b: ModelBuilder, x: number, y: number, z: number): void {
+  const pad = { x, z, sides: 24, wall: plain(C.dark) };
+  b.cylinder({ ...pad, y, r: 0.335, h: 0.055, cap: 0x44655e });
+  b.cylinder({ ...pad, y: y + 0.055, r: 0.285, h: 0.003, cap: C.yellow });
+  b.cylinder({ ...pad, y: y + 0.058, r: 0.253, h: 0.003, cap: 0x44655e });
+  for (const dir of [-1, 1]) {
+    b.patch(x + dir * 0.09, z, 0.052, 0.29, y + 0.064, C.white);
+    for (const side of [-1, 1])
+      b.box({
+        x: x + dir * 0.215,
+        y: y + 0.055,
+        z: z + side * 0.215,
+        w: 0.031,
+        d: 0.031,
+        h: 0.022,
+        wall: { color: C.yellow, facade: Facade.lamp },
+      });
+  }
+  b.patch(x, z, 0.13, 0.05, y + 0.064, C.white);
+}
+
+/** Enamel face, brass bezel and dark hands on a south-facing clock tower. */
+function clockFace(b: ModelBuilder, y: number, z: number, r: number): void {
+  rod(b, [0, y, z], [0, y, z + 0.034], r, r, C.dark, 16);
+  rod(b, [0, y, z + 0.034], [0, y, z + 0.046], r * 0.92, r * 0.92, C.yellow, 16);
+  rod(b, [0, y, z + 0.046], [0, y, z + 0.052], r * 0.81, r * 0.81, C.white, 16);
+  for (const [dx, dy] of [
+    [-0.43, 0.29],
+    [0.44, 0.45],
+  ])
+    rod(b, [0, y, z + 0.054], [dx * r, y + dy * r, z + 0.054], r * 0.095, r * 0.065, C.dark, 5);
+}
+
+function bench(b: ModelBuilder, x: number, z: number): void {
+  for (const side of [-1, 1]) b.slab(x + side * 0.085, z, 0.026, 0.077, 0.031, 0.077, C.steelDark);
+  b.slab(x, z, 0.261, 0.083, 0.105, 0.022, C.timber);
+  b.slab(x, z - 0.037, 0.261, 0.023, 0.126, 0.074, C.timber);
 }
 
 export const civic: Record<string, (v: number) => ModelBuilder> = {
@@ -59,15 +128,31 @@ export const civic: Record<string, (v: number) => ModelBuilder> = {
     for (const x of [-1.1, -0.4, 0.3]) chimney(b, x, -1.5, 0.17, 2.6);
     coolingTower(b, 1.25, -1.05, 0.55, 1.5);
     // Coal heaps with a conveyor.
+    b.patch(1.09, 0.95, 1.56, 1.62, 0.032, C.concreteDark);
     for (const [x, z, r] of [
-      [1.2, 0.5, 0.5],
-      [0.7, 1.2, 0.42],
-      [1.45, 1.35, 0.36],
-    ] as const)
-      b.cylinder({ x, y: 0.025, z, r, top: 0.04, h: r * 0.7, sides: 9, wall: plain(C.dark) });
-    b.quad([0.45, 0.62, 0.36], [1.2, 0.12, 0.56], [1.2, 0.12, 0.44], [0.45, 0.62, 0.24], plain(C.steelDark));
+      [1.2, 0.61, 0.5],
+      [0.8, 1.12, 0.43],
+      [1.44, 1.34, 0.37],
+      [1.41, 0.92, 0.38],
+      [0.79, 1.49, 0.25],
+    ] as const) {
+      b.cylinder({ x, y: 0.025, z, r, top: r * 0.33, h: r * 0.61, sides: 8, wall: plain(0x353942), cap: 0x454954 });
+    }
+    b.quad([0.23, 0.52, 0.47], [1.2, 0.54, 0.65], [1.2, 0.54, 0.53], [0.23, 0.52, 0.35], plain(C.dark));
+    for (const d of [-0.07, 0.07]) {
+      rod(b, [0.23, 0.54, 0.41 + d], [1.2, 0.56, 0.59 + d], 0.023, 0.023, C.yellow, 4);
+      b.slab(1.18, 0.59 + d, 0.045, 0.045, 0.03, 0.53, C.steelDark);
+    }
     b.box({ x: -1.4, y: 0.025, z: 1.3, w: 0.7, d: 0.4, h: 0.3, wall: windows(C.cream), roof: C.roofRed });
-    b.props(() => parkingRow(b, -0.8, 1.45, 5));
+    b.props(() => {
+      parkingRow(b, -0.8, 1.45, 5);
+      for (const x of [-1.12, -0.65, -0.18, 0.29]) {
+        b.slab(x, -0.65, 0.28, 0.91, 1.125, 0.088, C.steelDark);
+        for (let i = 0; i < 5; i++) b.patch(x, -0.99 + i * 0.17, 0.232, 0.142, 1.216, 0x93bac7);
+      }
+      for (const x of [-1.03, -0.77, -0.51]) b.vent(x, 0.625, 0.24);
+      for (const x of [-1.05, -0.51, 0.03]) b.slab(x, 0.502, 0.335, 0.024, 0.035, 0.25, C.steelDark);
+    });
     return b;
   },
   gas: () => {
@@ -87,8 +172,22 @@ export const civic: Record<string, (v: number) => ModelBuilder> = {
       b.cylinder({ x, y: 0.7, z: -1.05, r: 0.16, top: 0.13, h: 1.1, sides: 10, wall: plain(C.white), cap: C.dark });
       b.cylinder({ x, y: 1.55, z: -1.05, r: 0.142, h: 0.1, sides: 10, wall: plain(C.red), cap: null });
     }
-    for (const z of [-1.1, 0.1])
+    for (const z of [-1.1, 0.1]) {
       b.cylinder({ x: 1.2, y: 0.025, z, r: 0.5, h: 0.62, sides: 14, wall: plain(C.white), cap: C.concrete });
+      for (const y of [0.12, 0.52])
+        b.cylinder({ x: 1.2, z, y, r: 0.507, h: 0.045, sides: 14, wall: plain(C.rust), cap: null });
+      b.cylinder({
+        x: 1.2,
+        z,
+        y: 0.645,
+        r: 0.38,
+        top: 0.12,
+        h: 0.06,
+        sides: 14,
+        wall: plain(C.white),
+        cap: C.steelDark,
+      });
+    }
     b.box({ x: 0.1, y: 0.35, z: 0.55, w: 1.8, d: 0.07, h: 0.07, wall: plain(C.yellow) });
     b.box({
       x: -1,
@@ -102,7 +201,14 @@ export const civic: Record<string, (v: number) => ModelBuilder> = {
       parapet: 0.03,
     });
     for (const x of [0.4, 0.9, 1.5]) b.tree(x, 1.5, 0.36);
-    b.props(() => parkingRow(b, -0.2, 1.05, 4));
+    b.props(() => {
+      parkingRow(b, -0.2, 1.05, 4);
+      for (const x of [-1.1, -0.1]) for (const z of [-0.5, -0.21, 0.08]) b.vent(x, 0.725, z);
+      for (const z of [-1.1, 0.1]) {
+        rod(b, [0.39, 0.34, z], [0.8, 0.34, z], 0.044, 0.044, C.yellow);
+        rod(b, [0.39, 0.34, z], [0.39, 0.34, 0.55], 0.044, 0.044, C.yellow);
+      }
+    });
     return b;
   },
   nuclear: () => {
@@ -234,13 +340,23 @@ export const civic: Record<string, (v: number) => ModelBuilder> = {
       [0.3, -0.3],
       [0.3, 0.3],
       [-0.3, 0.3],
-    ] as const)
+    ] as const) {
       b.box({ x, y: 0.025, z, w: 0.06, d: 0.06, h: 1.05, wall: plain(C.steelDark) });
+      b.slab(x, z, 0.13, 0.13, 0.025, 0.1, C.concrete);
+      rod(b, [x, 0.12, z], [-x, 1.06, z], 0.017, 0.017, C.steelDark, 4);
+      rod(b, [x, 0.12, z], [x, 1.06, -z], 0.017, 0.017, C.steelDark, 4);
+    }
     b.cylinder({ y: 0.025, r: 0.07, h: 1.05, sides: 8, wall: plain(C.steel) });
     b.cylinder({ y: 1, r: 0.34, top: 0.55, h: 0.2, sides: 16, wall: plain(C.white), cap: null });
     b.cylinder({ y: 1.2, r: 0.55, h: 0.4, sides: 16, wall: plain(C.white), cap: null });
     b.cylinder({ y: 1.38, r: 0.556, h: 0.09, sides: 16, wall: plain(C.blue), cap: null });
     b.cylinder({ y: 1.6, r: 0.58, top: 0, h: 0.22, sides: 16, wall: plain(C.roofSlate) });
+    for (const y of [1.18, 1.585]) b.cylinder({ y, r: 0.57, h: 0.028, sides: 16, wall: plain(C.steelDark), cap: null });
+    b.cylinder({ y: 1.765, r: 0.133, h: 0.087, sides: 12, wall: plain(C.steel), cap: C.dark });
+    b.props(() => {
+      for (const side of [-1, 1]) b.slab(0.3 + side * 0.054, 0.336, 0.015, 0.018, 0.115, 1.029, C.steel);
+      for (let rung = 0; rung < 10; rung++) b.slab(0.3, 0.336, 0.122, 0.021, 0.17 + rung * 0.1, 0.014, C.steel);
+    });
     b.tree(0.7, 0.7, 0.4);
     b.tree(-0.7, 0.6, 0.34, 0.03, "pine");
     return b;
@@ -260,7 +376,10 @@ export const civic: Record<string, (v: number) => ModelBuilder> = {
     b.gable({ x: 0, y: 0.385, z: -0.15, w: 1.5, d: 0.6, h: 0.26, roof: C.roofSlate, wall: plain(C.brick) });
     b.box({ x: 0, y: 0.025, z: -0.1, w: 0.34, d: 0.72, h: 0.85, wall: windows(C.sandstone), roof: C.roofGreen });
     b.hip({ x: 0, y: 0.875, z: -0.1, w: 0.34, d: 0.72, h: 0.24, roof: C.roofGreen });
-    b.box({ x: 0, y: 0.62, z: 0.265, w: 0.16, d: 0.02, h: 0.16, wall: plain(C.white) });
+    clockFace(b, 0.69, 0.258, 0.134);
+    b.slab(0, 0.275, 0.22, 0.04, 0.03, 0.235, C.dark);
+    b.slab(0, 0.325, 0.44, 0.19, 0.265, 0.038, C.roofGreen);
+    b.slab(0, 0.49, 0.41, 0.244, 0.027, 0.036, C.concrete);
     b.slab(0, -0.72, 1.8, 0.3, 0.025, 0.05, C.concrete);
     b.slab(0, -0.72, 1.6, 0.26, 0.34, 0.03, C.roofRed);
     for (const x of [-0.6, 0, 0.6])
@@ -305,6 +424,9 @@ export const civic: Record<string, (v: number) => ModelBuilder> = {
     });
     for (const x of [-0.7, -0.45, -0.2, 0.05]) {
       b.box({ x, y: 0.05, z: 0.45, w: 0.13, d: 0.42, h: 0.14, wall: plain(C.orange), roof: C.white });
+      b.slab(x, 0.45, 0.132, 0.422, 0.115, 0.055, C.dark);
+      for (const z of [0.3, 0.6]) b.slab(x, z, 0.144, 0.057, 0.03, 0.053, C.dark);
+      b.patch(x - 0.125, 0.45, 0.013, 0.6, 0.031, C.white);
     }
     return b;
   },
@@ -342,11 +464,25 @@ export const civic: Record<string, (v: number) => ModelBuilder> = {
       wall: windows(0xc9d2da, Facade.industrial),
       roof: C.roofTar,
     });
-    b.cylinder({ x: 0.3, y: 0.46, z: -0.4, r: 0.32, h: 0.03, sides: 14, wall: plain(C.dark), cap: C.concrete });
+    helipad(b, 0.2, 0.445, -0.4);
     b.box({ x: -0.3, y: 0.025, z: 0.28, w: 0.5, d: 0.2, h: 0.24, wall: plain(C.blue), roof: C.white });
-    b.box({ x: -1.2, y: 0.85, z: -0.8, w: 0.02, d: 0.02, h: 0.6, wall: plain(C.red) });
-    for (let i = 0; i < 5; i++) b.car(-0.9 + i * 0.32, 0.95, true, i % 2 ? C.white : C.blue);
-    b.props(() => flag(b, 1.1, 0.03, 0.9, C.blue));
+    b.slab(-0.96, -0.68, 0.032, 0.032, 0.85, 0.6, C.red);
+    for (const y of [1.05, 1.22, 1.39]) b.slab(-0.96, -0.68, 0.19, 0.023, y, 0.023, C.steel);
+    b.slab(-0.3, 0.39, 0.35, 0.021, 0.029, 0.185, C.dark);
+    b.slab(-0.3, 0.4, 0.62, 0.21, 0.235, 0.031, C.white);
+    for (let i = 0; i < 5; i++) {
+      const x = -0.9 + i * 0.32;
+      b.car(x, 0.95, true, C.blue);
+      b.slab(x, 0.95, 0.055, 0.028, 0.091, 0.018, C.red);
+      b.patch(x - 0.15, 0.95, 0.012, 0.42, 0.032, C.white);
+    }
+    b.props(() => {
+      flag(b, 1.1, 0.03, 0.9, C.blue);
+      b.vent(-0.73, 0.86, -0.38);
+      b.vent(0.96, 0.249, -0.55);
+      b.vent(0.96, 0.249, -0.78);
+      b.patch(-0.3, 0.855, 0.026, 0.92, 0.032, C.yellow);
+    });
     return b;
   },
   fire: () => {
@@ -364,14 +500,33 @@ export const civic: Record<string, (v: number) => ModelBuilder> = {
     });
     b.box({ x: 1, y: 0.025, z: -0.65, w: 0.42, d: 0.42, h: 1.5, wall: windows(C.brickDark), roof: C.roofRed });
     b.hip({ x: 1, y: 1.525, z: -0.65, w: 0.42, d: 0.42, h: 0.22, roof: C.roofRed });
-    for (const x of [-0.8, -0.35, 0.1, 0.55])
-      b.box({ x, y: 0.025, z: 0.255, w: 0.34, d: 0.02, h: 0.25, wall: plain(C.white) });
+    b.slab(-0.15, 0.28, 1.93, 0.123, 0.296, 0.045, C.red);
+    b.slab(1, -0.65, 0.48, 0.48, 1.295, 0.046, C.cream);
+    for (const x of [-0.8, -0.35, 0.1, 0.55]) {
+      b.slab(x, 0.255, 0.36, 0.02, 0.025, 0.267, C.dark);
+      b.slab(x, 0.27, 0.311, 0.017, 0.025, 0.25, C.white);
+      b.slab(x, 0.28, 0.293, 0.014, 0.169, 0.05, C.dark);
+      for (const y of [0.07, 0.119, 0.249]) b.slab(x, 0.28, 0.31, 0.008, y, 0.012, C.steel);
+      b.patch(x - 0.205, 0.74, 0.019, 0.866, 0.032, C.yellow);
+    }
     for (const x of [-0.8, 0.1]) {
-      b.box({ x, y: 0.05, z: 0.68, w: 0.15, d: 0.46, h: 0.15, wall: plain(C.red), roof: C.white });
-      b.box({ x, y: 0.2, z: 0.6, w: 0.05, d: 0.36, h: 0.03, wall: plain(C.steel) });
+      b.slab(x, 0.68, 0.18, 0.486, 0.06, 0.136, C.red);
+      b.slab(x, 0.85, 0.178, 0.15, 0.152, 0.067, C.dark);
+      b.slab(x, 0.85, 0.185, 0.153, 0.219, 0.021, C.white);
+      b.slab(x, 0.85, 0.135, 0.038, 0.24, 0.025, C.blue);
+      for (const z of [0.505, 0.841]) b.slab(x, z, 0.195, 0.067, 0.032, 0.065, 0x1d2126);
+      for (const side of [-1, 1]) b.slab(x + side * 0.042, 0.608, 0.02, 0.31, 0.196, 0.033, C.steel);
+      for (let i = 0; i < 5; i++) b.slab(x, 0.483 + i * 0.059, 0.073, 0.017, 0.205, 0.02, C.white);
     }
     b.tree(-1.2, 1.15, 0.42);
-    b.props(() => flag(b, 1.15, 0.03, 0.9, C.red));
+    b.props(() => {
+      flag(b, 1.15, 0.03, 0.9, C.red);
+      for (const x of [-0.85, -0.53, 0.51]) b.vent(x, 0.389, -0.713);
+      for (const x of [-0.74, -0.14, 0.46]) {
+        b.slab(x, -0.2, 0.402, 0.202, 0.389, 0.047, C.steel);
+        b.patch(x, -0.2, 0.354, 0.16, 0.438, 0x52859b);
+      }
+    });
     return b;
   },
   prison: () => {
@@ -430,19 +585,14 @@ export const civic: Record<string, (v: number) => ModelBuilder> = {
       roof: C.roofGravel,
       parapet: 0.05,
     });
-    b.cylinder({
-      x: 0.6,
-      y: FLOOR * 4 + 0.03,
-      z: 0.3,
-      r: 0.32,
-      h: 0.03,
-      sides: 14,
-      wall: plain(C.dark),
-      cap: C.concrete,
-    });
+    helipad(b, 0.6, FLOOR * 4 + 0.025, 0.3);
     b.box({ x: -0.8, y: FLOOR * 5.4, z: -0.04, w: 0.09, d: 0.03, h: 0.3, wall: plain(C.red) });
     b.box({ x: -0.8, y: FLOOR * 5.4 + 0.105, z: -0.04, w: 0.3, d: 0.03, h: 0.09, wall: plain(C.red) });
     b.box({ x: -0.55, y: 0.025, z: 0.2, w: 0.7, d: 0.4, h: 0.22, wall: windows(C.white, Facade.shop), roof: C.red });
+    b.slab(-0.55, 0.4, 0.82, 0.32, 0.223, 0.037, C.red);
+    for (const x of [-0.91, -0.19]) b.slab(x, 0.51, 0.036, 0.036, 0.028, 0.2, C.white);
+    b.slab(-0.7, -0.45, 0.45, 0.38, 1.005, 0.167, C.concrete);
+    b.slab(-0.7, -0.45, 0.49, 0.4, 1.172, 0.031, C.steelDark);
     for (const [x, z] of [
       [-1.2, 0.5],
       [-1.2, 1.15],
@@ -450,7 +600,11 @@ export const civic: Record<string, (v: number) => ModelBuilder> = {
     ] as const)
       b.tree(x, z, 0.42);
     b.props(() => {
-      b.car(-0.55, 0.62, false, C.white);
+      for (const x of [-0.16, 0.106, 0.372]) b.vent(x, 1.005, -0.57);
+      b.slab(-0.55, 0.66, 0.282, 0.12, 0.04, 0.133, C.white);
+      b.slab(-0.55, 0.66, 0.285, 0.124, 0.08, 0.026, C.red);
+      b.slab(-0.46, 0.66, 0.066, 0.122, 0.108, 0.042, C.dark);
+      b.slab(-0.49, 0.66, 0.033, 0.092, 0.173, 0.024, C.blue);
       parkingRow(b, -0.7, 1.05, 6);
     });
     return b;
@@ -484,6 +638,13 @@ export const civic: Record<string, (v: number) => ModelBuilder> = {
     b.hip({ x: 0.05, y: 0.95, z: -0.7, w: 0.24, d: 0.24, h: 0.24, roof: C.roofGreen });
     b.patch(0.45, 0.4, 1.3, 0.8, 0.032, 0xb5634b);
     b.patch(0.45, 0.4, 1, 0.5, 0.035, C.lawnDark);
+    for (const side of [-1, 1]) {
+      b.patch(0.45, 0.4 + side * 0.22, 0.91, 0.014, 0.038, C.white);
+      b.patch(0.45 + side * 0.45, 0.4, 0.014, 0.44, 0.038, C.white);
+      b.slab(0.45 + side * 0.458, 0.4, 0.023, 0.181, 0.133, 0.016, C.white);
+      for (const end of [-1, 1]) b.slab(0.45 + side * 0.458, 0.4 + end * 0.083, 0.016, 0.016, 0.037, 0.1, C.white);
+    }
+    b.patch(0.45, 0.4, 0.013, 0.44, 0.038, C.white);
     for (const [x, z] of [
       [-1.2, 0.8],
       [-0.7, 1.2],
@@ -609,7 +770,13 @@ export const civic: Record<string, (v: number) => ModelBuilder> = {
     const b = start(3, C.lawn, 0.05);
     b.patch(0, 0, 0.16, 2.8, 0.031, C.plaza);
     b.patch(0, 0.35, 2.8, 0.16, 0.032, C.plaza);
-    b.cylinder({ x: -0.72, y: 0.026, z: -0.6, r: 0.52, h: 0.012, sides: 14, wall: plain(C.sand), cap: C.pool });
+    const pond = { x: -0.72, z: -0.6, sides: 20, wall: plain(C.concrete) };
+    b.cylinder({ ...pond, y: 0.026, r: 0.551, h: 0.062, cap: C.plaza });
+    b.cylinder({ ...pond, y: 0.088, r: 0.485, h: 0.003, cap: C.pool });
+    b.cylinder({ ...pond, y: 0.091, r: 0.111, top: 0.036, h: 0.207 });
+    b.cylinder({ ...pond, y: 0.298, r: 0.079, top: 0.177, h: 0.086, cap: C.pool });
+    b.cylinder({ ...pond, y: 0.384, r: 0.028, top: 0.011, h: 0.195, wall: plain(0xc3ebee) });
+    b.patch(0.75, -0.096, 0.149, 0.736, 0.034, C.plaza);
     b.cylinder({ x: 0.75, y: 0.03, z: -0.55, r: 0.26, h: 0.06, sides: 8, wall: plain(C.white), cap: C.white });
     for (let i = 0; i < 6; i++)
       b.box({
@@ -644,7 +811,28 @@ export const civic: Record<string, (v: number) => ModelBuilder> = {
       [0.85, 1.2, 0.5],
       [1.25, 0.75, 0.42],
     ] as const;
-    for (const [x, z, s] of spots) b.tree(x, z, s, 0.03, (x + z) % 0.3 > 0.1 ? "round" : "pine");
+    for (const [x, z, s] of spots) b.tree(x, z, s * 1.25, 0.03, Math.abs(x + z) % 0.3 > 0.1 ? "round" : "pine");
+    b.props(() => {
+      for (let i = 0; i < 8; i++) {
+        const a = (i * Math.PI) / 4;
+        const dx = Math.cos(a),
+          dz = Math.sin(a);
+        rod(
+          b,
+          [-0.72 + dx * 0.165, 0.379, -0.6 + dz * 0.165],
+          [-0.72 + dx * 0.222, 0.095, -0.6 + dz * 0.222],
+          0.014,
+          0.022,
+          0xa9dfe9,
+          4,
+        );
+      }
+      for (const x of [-0.862, -0.454, 0.35, 1.127]) bench(b, x, 0.156);
+      for (const x of [-0.36, 0.242]) {
+        b.slab(x, 0.966, 0.122, 0.774, 0.03, 0.084, C.leaf);
+        for (let i = 0; i < 7; i++) b.slab(x, 0.63 + 0.105 * i, 0.065, 0.06, 0.11, 0.042, i % 2 ? C.yellow : C.red);
+      }
+    });
     return b;
   },
   zoo: () => {
@@ -935,7 +1123,10 @@ export const civic: Record<string, (v: number) => ModelBuilder> = {
     b.box({ x: 0, y: 0.125, z: -0.35, w: 2.1, d: 1, h: FLOOR * 4, wall: windows(C.sandstone), roof: C.roofGreen });
     b.hip({ x: 0, y: 0.125 + FLOOR * 4, z: -0.35, w: 2.1, d: 1, h: 0.3, roof: C.roofGreen, ridge: 1.1 });
     b.box({ x: 0, y: 0.125, z: -0.2, w: 0.55, d: 0.8, h: 1.55, wall: windows(C.sandstone), roof: C.roofGreen });
-    b.box({ x: 0, y: 1.32, z: 0.215, w: 0.26, d: 0.02, h: 0.26, wall: plain(C.white) });
+    b.slab(0, -0.2, 0.61, 0.86, 1.205, 0.063, C.cream);
+    b.slab(0, -0.2, 0.61, 0.86, 1.626, 0.053, C.cream);
+    clockFace(b, 1.45, 0.199, 0.185);
+    for (let i = 0; i < 3; i++) b.slab(0, 0.475 + i * 0.068, 1.04, 0.08, 0.025, 0.095 - i * 0.031, C.concrete);
     b.hip({ x: 0, y: 1.675, z: -0.2, w: 0.55, d: 0.8, h: 0.5, roof: C.roofGreen });
     for (const x of [-0.42, -0.14, 0.14, 0.42])
       b.cylinder({ x, y: 0.125, z: 0.32, r: 0.04, h: 0.5, sides: 7, wall: plain(C.white) });

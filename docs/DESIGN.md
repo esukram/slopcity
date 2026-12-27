@@ -150,12 +150,18 @@ depth buffer, one directional light with a PCF shadow map, hemisphere fill light
 - **Why:** smooth zoom, soft shadows, day and night, and correct occlusion for cars and tornadoes all
   come from the hardware. Atlas limits, bleeding, sort order and four baked rotations disappear.
 - **Terrain:** chunk meshes of 32x32 tiles, rebuilt only when heights in them change.
-- **Zones, roads, rails, pipes, overlays and tool previews** are painted by the ground shader from four
-  small tile textures. Changing them uploads 64 kB and rebuilds no mesh. Highways, bridges, portals and power
-  lines are instanced models.
+- **Zones, roads, rails, pipes, overlays and tool previews** use tile textures in the ground shader.
+  The shader draws the rails over the asphalt at crossings. Highways, bridges, portals and power lines
+  use instanced geometry.
 - **Slopes:** quads are split along the corners of equal height, so single-corner slopes look alike in every rotation.
-- **Buildings, trees, cars:** one `InstancedMesh` per model. Per-instance data: colour scheme, powered,
-  construction progress, abandoned.
+- **Buildings and vehicles** share instanced meshes for each model and its close-up details. Each instance
+  carries a colour scheme, a seed, power and abandonment flags, and occupancy.
+- **Forest** instances are grouped by species in 32×32 tile chunks so the camera can skip distant stands.
+  A single-channel texture stores canopy shade at four samples per tile along each axis. Branch details
+  appear above 34 pixels per tile.
+- **The tornado** uses a continuous mesh that curls into the eye. The vertex shader bends the funnel,
+  and instanced wisps, debris and spray follow the touchdown point. The renderer interpolates the
+  moving actors between emergency ticks without writing to the simulation.
 - **Windows** are drawn in the fragment shader from wall coordinates, not as geometry. A vertex attribute marks walls, so
   roofs, chimneys and plinths get none. At night a hashed
   share of them glows, and none in a building without power. A blackout is visible as a dark district.

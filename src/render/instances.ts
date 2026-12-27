@@ -7,6 +7,7 @@ import {
   type Material,
   Matrix4,
   Quaternion,
+  type Sphere,
   Vector3,
 } from "three";
 import type { Model } from "../models/kit.ts";
@@ -61,6 +62,7 @@ export class Instances {
   constructor(
     private readonly material: Material,
     private readonly modelOf: (key: string) => Model,
+    private readonly bounds?: Sphere,
   ) {
     this.group.add(this.props);
   }
@@ -127,7 +129,8 @@ export class Instances {
       geometry.setAttribute("iState", state);
       const mesh = new InstancedMesh(geometry, this.material, capacity);
       mesh.instanceMatrix = new InstancedBufferAttribute(matrix, 16).setUsage(DynamicDrawUsage);
-      mesh.frustumCulled = false;
+      mesh.frustumCulled = this.bounds !== undefined;
+      if (this.bounds) mesh.boundingSphere = this.bounds;
       mesh.castShadow = !isProp;
       mesh.receiveShadow = true;
       (isProp ? this.props : this.group).add(mesh);

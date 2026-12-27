@@ -16,6 +16,8 @@ export interface TileTextures {
   height: DataTexture;
   /** Closeness to water, 0..1, smoothed. Decides where beaches are. */
   shore: DataTexture;
+  /** Soft shade from tree crowns, in quarter-tile steps. */
+  canopy: DataTexture;
 }
 
 export const PRESENT = 16;
@@ -49,7 +51,26 @@ export function createTileTextures(): TileTextures {
   shore.magFilter = LinearFilter;
   shore.minFilter = LinearFilter;
   shore.unpackAlignment = 1;
-  return { net: tileTexture(), ground: tileTexture(), overlay: tileTexture(), height, shore };
+  const canopy = new DataTexture(new Uint8Array(TILES * 16), SIZE * 4, SIZE * 4, RedFormat, UnsignedByteType);
+  canopy.magFilter = LinearFilter;
+  canopy.minFilter = LinearFilter;
+  return { net: tileTexture(), ground: tileTexture(), overlay: tileTexture(), height, shore, canopy };
 }
 
 export const bytesOf = (t: DataTexture): Uint8Array => t.image.data as Uint8Array;
+
+/** Overlap the soft footprints of neighbouring trees without drawing extra ground geometry. */
+export function shadeCanopy(texture: DataTexture, x: number, z: number, scale: number): void {
+  const data = bytesOf(texture);
+  const width = texture.image.width;
+  const cx = x * 4 - 0.5;
+  const cz = z * 4 - 0.5;
+  const r = 2.85 * scale;
+  for (let j = Math.max(0, Math.ceil(cz - r)); j <= Math.min(width - 1, cz + r); j++) {
+    for (let i = Math.max(0, Math.ceil(cx - r)); i <= Math.min(width - 1, cx + r); i++) {
+      const falloff = Math.max(0, 1 - ((i - cx) ** 2 + (j - cz) ** 2) / (r * r));
+      const p = i + j * width;
+      data[p] += (255 - data[p]) * falloff * falloff;
+    }
+  }
+}

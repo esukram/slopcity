@@ -6,9 +6,7 @@ import {
   activeBuildings,
   BRIDGE,
   type Building,
-  buildingAt,
   type City,
-  centreOf,
   HIGHWAY,
   kindOf,
   LINE,
@@ -22,19 +20,20 @@ import {
 } from "../sim/city.ts";
 import { DX, DY, E, inMap, N, NEXT, S, SEA_LEVEL, SIZE, TILES, tileAt, vertexAt, W, xOf, yOf } from "../sim/grid.ts";
 import { plainLinks, rampDirection, surfaceLinks } from "../sim/links.ts";
-import { hash2 } from "../sim/rng.ts";
 import { highest, isFlat, isWet, lowest, slopeDirection, surfaceHeight } from "../sim/terrain.ts";
 import { nearestRoad } from "../sim/traffic.ts";
 import { createBuildingMaterial } from "./building-material.ts";
 import { CityCamera } from "./camera.ts";
 import { STEP, WATER_Y } from "./constants.ts";
 import { Daylight } from "./daylight.ts";
+import { Forest } from "./forest.ts";
 import { Ground } from "./ground.ts";
 import { type Instance, Instances } from "./instances.ts";
 import { type OverlayKey, paintOverlay } from "./overlays.ts";
 import { type IconKind, Icons, Particles } from "./particles.ts";
 import { Streams } from "./streams.ts";
 import { bytesOf, createTileTextures, GroundFlag, IN_USE, PRESENT } from "./tile-textures.ts";
+import { Tornado } from "./tornado.ts";
 import { createUniforms } from "./uniforms.ts";
 import { type Net, type NetworkMaps, Vehicles } from "./vehicles.ts";
 import { Flood, Water } from "./water.ts";
@@ -60,6 +59,10 @@ export class CityView {
   readonly renderer: WebGLRenderer;
   private readonly scene = new Scene();
   private readonly shared = createUniforms();
+  private readonly tornado = new Tornado(this.shared);
+  private roaming: Actor | null = null;
+  private actorX = 0;
+  private actorZ = 0;
   private readonly tiles = createTileTextures();
   private readonly ground: Ground;
   private readonly water: Water;
@@ -67,7 +70,7 @@ export class CityView {
   private readonly flood: Flood;
   private readonly light: Daylight;
   private readonly buildings: Instances;
-  private readonly trees: Instances;
+  private readonly trees: Forest;
   private readonly moving: Instances;
   private readonly below: Instances;
   private readonly particles: Particles;
@@ -78,7 +81,7 @@ export class CityView {
   private city: City | null = null;
   private chimneys: { x: number; y: number; z: number; kind: "smoke" | "steam"; size: number }[] = [];
   private turbines: { x: number; y: number; z: number; speed: number }[] = [];
-  private fires: number[] = [];
+  private readonly fires: { x: number; y: number; z: number; radius: number }[] = [];
   private marks: Marks = { tiles: [], refused: [] };
   private overlay: OverlayKey = "none";
   private underground = false;
@@ -100,7 +103,7 @@ export class CityView {
     this.flood = new Flood(this.shared, this.tiles);
     this.light = new Daylight(this.shared);
     this.buildings = new Instances(material, modelFor);
-    this.trees = new Instances(material, modelFor);
+    this.trees = new Forest(material, this.tiles.canopy);
     this.moving = new Instances(material, modelFor);
     this.below = new Instances(material, modelFor);
     this.particles = new Particles(this.shared);
@@ -115,6 +118,7 @@ export class CityView {
       this.buildings.group,
       this.trees.group,
       this.moving.group,
+      this.tornado.group,
       this.below.group,
       this.particles.points,
       this.icons.points,
@@ -207,7 +211,7 @@ export class CityView {
     this.syncNetworks(c);
     this.syncGround();
     this.syncBuildings(c);
-    if (withTrees) this.syncTrees(c);
+    if (withTrees) this.trees.update(c, this.streams.stones);
     this.maps.loadRoad = c.loadRoad;
     this.maps.loadRail = c.loadRail;
     this.maps.loadHighway = c.loadHighway;
@@ -278,10 +282,28 @@ export class CityView {
     this.chimneys = [];
     this.turbines = [];
     const icons: { x: number; y: number; z: number; kind: IconKind }[] = [];
-    for (const b of activeBuildings(c)) this.addBuilding(c, b, out, icons);
+    this.fires.length = 0;
+    const burning = new Set<number>();
     for (let t = 0; t < TILES; t++) {
+      if (c.burning[t]) {
+        if (c.building[t]) burning.add(c.building[t]);
+        else {
+          const x = xOf(t) + 0.5;
+          const z = yOf(t) + 0.5;
+          const y = surfaceHeight(c.height, x, z) * STEP + 0.28;
+          this.fires.push({ x, y, z, radius: 0.36 });
+          if (this.fires.length < 3 || (xOf(t) + yOf(t)) % 2 === 0) icons.push({ x, y: y + 1, z, kind: "fire" });
+        }
+      }
       if (c.surface[t]) this.addStructure(c, t, out);
-      if (c.zone[t] && !c.building[t] && c.power[t] !== 2 && c.founded && (xOf(t) + yOf(t)) % 2 === 0) {
+      if (
+        c.zone[t] &&
+        !c.building[t] &&
+        !c.burning[t] &&
+        c.power[t] !== 2 &&
+        c.founded &&
+        (xOf(t) + yOf(t)) % 2 === 0
+      ) {
         icons.push({
           x: xOf(t) + 0.5,
           y: surfaceHeight(c.height, xOf(t) + 0.5, yOf(t) + 0.5) * STEP + 0.25,
@@ -290,41 +312,27 @@ export class CityView {
         });
       }
     }
-    this.fires = [];
-    for (let t = 0; t < TILES; t++) if (c.burning[t]) this.fires.push(t);
+    for (const b of activeBuildings(c)) this.addBuilding(c, b, out, icons, burning.has(b.id));
     this.flood.update(c.flooded, c.height);
     out.end();
-    for (const { x, y, lift } of this.fireSites(c))
-      icons.push({ x, y: surfaceHeight(c.height, x, y) * STEP + lift, z: y, kind: "fire" });
     for (const a of c.emergency?.actors ?? []) {
       if (a.kind !== "fireCrew" && a.kind !== "policeCrew") continue;
-      const { x, y } = this.crewPost(c, a);
-      icons.push({ x, y: surfaceHeight(c.height, x, y) * STEP + 0.75, z: y, kind: "crew" });
+      const { x, y, z } = this.crewPost(c, a);
+      icons.push({ x, y: y + 0.88, z, kind: "crew" });
     }
     this.icons.set(icons);
   }
 
   /** Crews park on the nearest road, where the player can see them. */
-  private crewPost(c: City, a: Actor): { x: number; y: number } {
+  private crewPost(c: City, a: Actor): Pick<Instance, "x" | "y" | "z" | "turn" | "tilt"> {
     const road = nearestRoad(c, Math.floor(a.x), Math.floor(a.y), 1);
-    return road ? { x: xOf(road.tile) + 0.5, y: yOf(road.tile) + 0.5 } : { x: a.x, y: a.y };
-  }
-
-  /** One place per burning building, and every other tile of a burning wood. */
-  private fireSites(c: City): { x: number; y: number; lift: number }[] {
-    const seen = new Set<number>();
-    const sites: { x: number; y: number; lift: number }[] = [];
-    for (const t of this.fires) {
-      const b = buildingAt(c, t);
-      if (!b) {
-        if ((xOf(t) + yOf(t)) % 2 === 0 || this.fires.length < 3)
-          sites.push({ x: xOf(t) + 0.5, y: yOf(t) + 0.5, lift: 0.9 });
-      } else if (!seen.has(b.id)) {
-        seen.add(b.id);
-        sites.push({ ...centreOf(b), lift: Math.min(2.4, modelFor(modelKey(b)).height) + 0.4 });
-      }
-    }
-    return sites;
+    const tile = road?.tile ?? tileAt(Math.floor(a.x), Math.floor(a.y));
+    const x = xOf(tile) + 0.5;
+    const z = yOf(tile) + 0.5;
+    const links = this.maps.road[tile];
+    const turn = links & (E | W) ? 0 : Math.PI / 2;
+    const tilt = c.surface[tile] & BRIDGE ? undefined : slopeTilt(slopeDirection(c.height, xOf(tile), yOf(tile)));
+    return { x, y: this.drivingHeight("road", tile, x, z), z, turn, tilt };
   }
 
   private addBuilding(
@@ -332,6 +340,7 @@ export class CityView {
     b: Building,
     out: Instances,
     icons: { x: number; y: number; z: number; kind: IconKind }[],
+    burning: boolean,
   ): void {
     const type = kindOf(b);
     const { size } = type;
@@ -353,16 +362,25 @@ export class CityView {
       seed: (b.variant % 97) / 97,
       powered: b.powered ? 1 : 0,
       // Burning buildings are sooty.
-      abandoned: b.phase === Phase.abandoned ? 1 : c.burning[tileAt(b.x, b.y)] ? 0.6 : 0,
+      abandoned: b.phase === Phase.abandoned ? 1 : burning ? 0.6 : 0,
       occupancy: type.zone || type.group === "arcology" ? 0.25 + 0.75 * (b.occupancy / capacity) : 0.8,
     };
     if (size === 1 && !waterfall && !isFlat(c.height, b.x, b.y)) out.add("plinth", { ...instance, turn: 0 });
-    if (b.phase === Phase.construction) {
-      out.add(`site:${size}`, instance);
+    const key = b.phase === Phase.construction ? `site:${size}` : modelKey(b);
+    if (type.key === "wind" && b.phase !== Phase.construction)
+      this.turbines.push({ x, y: y + 1.59, z, speed: 1.4 + instance.seed });
+    out.add(key, instance);
+    if (burning) {
+      // The simulation can ignite any corner of a building. Mark its roof just once.
+      const roof = modelFor(key).roof;
+      const cos = Math.cos(instance.turn),
+        sin = Math.sin(instance.turn);
+      const at = { x: x + roof.x * cos + roof.z * sin, z: z - roof.x * sin + roof.z * cos };
+      this.fires.push({ ...at, y: y + roof.y - 0.05, radius: Math.min(roof.radius, 0.32 * Math.sqrt(size)) });
+      icons.push({ ...at, y: y + roof.y + 0.98, kind: "fire" });
       return;
     }
-    out.add(modelKey(b), instance);
-    if (type.key === "wind") this.turbines.push({ x, y: y + 1.59, z, speed: 1.4 + instance.seed });
+    if (b.phase === Phase.construction) return;
     const lit = b.phase === Phase.active && b.powered;
     if (type.key === "coal") {
       for (const dx of [-1.1, -0.4, 0.3]) this.chimney(x, y + 2.65, z, dx, -1.5, instance.turn, "smoke", 1.7);
@@ -435,33 +453,57 @@ export class CityView {
         turn: (-d * Math.PI) / 2,
       });
     }
+    const road = this.maps.road[t] & 15;
     const up = this.maps.ramp[t] - 1;
     if (up >= 0)
       out.add("slip", { ...plain, x, y: ground, z, turn: [Math.PI / 2, 0, -Math.PI / 2, Math.PI][up], tilt });
     if (s & LINE) {
-      const crossing = (s & NETWORKS) !== 0;
-      const wet = isWet(c.height, tx, ty);
-      const lift = s & HIGHWAY ? 0.36 : 0;
-      const foot = wet ? WATER_Y : ground;
-      if (!crossing) out.add("pylon", { ...plain, x, y: foot, z });
+      if (this.spanOver(c, t)) return;
+      const links = plainLinks(c.surface, t, LINE);
+      const ew = links & (E | W);
+      const corner = ew && links & (N | S);
+      const y = this.lineFoot(c, t);
+      const key = s & NETWORKS ? "bracket" : "pylon";
+      const junction = corner || (s & NETWORKS && this.linksOf(t) & ~links);
+      out.add(`${key}:${junction ? 1 : 0}`, { ...plain, x, y, z, turn: ew ? 0 : Math.PI / 2 });
       for (const d of [1, 2]) {
-        const n = NEXT[t * 4 + d];
+        let n = NEXT[t * 4 + d];
         if (n < 0 || !(c.surface[n] & LINE)) continue;
-        const nx = xOf(n) + 0.5;
-        const nz = yOf(n) + 0.5;
-        const nextFoot = isWet(c.height, xOf(n), yOf(n)) ? WATER_Y : surfaceHeight(c.height, nx, nz) * STEP;
-        const nextLift = c.surface[n] & HIGHWAY ? 0.36 : 0;
-        const rise = nextFoot + nextLift - foot - lift;
+        const stretch = this.spanOver(c, n) ? 2 : 1;
+        if (stretch === 2) n = NEXT[n * 4 + d];
+        const rise = (this.lineFoot(c, n) - y) / stretch;
         out.add("wire", {
           ...plain,
+          stretch,
           x,
-          y: foot + lift + 0.71,
+          y: y + 0.71,
           z,
           turn: d === 1 ? 0 : -Math.PI / 2,
           tilt: d === 1 ? [rise, 0] : [0, rise],
         });
       }
+    } else if (s === ROAD && (road === (E | W) || road === (N | S)) && (tx + ty) % 3 === 0) {
+      const turn = (road & E ? 0 : Math.PI / 2) + ((tx + ty) % 2) * Math.PI;
+      out.add("streetlight", { ...plain, x, y: ground, z, turn, tilt, powered: c.power[t] === 1 ? 0 : 1 });
     }
+  }
+
+  /** Skip alternate supports on straight streets. Keep a pole at bends, branches and changes of level. */
+  private spanOver(c: City, t: number): boolean {
+    if (!(c.surface[t] & ROAD) || c.surface[t] & (BRIDGE | HIGHWAY) || (xOf(t) + yOf(t)) % 2 === 0) return false;
+    const links = plainLinks(c.surface, t, LINE);
+    if (links !== (N | S) && links !== (E | W)) return false;
+    const axis = links & E ? 1 : 0;
+    const height = this.lineFoot(c, t);
+    return this.lineFoot(c, NEXT[t * 4 + axis]) === height && this.lineFoot(c, NEXT[t * 4 + axis + 2]) === height;
+  }
+
+  private lineFoot(c: City, t: number): number {
+    const x = xOf(t),
+      z = yOf(t);
+    if (c.surface[t] & (BRIDGE | HIGHWAY))
+      return this.drivingHeight(c.surface[t] & HIGHWAY ? "highway" : "road", t, x + 0.5, z + 0.5);
+    return isWet(c.height, x, z) ? WATER_Y : surfaceHeight(c.height, x + 0.5, z + 0.5) * STEP;
   }
 
   /** Model of a highway tile with its connections and the sides where ramps arrive. */
@@ -487,47 +529,6 @@ export class CityView {
     return base + (net === "highway" ? DECK : 0);
   }
 
-  private syncTrees(c: City): void {
-    this.trees.begin();
-    for (let t = 0; t < TILES; t++) {
-      const x0 = xOf(t);
-      const y0 = yOf(t);
-      for (let i = 0; i < c.trees[t]; i++) {
-        const x = x0 + 0.18 + 0.64 * hash2(t, i, 1);
-        const z = y0 + 0.18 + 0.64 * hash2(t, i, 2);
-        const pine = c.height[vertexAt(x0, y0)] > 13 || hash2(t, i, 3) > 0.72;
-        const shade = 0.82 + 0.36 * hash2(t, i, 5);
-        this.trees.add(`tree:${pine ? 2 : hash2(t, i, 4) > 0.5 ? 1 : 0}`, {
-          x,
-          y: surfaceHeight(c.height, x, z) * STEP,
-          z,
-          turn: hash2(t, i, 6) * 6,
-          scale: 0.75 + 0.6 * hash2(t, i, 7),
-          tint: [shade, shade, shade],
-          seed: 0,
-          powered: 0,
-          abandoned: 0,
-          occupancy: 0,
-        });
-      }
-    }
-    for (const stone of this.streams.stones) {
-      this.trees.add("rock", {
-        x: stone.x,
-        y: surfaceHeight(c.height, stone.x, stone.z) * STEP,
-        z: stone.z,
-        turn: stone.turn,
-        scale: stone.size,
-        tint: WHITE,
-        seed: 0,
-        powered: 0,
-        abandoned: 0,
-        occupancy: 0,
-      });
-    }
-    this.trees.end();
-  }
-
   /** Draws one frame. `hour` is the cosmetic time of day, `running` animates the city. */
   render(dt: number, hour: number, running: boolean): void {
     const c = this.city;
@@ -549,9 +550,10 @@ export class CityView {
     this.below.group.visible = !surface;
     this.particles.points.visible = surface && u.uFlatten.value < 0.5;
     this.buildings.showProps(this.camera.zoom > 24 && u.uFlatten.value < 0.5);
+    this.trees.showProps(this.camera.zoom > 34);
 
     this.animate(c, running ? dt : 0);
-    this.burn(c, dt);
+    this.burn(dt);
     this.particles.update(dt, this.camera.zoom * this.renderer.getPixelRatio());
     this.icons.update(this.camera.zoom, this.renderer.getPixelRatio());
     this.renderer.info.reset();
@@ -569,6 +571,8 @@ export class CityView {
     for (const w of this.turbines)
       out.add("rotor", { ...plain, x: w.x, y: w.y, z: w.z + 0.12, seed: 0, turn: 0, roll: this.spin * w.speed });
     this.addPlane(c, out);
+    this.tornado.group.visible = false;
+    this.shared.uTornado.value.set(-1, -1);
     if (this.ghost && inMap(Math.floor(this.ghost.x), Math.floor(this.ghost.y))) {
       const g = this.ghost;
       out.add(`${g.key}:0`, {
@@ -582,17 +586,28 @@ export class CityView {
     }
     for (const a of c.emergency?.actors ?? []) {
       if (a.kind === "fireCrew" || a.kind === "policeCrew") {
-        const at = this.crewPost(c, a);
-        const y = surfaceHeight(c.height, at.x, at.y) * STEP;
-        out.add(a.kind, { ...plain, x: at.x, y, z: at.y, turn: 0.6, scale: 1.5 });
+        out.add(a.kind, { ...plain, ...this.crewPost(c, a) });
         continue;
       }
-      const y = surfaceHeight(c.height, a.x, a.y) * STEP;
-      const turn = a.kind === "tornado" ? this.spin * 7 : a.kind === "monster" ? Math.atan2(a.dx, a.dy) : 0.6;
-      const bob = a.kind === "monster" ? Math.abs(Math.sin(this.spin * 5)) * 0.12 : 0;
-      out.add(a.kind, { ...plain, x: a.x, y: y + bob, z: a.y, turn });
-      if (a.kind === "tornado" && Math.random() < 0.6)
-        this.particles.emit("dust", a.x + (Math.random() - 0.5) * 1.2, y + 0.1, a.y + (Math.random() - 0.5) * 1.2, 2);
+      // Emergency ticks are only seven frames per second. Ease between positions while running.
+      const ease = this.roaming === a && dt > 0 ? 1 - Math.exp(-dt * 16) : 1;
+      this.roaming = a;
+      this.actorX += (a.x - this.actorX) * ease;
+      this.actorZ += (a.y - this.actorZ) * ease;
+      const x = this.actorX;
+      const z = this.actorZ;
+      const y = Math.max(WATER_Y, surfaceHeight(c.height, x, z) * STEP);
+      if (a.kind === "tornado") {
+        if (this.particles.points.visible) {
+          this.tornado.group.visible = true;
+          this.tornado.group.position.set(x, y, z);
+          this.shared.uTornado.value.set(x, z);
+          const wet = y === WATER_Y || c.stream[tileAt(Math.floor(x), Math.floor(z))];
+          this.tornado.spray.value += ((wet ? 1 : 0) - this.tornado.spray.value) * ease;
+        }
+        continue;
+      }
+      this.addCrab(c, out, { ...plain, x, y, z, turn: Math.atan2(a.dx, a.dy) });
     }
     out.end();
     if (dt === 0) return;
@@ -601,19 +616,38 @@ export class CityView {
     for (const k of this.chimneys) if (Math.random() < dt * 2.6 * budget) p.emit(k.kind, k.x, k.y, k.z, k.size);
   }
 
+  private addCrab(c: City, out: Instances, at: Instance): void {
+    const stride = this.spin * 7;
+    const body = { ...at, y: at.y + 0.055 * Math.abs(Math.sin(stride)) };
+    out.add("monster", body);
+    for (const side of [0, 1]) {
+      const sign = side ? 1 : -1;
+      out.add(`crabClaw:${side}`, { ...body, roll: 0.11 * Math.sin(this.spin * 4) });
+      // The middle leg swings with the opposite pair to keep three feet planted.
+      for (let leg = -1; leg <= 1; leg++) {
+        const phase = stride + (leg + side) * Math.PI;
+        const angle = leg * 0.75 + 0.14 + 0.15 * Math.cos(phase);
+        const turn = at.turn + side * Math.PI + sign * angle;
+        const dx = Math.cos(turn);
+        const dz = -Math.sin(turn);
+        const ground = surfaceHeight(c.height, at.x + dx * 1.76, at.z + dz * 1.76) * STEP;
+        const rise = (Math.max(ground, WATER_Y) - at.y) / 1.76;
+        out.add("crabLeg", { ...at, turn, tilt: [dx * rise, dz * rise], roll: 0.14 * Math.max(0, Math.sin(phase)) });
+      }
+    }
+  }
+
   /** Flames and smoke. They also burn while the game is paused, so that a paused fire can be found. */
-  private burn(c: City, dt: number): void {
-    // The pool of particles is limited; large fires get fewer flames per tile.
-    const rate = dt * 16 * Math.min(1, 45 / Math.max(1, this.fires.length));
-    for (const t of this.fires) {
-      if (Math.random() > rate) continue;
-      const b = buildingAt(c, t);
-      const x = xOf(t) + Math.random();
-      const z = yOf(t) + Math.random();
-      const top = b ? Math.min(1.6, modelFor(modelKey(b)).height) : 0.5;
-      const y = highest(c.height, xOf(t), yOf(t)) * STEP + 0.1 + Math.random() * top;
-      this.particles.emit("flame", x, y, z, 1.7);
-      if (Math.random() < 0.3) this.particles.emit("smoke", x, y + 0.4, z, 3.4);
+  private burn(dt: number): void {
+    // Keep a steady emission rate even if a frame spans several flames.
+    const rate = dt * Math.min(28, 620 / Math.max(1, this.fires.length));
+    for (const site of this.fires) {
+      for (let i = Math.random(); i < rate; i++) {
+        const x = site.x + (Math.random() * 2 - 1) * site.radius;
+        const z = site.z + (Math.random() * 2 - 1) * site.radius;
+        this.particles.emit("flame", x, site.y, z, 1.7 + Math.random() * 0.8);
+        if (Math.random() < 0.22) this.particles.emit("smoke", x, site.y + 0.47, z, 3.5);
+      }
     }
   }
 

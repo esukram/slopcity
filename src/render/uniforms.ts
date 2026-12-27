@@ -1,4 +1,4 @@
-import { Color, type IUniform } from "three";
+import { Color, type IUniform, Vector2 } from "three";
 
 /** Uniforms shared by all materials. */
 export interface SharedUniforms {
@@ -13,6 +13,8 @@ export interface SharedUniforms {
   /** World units per pixel, for detail that fades with distance. */
   uPixel: IUniform<number>;
   uSky: IUniform<Color>;
+  /** Touchdown point for the soft shadow. Negative when the storm is hidden. */
+  uTornado: IUniform<Vector2>;
 }
 
 export function createUniforms(): SharedUniforms {
@@ -23,5 +25,6 @@ export function createUniforms(): SharedUniforms {
     uFlatten: { value: 0 },
     uPixel: { value: 0.02 },
     uSky: { value: new Color(0x9fc4dd) },
+    uTornado: { value: new Vector2(-1, -1) },
   };
 }

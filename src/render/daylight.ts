@@ -56,8 +56,6 @@ export class Daylight {
   constructor(private readonly shared: SharedUniforms) {
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP);
-    this.sun.shadow.bias = -0.0006;
-    this.sun.shadow.normalBias = 0.02;
     this.sun.shadow.camera.near = 1;
     this.sun.shadow.camera.far = LIGHT_DISTANCE * 2;
     this.group.add(this.sun, this.sun.target, this.sky);
@@ -96,6 +94,10 @@ export class Daylight {
     const reach = Math.hypot(width / 2 / view.zoom, height / 2 / view.zoom / Math.sin(ELEVATION)) + 6;
     const size = Math.min(110, 1.3 ** Math.ceil(Math.log(reach) / Math.log(1.3)));
     const texel = (size * 2) / SHADOW_MAP;
+    // Bias in world units. A fixed depth offset detached the shadows of single-storey buildings.
+    const camera = this.sun.shadow.camera;
+    this.sun.shadow.bias = (-0.6 * texel) / (camera.far - camera.near);
+    this.sun.shadow.normalBias = texel * 0.8;
     this.right.set(-this.dir.z, 0, this.dir.x).normalize();
     this.up.crossVectors(this.dir, this.right);
     const u = view.target.dot(this.right);
@@ -104,7 +106,6 @@ export class Daylight {
     target.addScaledVector(this.right, Math.round(u / texel) * texel - u);
     target.addScaledVector(this.up, Math.round(v / texel) * texel - v);
     this.sun.position.copy(target).addScaledVector(this.dir, LIGHT_DISTANCE);
-    const camera = this.sun.shadow.camera;
     if (camera.right !== size) {
       camera.left = -size;
       camera.right = size;

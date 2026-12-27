@@ -166,6 +166,29 @@ try {
   );
   check(twins === 1, "the second city really has the same name");
   check(manual === 2, `both cities keep their own save (${manual})`);
+  const vortex = await page.evaluate(() => {
+    const { session, view, hash } = window.isoburg;
+    // The empty city has no buildings, so the storm starts in the centre.
+    view.camera.centreOn(64, 64);
+    view.camera.setZoom(80);
+    view.render(1, 12, false);
+    const clear = view.stats().triangles;
+    session.run({ type: "disaster", kind: "tornado" });
+    session.speed = 0;
+    const actor = session.city.emergency?.actors[0];
+    if (actor?.kind !== "tornado") return false;
+    view.camera.centreOn(actor.x, actor.y);
+    const before = hash();
+    view.render(0.1, 12, false);
+    const day = view.stats().triangles;
+    view.setMode("power", false);
+    view.render(1, 12, false);
+    const overlay = view.stats().triangles;
+    view.setMode("none", false);
+    view.render(1, 23, false);
+    return day > clear && overlay <= clear && view.stats().triangles > clear && hash() === before;
+  });
+  check(vortex, "the paused tornado renders by day and night, clears on overlays and leaves city state unchanged");
   check(problems.length === 0, `no errors in the console ${problems.join("; ")}`);
 } finally {
   await browser.close();

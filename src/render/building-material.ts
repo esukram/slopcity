@@ -1,4 +1,5 @@
-import { MeshLambertMaterial } from "three";
+import { DoubleSide, MeshLambertMaterial } from "three";
+import { Facade } from "../models/kit.ts";
 import { NOISE } from "./glsl.ts";
 import type { SharedUniforms } from "./uniforms.ts";
 
@@ -12,6 +13,8 @@ import type { SharedUniforms } from "./uniforms.ts";
  */
 export function createBuildingMaterial(shared: SharedUniforms): MeshLambertMaterial {
   const material = new MeshLambertMaterial({ vertexColors: true });
+  // Open-bottomed roofs, canopies and tree branches can cast a shadow from either face.
+  material.shadowSide = DoubleSide;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, shared);
     shader.vertexShader = shader.vertexShader
@@ -23,6 +26,7 @@ attribute vec3 iTint;
 attribute vec4 iState;
 uniform float uFlatten;
 varying vec4 vWall;
+varying vec3 vLocal;
 varying vec3 vTint;
 varying vec4 vState;`,
       )
@@ -30,6 +34,7 @@ varying vec4 vState;`,
         "#include <begin_vertex>",
         /* glsl */ `#include <begin_vertex>
 vWall = wall;
+vLocal = position;
 vTint = iTint;
 vState = iState;
 // Data overlays press the city flat so the ground stays readable.
@@ -42,7 +47,9 @@ transformed.y *= 1.0 - 0.9 * uFlatten;`,
 uniform float uNight;
 uniform float uTime;
 uniform float uFlatten;
+uniform float uPixel;
 varying vec4 vWall;
+varying vec3 vLocal;
 varying vec3 vTint;
 varying vec4 vState;
 ${NOISE}
@@ -56,7 +63,43 @@ float band(float lo, float hi, float x, float w) {
 diffuseColor.rgb *= mix(vec3(1.0), vTint, vWall.w);
 vec3 glow = vec3(0.0);
 int style = int(vWall.z + 0.5);
-if (style > 0) {
+float detail = 1.0 - smoothstep(0.01,0.045,uPixel);
+if (style == ${Facade.tiles}) {
+  // Stagger the courses on gables and hips. Subpixel courses fade to the base roof colour.
+  float row = vLocal.y * 24.0;
+  float u = (vLocal.x+vLocal.z)*17.0 + 0.5*mod(floor(row),2.0);
+  float tile = hash12(floor(vec2(u,row)));
+  float course = 1.0 - smoothstep(0.0,0.27,fract(row));
+  float close = detail * (1.0 - smoothstep(0.32,0.9,fwidth(row)));
+  diffuseColor.rgb *= 0.78+0.38*vState.x + close*(0.25*(tile-0.5)-0.25*course);
+} else if (style == ${Facade.flatRoof} || style == ${Facade.paving} || style == ${Facade.lawn}) {
+  vec2 edge = min(vWall.xy, 1.0-vWall.xy);
+  float rim = 1.0-smoothstep(0.0,0.16,min(edge.x,edge.y));
+  float grain = vnoise(vLocal.xz*36.0)-0.5;
+  if (style == ${Facade.lawn}) {
+    float grass = vnoise(vLocal.xz*4.5+vState.x*47.0);
+    diffuseColor.rgb *= 0.71+0.27*grass + 0.22*vState.x - 0.18*rim + 0.16*grain*detail;
+  } else {
+    vec2 grid = abs(fract(vLocal.xz*4.0)-0.5);
+    float seam = 1.0-smoothstep(0.0,0.052,min(grid.x,grid.y));
+    diffuseColor.rgb *= 0.91 - 0.28*rim + detail*(0.16*grain-0.18*seam);
+  }
+} else if (style == ${Facade.foliage}) {
+  vec2 leaf = vLocal.xz + vLocal.y * vec2(0.55,-0.83);
+  float light = vnoise(leaf * 18.0 + vState.x*12.0);
+  diffuseColor.rgb *= 1.0 + detail * 0.42 * (light - 0.5);
+} else if (style == ${Facade.pool}) {
+  vec2 surface = vLocal.xz * vec2(7.5,23.0);
+  float ripple = vnoise(surface + vec2(uTime*0.68,0.0)) + 0.5*vnoise(surface*2.0-uTime*0.45);
+  diffuseColor.rgb *= 0.5+0.44*ripple;
+  diffuseColor.rgb += detail*0.49*smoothstep(1.02,1.34,ripple);
+} else if (style == ${Facade.lamp}) {
+  glow = vec3(1.0,0.65,0.29) * (1.7 * uNight * vState.y);
+} else if (style == ${Facade.beacon}) {
+  float phase = diffuseColor.r > diffuseColor.b ? 1.0 : -1.0;
+  float pulse = smoothstep(-0.2, 0.95, phase * sin(uTime * 10.0));
+  glow = diffuseColor.rgb * (0.32 + 1.5 * pulse) + 0.12 * pulse;
+} else if (style > 0) {
   vec4 box = vec4(0.27, 0.73, 0.28, 0.76);
   vec3 glass = vec3(0.075, 0.12, 0.17);
   float lit = 0.42;
@@ -72,8 +115,24 @@ if (style > 0) {
   float far = smoothstep(0.35, 0.8, max(w.x, w.y));
   float mask = mix(sharp, (box.y - box.x) * (box.w - box.z), far);
   float r = hash12(cell + vState.x * 57.0);
-  float sheen = 0.8 + 0.5 * f.y + 0.35 * r;
+  float sheen = 0.47 + 0.75 * f.y + 0.53 * r;
   vec3 pane = glass * sheen;
+  if (style == 2 || style == 3) {
+    // Glazing reflects more sky on higher storeys. Neighbouring panes share a reflection.
+    float sky = smoothstep(0.1,3.8,vLocal.y);
+    float cloud = vnoise(vec2(vLocal.x+vLocal.z,vLocal.y)*1.6+vState.x*12.0);
+    pane = mix(pane*vec3(0.56,0.89,1.04),vec3(0.39,0.68,0.8), sky*(0.18+0.5*cloud));
+  }
+  // Recessed frames, occasional half-drawn blinds and horizontal sills.
+  float casing = band(box.x-0.06,box.y+0.06,f.x,w.x)*band(box.z-0.07,box.w+0.05,f.y,w.y);
+  float sill = band(box.z-0.11,box.z-0.04,f.y,w.y) * band(box.x-0.09,box.y+0.09,f.x,w.x);
+  float sash = band(0.47,0.53,f.x,w.x);
+  float close = detail*(1.0-far);
+  diffuseColor.rgb *= 1.0+close*(sill*0.4-casing*0.46);
+  if (style == 1 || style == 5) {
+    pane = mix(pane,vec3(0.56,0.45,0.31),close*step(0.73,r)*smoothstep(0.54,0.62,f.y));
+    pane = mix(pane,vec3(0.65,0.68,0.63),close*sash*0.61);
+  }
   pane = mix(pane, vec3(0.16, 0.13, 0.1), vState.z);
   diffuseColor.rgb = mix(diffuseColor.rgb, pane, mask * 0.92);
   float share = lit * vState.w;

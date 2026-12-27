@@ -1,5 +1,6 @@
 import { airliner } from "./civic.ts";
-import { type ModelBuilder as Builder, ModelBuilder } from "./kit.ts";
+import { crab, crabClaw, crabLeg, crewVehicle } from "./emergency.ts";
+import { type ModelBuilder as Builder, Facade, ModelBuilder, rod } from "./kit.ts";
 import { C } from "./palette.ts";
 
 /** Everything that is neither a building nor terrain: works, bridges, pylons, vehicles. */
@@ -50,24 +51,31 @@ function scaffold(size: number): Builder {
 /** Bridge deck along x, one tile long. The origin is at deck height. */
 function deck(kind: "road" | "rail"): Builder {
   const b = new ModelBuilder();
-  const w = kind === "road" ? 0.62 : 0.42;
+  const rail = kind === "rail";
+  const w = rail ? 0.46 : 0.66;
   b.box({ y: -0.1, w: 1, d: w, h: 0.1, wall: plain(C.concrete), roof: kind === "rail" ? C.steelDark : C.asphalt });
-  if (kind === "rail") {
-    for (const z of [-0.085, 0.085]) b.patch(0, z, 1, 0.03, 0.006, C.steel);
-    for (let i = 0; i < 6; i++) b.patch(-0.42 + i * 0.167, 0, 0.06, 0.3, 0.003, C.trunk);
+  if (rail) {
+    for (const z of [-0.085, 0.085]) b.slab(0, z, 1, 0.023, 0.005, 0.012, C.steel);
+    for (let i = 0; i < 8; i++) b.patch((i + 0.5) / 8 - 0.5, 0, 0.053, 0.32, 0.004, C.trunk);
   } else {
-    for (const x of [-0.25, 0.25]) b.patch(x, 0, 0.26, 0.025, 0.005, C.white);
+    for (let i = 0; i < 4; i++) b.patch((i + 0.25) / 4 - 0.5, 0, 0.12, 0.025, 0.005, C.white);
   }
-  for (const s of [-1, 1])
-    b.box({ y: 0, z: (s * w) / 2, w: 1, d: 0.03, h: 0.07, wall: plain(kind === "rail" ? C.rust : C.white) });
-  if (kind === "rail") {
-    // Truss.
-    for (const s of [-1, 1]) {
-      const z = (s * w) / 2;
-      b.box({ y: 0.34, z, w: 1, d: 0.03, h: 0.03, wall: plain(C.rust) });
-      for (const x of [-0.48, 0, 0.48]) b.box({ x, y: 0.05, z, w: 0.03, d: 0.03, h: 0.3, wall: plain(C.rust) });
+  for (const s of [-1, 1]) {
+    const z = (s * w) / 2;
+    b.slab(0, z, 1, 0.045, -0.05, 0.094, rail ? C.rust : C.concrete);
+    b.slab(0, z * 0.8, 1, 0.06, -0.144, 0.047, C.steelDark);
+    if (rail) {
+      // Warren truss. Adjacent spans share the end posts.
+      b.slab(0, z, 1, 0.045, 0.355, 0.037, C.rust);
+      b.slab(-0.48, z, 0.035, 0.036, 0.04, 0.32, C.rust);
+      for (const end of [-0.5, 0.5]) rod(b, [end, 0.034, z], [0, 0.37, z], 0.023, 0.023, 0xcf7043, 4);
+    } else {
+      b.patch(0, s * 0.235, 1, 0.015, 0.005, C.white);
+      b.slab(0, z, 1, 0.035, 0.118, 0.028, C.steel);
+      for (const x of [-0.375, -0.125, 0.125, 0.375]) b.slab(x, z, 0.023, 0.022, 0.04, 0.08, C.steelDark);
     }
   }
+  if (rail) b.slab(0, 0, 0.035, w, 0.35, 0.038, C.rust);
   return b;
 }
 
@@ -83,19 +91,24 @@ function highway(mask: number): Builder {
   ] as const;
   const links = mask & 15;
   const straight = links === 5 || links === 10;
+  if (straight) {
+    const ew = links === 10;
+    b.slab(0, 0, ew ? 1 : 0.04, ew ? 0.04 : 1, 0.3, 0.045, C.concreteDark);
+    for (const side of [-1, 1]) {
+      for (const [at, color] of [
+        [0.048, C.yellow],
+        [0.417, C.white],
+      ] as const) {
+        b.patch(ew ? 0 : side * at, ew ? side * at : 0, ew ? 1 : 0.014, ew ? 0.014 : 1, 0.304, color);
+      }
+    }
+  }
   for (const [dx, dz, bit] of arms) {
     if (mask & bit) {
-      for (const at of [0.14, 0.38]) b.patch(dx * at, dz * at, dx ? 0.13 : 0.02, dx ? 0.02 : 0.13, 0.304, C.white);
-      if (straight)
-        b.box({
-          x: dx * 0.25,
-          y: 0.3,
-          z: dz * 0.25,
-          w: dx ? 0.5 : 0.035,
-          d: dx ? 0.035 : 0.5,
-          h: 0.03,
-          wall: plain(C.yellow),
-        });
+      for (const at of straight ? [0.125, 0.375] : [0.375]) {
+        for (const lane of [-0.23, 0.23])
+          b.patch(dx * at + dz * lane, dz * at + dx * lane, dx ? 0.123 : 0.016, dx ? 0.016 : 0.123, 0.304, C.white);
+      }
     } else {
       // Where a ramp arrives, the barrier only fills the gap between its two lanes.
       const length = (mask >> 4) & bit ? 0.5 : 1;
@@ -105,8 +118,9 @@ function highway(mask: number): Builder {
         z: dz * 0.485,
         w: dx ? 0.03 : length,
         d: dx ? length : 0.03,
-        h: 0.07,
-        wall: plain(C.white),
+        h: 0.078,
+        wall: plain(C.concrete),
+        roof: C.white,
       });
     }
   }
@@ -118,12 +132,86 @@ function wheeled(color: number, kind: "car" | "bus" | "truck"): Builder {
   // Vehicles point along +x.
   if (kind === "car") {
     b.box({ y: 0.015, w: 0.15, d: 0.075, h: 0.04, wall: { color, tint: true } });
-    b.box({ x: -0.008, y: 0.055, w: 0.08, d: 0.062, h: 0.03, wall: plain(C.dark), roof: 0xdfe5ea });
+    b.slab(-0.008, 0, 0.092, 0.066, 0.055, 0.025, 0x293d4c);
+    b.box({ x: -0.01, y: 0.08, w: 0.061, d: 0.064, h: 0.006, wall: { color, tint: true } });
   } else if (kind === "bus") {
-    b.box({ y: 0.015, w: 0.27, d: 0.085, h: 0.1, wall: plain(C.orange), roof: C.white });
+    b.slab(0, 0, 0.27, 0.085, 0.015, 0.05, C.orange);
+    b.slab(0, 0, 0.268, 0.084, 0.065, 0.045, C.dark);
+    b.slab(0, 0, 0.27, 0.085, 0.11, 0.013, C.white);
+    for (const x of [-0.11, -0.05, 0.01, 0.07, 0.114]) b.slab(x, 0, 0.007, 0.087, 0.065, 0.045, C.cream);
   } else {
     b.box({ x: -0.04, y: 0.02, w: 0.19, d: 0.085, h: 0.11, wall: { color, tint: true } });
-    b.box({ x: 0.09, y: 0.02, w: 0.06, d: 0.08, h: 0.075, wall: plain(C.white) });
+    b.slab(0.09, 0, 0.07, 0.08, 0.02, 0.08, C.white);
+    b.slab(0.104, 0, 0.046, 0.081, 0.063, 0.027, C.dark);
+  }
+  for (const side of [-1, 1]) {
+    const x = side * (kind === "car" ? 0.047 : 0.088);
+    b.slab(x, 0, 0.029, kind === "car" ? 0.079 : 0.09, 0.002, 0.032, 0x262933);
+    const nose = kind === "car" ? 0.075 : kind === "bus" ? 0.135 : 0.127;
+    b.box({
+      x: nose,
+      y: 0.035,
+      z: side * 0.026,
+      w: 0.005,
+      d: 0.018,
+      h: 0.013,
+      wall: { color: 0xffe6aa, facade: Facade.lamp },
+    });
+  }
+  return b;
+}
+
+/** Power distribution on timber poles, or steel brackets hung from the verge. */
+function pylon(verge: boolean, junction: boolean): Builder {
+  const b = new ModelBuilder();
+  const z = verge ? 0.334 : 0;
+  const x = verge && junction ? z : 0;
+  const post = verge ? C.steelDark : C.timber;
+  b.cylinder({ x, z, r: 0.03, top: 0.019, h: 0.691, sides: 5, wall: plain(post) });
+  b.slab(0, 0, 0.038, 0.302, 0.63, 0.036, post);
+  if (junction) b.slab(0, 0, 0.302, 0.038, 0.627, 0.036, post);
+  if (verge) {
+    rod(b, [x, 0.65, z], [0, 0.65, 0], 0.022, 0.022, post, 4);
+    rod(b, [x, 0.48, z], [0, 0.65, 0], 0.012, 0.012, post, 4);
+  }
+  for (const side of [-0.09, 0.09]) {
+    b.slab(0, side, 0.039, 0.039, 0.665, 0.05, 0xb7e1dc);
+    if (junction) b.slab(side, 0, 0.039, 0.039, 0.662, 0.053, 0xb7e1dc);
+    if (!verge) rod(b, [0, 0.53, 0], [0, 0.64, side], 0.011, 0.011, C.steelDark, 4);
+  }
+  return b;
+}
+
+/** Suspended cable pair. The renderer shears the whole span for unequal pole heights. */
+function wires(): Builder {
+  const b = new ModelBuilder();
+  const paint = plain(0x414758);
+  const sag = (x: number) => -0.18 * x * (1 - x);
+  for (const z of [-0.09, 0.09]) {
+    for (let i = 0; i < 4; i++) {
+      const a = i / 4,
+        c = (i + 1) / 4;
+      const y = sag(a),
+        h = sag(c);
+      // Three faces form a continuous triangular section, with no caps between segments.
+      b.quad(
+        [a, y + 0.006, z + 0.007],
+        [c, h + 0.006, z + 0.007],
+        [c, h + 0.006, z - 0.007],
+        [a, y + 0.006, z - 0.007],
+        paint,
+      );
+      for (const s of [-1, 1]) {
+        const [left, right] = s > 0 ? [a, c] : [c, a];
+        b.quad(
+          [left, sag(left) - 0.008, z],
+          [right, sag(right) - 0.008, z],
+          [right, sag(right) + 0.006, z + s * 0.007],
+          [left, sag(left) + 0.006, z + s * 0.007],
+          paint,
+        );
+      }
+    }
   }
   return b;
 }
@@ -142,7 +230,21 @@ export const structures: Record<string, (v: number) => Builder> = {
       b.quad([-0.5, 0.014, front], [0.5, 0.302, front], [0.5, 0.302, rear], [-0.5, 0.014, rear], plain(C.asphalt));
       b.quad([-0.5, 0, front], [0.5, 0, front], [0.5, 0.33, front], [-0.5, 0.04, front], plain(C.concrete));
       b.quad([0.5, 0, rear], [-0.5, 0, rear], [-0.5, 0.04, rear], [0.5, 0.33, rear], plain(C.concrete));
+      const edge = side * 0.433;
+      b.quad(
+        [-0.5, 0.016, edge + 0.008],
+        [0.5, 0.304, edge + 0.008],
+        [0.5, 0.304, edge - 0.008],
+        [-0.5, 0.016, edge - 0.008],
+        plain(C.white),
+      );
+      rod(b, [-0.5, 0.04, far], [0.5, 0.33, far], 0.018, 0.018, C.steel, 4);
     }
+    // Exit board, two reflective bars and a chevron on the approach side.
+    b.slab(0.24, 0.257, 0.028, 0.028, 0, 0.61, C.steelDark);
+    b.slab(0.24, 0.27, 0.035, 0.35, 0.5, 0.175, 0x236955);
+    for (const y of [0.566, 0.61]) b.slab(0.22, 0.32, 0.01, 0.145, 0.015 + y, 0.015, C.white);
+    for (const s of [-1, 1]) rod(b, [0.218, 0.585, 0.13], [0.218, 0.585 + s * 0.042, 0.18], 0.011, 0.011, C.white, 4);
     return b;
   },
   /** Boulder of unit size, half sunk into the ground. */
@@ -160,7 +262,9 @@ export const structures: Record<string, (v: number) => Builder> = {
   },
   pier: () => {
     const b = new ModelBuilder();
-    b.box({ y: 0, w: 0.16, d: 0.4, h: 1, wall: plain(C.concreteDark) });
+    b.slab(0, 0, 0.215, 0.42, 0, 0.16, C.concreteDark);
+    b.slab(0, 0, 0.135, 0.285, 0.16, 0.69, C.concrete);
+    b.slab(0, 0, 0.185, 0.432, 0.85, 0.15, C.concreteDark);
     return b;
   },
   /** Portal wall. The road enters from south (+z); the hill is to the north. */
@@ -171,18 +275,31 @@ export const structures: Record<string, (v: number) => Builder> = {
     b.box({ x: 0, y: 0.36, z: -0.05, w: 0.62, d: 0.34, h: 0.14, wall: plain(C.concrete) });
     b.quad([-0.3, 0, -0.02], [0.3, 0, -0.02], [0.3, 0.36, -0.02], [-0.3, 0.36, -0.02], plain(0x16181c));
     b.box({ x: 0, y: 0.5, z: -0.05, w: 1, d: 0.38, h: 0.05, wall: plain(C.concreteDark) });
+    for (const side of [-1, 1]) {
+      b.slab(side * 0.35, 0.125, 0.067, 0.013, 0.03, 0.32, C.dark);
+      for (let i = 0; i < 3; i++) {
+        const x = side * 0.35,
+          y = 0.045 + i * 0.098;
+        b.quad(
+          [x - 0.033, y, 0.134],
+          [x + 0.033, y + 0.041, 0.134],
+          [x + 0.033, y + 0.085, 0.134],
+          [x - 0.033, y + 0.044, 0.134],
+          plain(C.yellow),
+        );
+      }
+    }
     return b;
   },
-  pylon: () => {
+  pylon: (v) => pylon(false, v === 1),
+  bracket: (v) => pylon(true, v === 1),
+  wire: wires,
+  streetlight: () => {
     const b = new ModelBuilder();
-    b.cylinder({ y: 0, r: 0.032, top: 0.02, h: 0.78, sides: 5, wall: plain(C.timber) });
-    b.box({ y: 0.68, w: 0.3, d: 0.03, h: 0.03, wall: plain(C.timber), turn: Math.PI / 4 });
-    return b;
-  },
-  /** Unit wire along +x, stretched by the renderer. */
-  wire: () => {
-    const b = new ModelBuilder();
-    for (const z of [-0.09, 0.09]) b.box({ x: 0.5, y: 0, z, w: 1, d: 0.012, h: 0.01, wall: plain(0x33373d) });
+    b.slab(0, 0.331, 0.03, 0.03, 0, 0.417, C.steelDark);
+    b.slab(0, 0.266, 0.025, 0.144, 0.4, 0.019, C.steelDark);
+    b.box({ z: 0.196, y: 0.376, w: 0.058, d: 0.096, h: 0.035, wall: { color: 0xffe6af, facade: Facade.lamp } });
+    b.slab(0, 0.196, 0.064, 0.1, 0.411, 0.018, C.steel);
     return b;
   },
   rotor: () => {
@@ -207,6 +324,10 @@ export const structures: Record<string, (v: number) => Builder> = {
     for (const x of [-0.26, 0.26]) {
       b.box({ x, y: 0.03, w: 0.48, d: 0.13, h: 0.15, wall: plain(C.red), roof: C.steel });
       b.box({ x, y: 0.09, w: 0.44, d: 0.135, h: 0.05, wall: plain(C.dark), roof: C.dark });
+      b.slab(x, 0, 0.48, 0.134, 0.068, 0.018, C.white);
+      b.slab(x, 0, 0.205, 0.09, 0.18, 0.023, C.steelDark);
+      for (const offset of [-0.156, 0.156]) b.slab(x + offset, 0, 0.105, 0.123, 0.01, 0.035, C.dark);
+      for (const offset of [-0.15, -0.05, 0.05, 0.15]) b.slab(x + offset, 0, 0.016, 0.14, 0.09, 0.05, C.red);
     }
     return b;
   },
@@ -221,53 +342,9 @@ export const structures: Record<string, (v: number) => Builder> = {
     b.box({ x: -0.06, y: 0.07, w: 0.18, d: 0.12, h: 0.09, wall: plain(C.blue), roof: C.white });
     return b;
   },
-  fireCrew: () => {
-    const b = new ModelBuilder();
-    b.box({ y: 0.03, w: 0.5, d: 0.2, h: 0.2, wall: plain(C.red), roof: C.white });
-    b.box({ y: 0.23, w: 0.42, d: 0.06, h: 0.05, wall: plain(C.steel) });
-    return b;
-  },
-  policeCrew: () => {
-    const b = new ModelBuilder();
-    b.box({ y: 0.03, w: 0.42, d: 0.2, h: 0.12, wall: plain(C.blue), roof: C.white });
-    b.box({ y: 0.15, w: 0.2, d: 0.17, h: 0.09, wall: plain(C.dark), roof: C.white });
-    b.box({ y: 0.24, w: 0.05, d: 0.14, h: 0.03, wall: plain(C.red) });
-    return b;
-  },
-  tornado: () => {
-    const b = new ModelBuilder();
-    const dust = [0x77787a, 0x85868a, 0x96989c, 0xa9abb0, 0xbcbec4];
-    for (let i = 0; i < 5; i++)
-      b.cylinder({
-        x: Math.sin(i * 1.3) * 0.12,
-        y: i * 0.75,
-        z: Math.cos(i * 1.7) * 0.12,
-        r: 0.16 + i * 0.2,
-        top: 0.36 + i * 0.22,
-        h: 0.75,
-        sides: 10,
-        wall: plain(dust[i]),
-      });
-    return b;
-  },
-  /** An original visitor: a cycling, three-legged harbour crab. */
-  monster: () => {
-    const b = new ModelBuilder();
-    const shell = plain(0x8b4fa0);
-    b.cylinder({ y: 1.1, r: 0.55, top: 0.95, h: 0.4, sides: 10, wall: shell });
-    b.cylinder({ y: 1.5, r: 0.95, top: 0.5, h: 0.5, sides: 10, wall: plain(0xa765bd) });
-    b.cylinder({ y: 2, r: 0.5, top: 0, h: 0.35, sides: 10, wall: plain(0xc48ad4) });
-    for (let i = 0; i < 3; i++) {
-      const a = (i / 3) * Math.PI * 2;
-      const [x, z] = [Math.cos(a), Math.sin(a)];
-      b.box({ x: x * 0.95, y: 0, z: z * 0.95, w: 0.18, d: 0.18, h: 1.35, wall: plain(0x6c3c80), turn: a });
-      b.box({ x: x * 0.95, y: 0, z: z * 0.95, w: 0.34, d: 0.34, h: 0.14, wall: plain(0x54305f), turn: a });
-    }
-    for (const x of [-0.3, 0.3]) {
-      b.box({ x, y: 1.95, z: 0.35, w: 0.07, d: 0.07, h: 0.5, wall: shell });
-      b.box({ x, y: 2.4, z: 0.35, w: 0.22, d: 0.22, h: 0.22, wall: plain(C.yellow) });
-      b.box({ x, y: 2.46, z: 0.47, w: 0.1, d: 0.03, h: 0.1, wall: plain(C.dark) });
-    }
-    return b;
-  },
+  fireCrew: () => crewVehicle("engine"),
+  policeCrew: () => crewVehicle("patrol"),
+  monster: crab,
+  crabLeg,
+  crabClaw,
 };

@@ -42,7 +42,7 @@ const PAINT = [0xd3493b, 0x3f7fbe, 0xf3eee2, 0x3b424d, 0xf0bd45, 0x8fa3ad, 0x5c8
 });
 
 const LIMITS: Record<Net, number> = { road: 700, highway: 260, rail: 40, subway: 40 };
-const LANE: Record<Net, number> = { road: 0.115, highway: 0.21, rail: 0, subway: 0 };
+const LANE: Record<Net, number> = { road: 0.115, highway: 0.32, rail: 0, subway: 0 };
 
 /** Cars, trucks and trains that follow the simulated load. They show traffic but do not affect it. */
 export class Vehicles {
@@ -182,7 +182,14 @@ export class Vehicles {
     const l = Math.hypot(dx, dy) || 1;
     dx /= l;
     dy /= l;
-    const lane = v.climb === 0 ? LANE[v.net] : rampLane(v.climb === 1 ? s : 1 - s);
+    let lane = v.climb === 0 ? LANE[v.net] : rampLane(v.climb === 1 ? s : 1 - s);
+    if (v.net === "highway" && v.seed < 0.5) {
+      // Use the inner lane on straight runs. Merge into the outer lane at a slip road.
+      const fromRamp = maps.ramp[NEXT[v.tile * 4 + v.from]];
+      const toRamp = maps.ramp[NEXT[v.tile * 4 + v.to]];
+      const merge = fromRamp ? s : toRamp ? 1 - s : 1;
+      lane -= 0.18 * merge;
+    }
     const x = xOf(v.tile) + 0.5 + px - dy * lane;
     const z = yOf(v.tile) + 0.5 + py + dx * lane;
     const y = maps.surface(v.net, v.tile, x, z) + (v.climb === 0 ? 0 : RAMP_RISE * (v.climb === 1 ? s : 1 - s));
