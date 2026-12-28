@@ -7,7 +7,7 @@ import { waterEdgeGeometry } from "./ground.ts";
 import { GroundFlag, type TileTextures } from "./tile-textures.ts";
 import type { SharedUniforms } from "./uniforms.ts";
 
-/** The sea: one plane whose colour depends on the depth read from the height texture. */
+/** One sea plane with depth from the seabed and sheltered surf beside structures. */
 export class Water {
   readonly group = new Group();
   private readonly edge: Mesh<BufferGeometry>;
@@ -56,7 +56,7 @@ float bedAt(vec2 q) {
 }
 float exposed(vec2 q) {
   int flags = int(textureLod(tGround, (floor(q) + 0.5) / ${SIZE}.0, 0.0).g * 255.0 + 0.5);
-  return (flags & ${GroundFlag.built}) == 0 ? 1.0 : 0.08;
+  return (flags & ${GroundFlag.built | GroundFlag.bridge}) == 0 ? 1.0 : 0.08;
 }`,
       )
       .replace(
@@ -78,21 +78,23 @@ if (detail > 0.001) {
   // An oblique ripple breaks up the longer crests as they bend into the shallows.
   mat2 wind = mat2(0.94, 0.34, -0.34, 0.94);
   vec2 p = q * wind;
-  float swell = vnoise(p * vec2(0.39, 0.49) + uTime * vec2(0.16, 0.09));
-  float chop = vnoise(p * vec2(1.95, 1.64) + uTime * vec2(0.92, 0.25));
-  float fleck = vnoise(p * vec2(9.3, 5.2) + uTime * vec2(2.8, 0.82));
+  float swell = vnoise(p * vec2(0.39, 0.49) + uTime * vec2(0.18, 0.09));
+  float chop = vnoise(p * vec2(1.95, 1.64) + uTime * vec2(1.0, 0.25));
+  float fleck = vnoise(p * vec2(9.3, 5.2) + uTime * vec2(3.1, 0.82));
   float bend = 9.0 * smoothstep(0.0, 1.14, basin);
-  float wave = sin(p.x * 3.95 + bend + uTime * 2.45 + swell * 10.1 + chop * 2.35);
-  float ripple = sin(dot(p, vec2(4.7, 6.15)) + bend + uTime * 4.25 + chop * 4.0 + sand * 2.5 + wave * 0.8);
+  float wavePhase = p.x * 3.95 + bend + uTime * 2.8 + swell * 10.1 + chop * 2.35;
+  float wave = sin(wavePhase);
+  float ripple = sin(dot(p, vec2(4.7, 6.15)) + bend + uTime * 4.6 + chop * 4.0 + sand * 2.5 + wave * 0.8);
   float strength = detail * smoothstep(0.0, 0.41, basin) * (0.25 + swell);
-  vec2 slope = wind * vec2(wave + ripple * 0.3, ripple * 0.65) * (0.2 * strength);
+  // Tilt on the faces, a quarter cycle away from the bright crest.
+  vec2 slope = wind * vec2(-cos(wavePhase) + ripple * 0.3, ripple * 0.65) * (0.19 * strength);
   water *= 1.0 + strength * (wave * 0.17 + (swell - 0.5) * 0.2);
   vec3 still = normal;
   normal = normalize(still + mat3(viewMatrix) * vec3(slope.x, 0.0, slope.y));
 
   // Thin lines of focused light play across the sandy bottom.
   float caustic = 1.0 - smoothstep(0.02, 0.15 + swell * 0.19, abs(wave + ripple * 0.57 + chop - 0.5));
-  caustic *= smoothstep(0.25, 0.79, chop * 0.62 + sand * 0.42 + (swell - 0.5) * 0.45) * (1.0 - smoothstep(0.28, 0.86, basin));
+  caustic *= smoothstep(0.25, 0.8, mix(chop, sand, 0.4) + (swell - 0.5) * 0.5) * (1.0 - smoothstep(0.28, 0.86, basin));
   water += vec3(0.075, 0.125, 0.098) * caustic * strength * (1.0 - uNight);
 
   // Grazing facets reflect the sky. Steeper slopes catch small flashes of sunlight.
@@ -101,8 +103,8 @@ if (detail > 0.001) {
 #if NUM_DIR_LIGHTS > 0
   vec3 halfway = normalize(directionalLights[0].direction + vec3(0.0, 0.0, 1.0));
   float facing = dot(normal - still, halfway) + (fleck - 0.5) * 0.22 + (chop - 0.5) * 0.05;
-  float glint = smoothstep(0.16, 0.205 + uPixel, facing) * (0.28 + fleck * 0.8);
-  glint += 0.09 * smoothstep(0.46, 1.36, wave * 0.67 + facing * 3.1 + chop * 0.28);
+  float glint = smoothstep(0.14, 0.23 + uPixel, facing) * (0.25 + fleck * 0.75);
+  glint += 0.065 * smoothstep(0.38, 1.32, wave + ripple * 0.38 + (fleck - 0.5) * 0.25);
   water += mix(vec3(0.72, 0.7, 0.62), vec3(0.42, 0.58, 0.76), uNight * uNight) * glint * strength;
 #endif
 
@@ -111,7 +113,7 @@ if (detail > 0.001) {
     float openSea = dot(smoothstep(-0.36, 1.0, ${SEA_LEVEL}.0 - bank), vec4(0.25));
     float shore = (openSea - 0.5) * 3.0 + smoothstep(-0.12, 1.0, ${SEA_LEVEL}.0 - bed) * 0.5;
 
-    // Interpolate the building flag between tile centres to calm the water around piers.
+    // Interpolate shelter between tile centres around piers and bridge abutments.
     vec2 h = vec2(0.5, -0.5), f = smoothstep(0.0, 1.0, fract(q - 0.5));
     float exposure = mix(mix(exposed(q - h.xx), exposed(q + h), f.x),
                          mix(exposed(q - h), exposed(q + h.xx), f.x), f.y);

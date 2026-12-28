@@ -260,6 +260,7 @@ export class CityView {
       let flags = 0;
       if (c.rubble[t]) flags |= GroundFlag.rubble;
       if (c.building[t]) flags |= GroundFlag.built;
+      if (bridge) flags |= GroundFlag.bridge;
       if (c.power[t] !== 1 && this.maps.road[t]) flags |= GroundFlag.lamps;
       if (c.water[t] !== 2) flags |= GroundFlag.pipeDry;
       if (c.flooded[t]) flags |= GroundFlag.flooded;
