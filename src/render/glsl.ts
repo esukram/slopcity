@@ -32,16 +32,17 @@ uniform float uTime;
 uniform float uPixel;
 uniform float uNight;
 uniform float uDusk;
-/** Darkens the depths and lights the ripples that lean towards a low sun or the moon. The steepest ones glitter,
- * by the share of direct light that clouds let through. */
+/** Average tilt towards the light, for ripples too small to draw. */
+const float CALM = 0.07;
+/** Darkens the depths and lights ripples that lean towards sun or moon. Under clouds, direct dims the glitter. */
 vec3 waterLight(vec3 water, float lean, float direct) {
   if (uNight + uDusk == 0.0) return water;
   float moon = uNight * (1.0 - uDusk);
-  float sheen = smoothstep(-0.1, 0.3, lean);
+  float sheen = smoothstep(-0.05, 0.33, lean);
   float glitter = smoothstep(0.16, 0.28 + uPixel, lean) * direct;
   water *= 1.0 - vec3(0.3, 0.6, 0.64) * max(moon, uDusk * 0.35);
-  water = mix(water, vec3(1.3, 0.92, 0.62), uDusk * sheen * 0.4);
-  return water + vec3(1.0, 0.58, 0.28) * uDusk * glitter * 2.0 + moon * (sheen * 0.08 + glitter * 1.4);
+  vec3 sun = vec3(1.6, 0.94, 0.74) * sheen * sheen + vec3(2.0, 1.16, 0.56) * glitter;
+  return water + uDusk * sun + moon * (sheen * sheen * 0.35 + glitter * 1.4);
 }
 /** Street lamps in the ripples: broken streaks that start below the lamp and reach towards the viewer. */
 vec3 lampStreaks(vec2 at, float ripple) {
@@ -51,7 +52,7 @@ vec3 lampStreaks(vec2 at, float ripple) {
   vec2 viewer = normalize(vec2(viewMatrix[0].z, viewMatrix[2].z));
   mat2 turn = mat2(viewer.y, viewer.x, -viewer.x, viewer.y);
   for (int i = 0; i < 9; i++) {
-    ivec2 cell = ivec2(floor(at - viewer * 1.1)) + ivec2(i % 3, i / 3) - 1;
+    ivec2 cell = ivec2(floor(at - viewer * 1.3)) + ivec2(i % 3, i / 3) - 1;
     vec4 lamp = cell == clamp(cell, 0, ${SIZE - 1}) ? texelFetch(tLamp, cell, 0) : vec4(0.0);
     if (lamp.x == 0.0) continue;
     // Distance aside of the lamp and in front of it.
@@ -59,7 +60,7 @@ vec3 lampStreaks(vec2 at, float ripple) {
     if (d.y < 0.2 || abs(d.x) > 0.4) continue;
     float dash = vnoise(d * vec2(5.0, 21.0) + vec2(ripple + lamp.z * 99.0, -uTime * 1.6));
     float aside = (d.x + (dash - 0.5) * 0.09 + (ripple - 0.5) * 0.06) / (0.035 + 0.025 * d.y);
-    float fade = smoothstep(0.2, 0.55, d.y) * (1.0 - smoothstep(0.9, 2.4, d.y)) * smoothstep(0.2, 0.62, dash);
+    float fade = smoothstep(0.2, 0.55, d.y) * (1.0 - smoothstep(1.3, 2.4, d.y)) * smoothstep(0.2, 0.62, dash);
     light += streetLamp(lamp.z) * exp(-aside * aside) * fade * near * 0.9;
   }
   return light;

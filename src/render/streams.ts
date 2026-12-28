@@ -364,12 +364,12 @@ vec3 water = mix(vec3(0.027, 0.23, 0.32), vec3(0.09, 0.48, 0.47),
                  smoothstep(0.09, 1.04, light + edge * 0.16 + eddy * 0.18));
 water *= 1.0 - 0.17 * smoothstep(0.77, 1.0, edge);
 water = mix(water, uSky * 0.72, smoothstep(0.57, 0.84, light) * 0.29);
-float lean = 0.0;
+float lean = CALM;
 #if NUM_DIR_LIGHTS > 0
   // Sample a fixed fraction of a ripple towards the sun, independent of pixel density.
   vec2 sun = mat2(dFdx(wave), dFdy(wave)) * directionalLights[0].direction.xy;
   float facing = ripple - vnoise(wave + sun * (0.28 / max(length(sun), 0.0001)));
-  lean = facing * 0.75 * (1.0 - smoothstep(0.07, 0.17, fwidth(travel)));
+  lean = mix(facing * 0.65, CALM, smoothstep(0.07, 0.17, fwidth(travel)));
   float glint = smoothstep(0.71, 0.99, light + facing * 0.8);
   water += glint * detail * (1.0 - uNight * 0.65) * (0.15 + rough * 0.26);
 #endif

@@ -27,7 +27,7 @@ export class Water {
         .replace("#include <common>", `#include <common>\n${WATER_LIGHT}`)
         .replace(
           "#include <color_fragment>",
-          "#include <color_fragment>\ndiffuseColor.rgb = waterLight(diffuseColor.rgb, 0.0, 0.0);",
+          "#include <color_fragment>\ndiffuseColor.rgb = waterLight(diffuseColor.rgb, CALM, 0.0);",
         );
     };
     this.edge = new Mesh(new BufferGeometry(), side);
@@ -83,7 +83,6 @@ float detail = (1.0 - smoothstep(0.03, 0.115, uPixel)) * (1.0 - max(uFlatten, uU
 float deep = smoothstep(0.0, 1.9, basin + (sand - 0.5) * (0.24 + 0.32 * detail));
 vec3 water = mix(vec3(0.068, 0.54, 0.49), vec3(0.012, 0.112, 0.253), deep);
 water = mix(water, vec3(0.16, 0.34, 0.4), 0.3 * uFlatten);
-float lanes = (sand - 0.5) * 0.12;
 if (detail > 0.001) {
   mat2 wind = mat2(0.94, 0.34, -0.34, 0.94);
   vec2 p = q * wind;
@@ -119,7 +118,7 @@ if (detail > 0.001) {
 #if NUM_DIR_LIGHTS > 0
   vec3 halfway = normalize(directionalLights[0].direction + vec3(0.0, 0.0, 1.0));
   float facing = dot(normal - still, halfway) + (fleck - 0.5) * 0.21 + (chop - 0.5) * 0.06;
-  water = waterLight(water, lanes + facing * detail, cloudShade(q).g);
+  water = waterLight(water, mix(CALM, facing, detail), cloudShade(q).g);
   float glint = smoothstep(0.14, 0.23 + uPixel, facing) * (0.25 + fleck * 0.75);
   glint += 0.065 * smoothstep(0.38, 1.32, wave + ripple * 0.38 + (fleck - 0.5) * 0.25);
   glint *= cloudShade(q).g;
@@ -159,9 +158,9 @@ if (detail > 0.001) {
     waterline = smoothstep(-0.02, 0.04, edge);
   }
   // Lamps stand on dry ground, so the open sea has none in reach.
-  if (openSea < 1.0) totalEmissiveRadiance += lampStreaks(q, fleck) * waterline;
+  if (openSea < 1.0) totalEmissiveRadiance += lampStreaks(q, fleck) * waterline * min(1.0, 20.0 - 20.0 * openSea);
 } else {
-  water = waterLight(water, lanes, 0.0);
+  water = waterLight(water, CALM, 0.0);
 }
 float opacity = mix(0.68, 0.95, smoothstep(0.0, 0.8, basin)) * smoothstep(-0.05, 0.05, depth);
 diffuseColor = vec4(water, opacity * (1.0 - uUnderground * 0.7));`,
@@ -242,7 +241,7 @@ float swell = vnoise(q * 1.4 + uTime * vec2(0.3, 0.2)) * 0.6 + vnoise(q * 4.0 - 
 vec3 water = mix(vec3(0.15, 0.3, 0.3), vec3(0.25, 0.4, 0.38), swell);
 float ripple = vnoise(q * mat2(0.94, 0.34, -0.34, 0.94) * vec2(10.0, 5.0) + uTime * vec2(1.8, 0.5)) - 0.5;
 water = mix(water, uSky * 0.55, smoothstep(0.55, 0.8, swell) * 0.35);
-water = waterLight(water, (swell - 0.5) * 0.2 + ripple * 0.4 * (1.0 - smoothstep(0.02, 0.08, uPixel)), cloudShade(q).g);
+water = waterLight(water, (swell - 0.5) * 0.2 + ripple * 0.3 * (1.0 - smoothstep(0.02, 0.08, uPixel)), cloudShade(q).g);
 water = mix(water, vec3(0.8, 0.86, 0.84), smoothstep(0.3, 0.16, reach) * 0.55);
 totalEmissiveRadiance += lampStreaks(q, ripple + 0.5);
 diffuseColor = vec4(water, 0.86 * smoothstep(0.02, 0.16, reach));`,
