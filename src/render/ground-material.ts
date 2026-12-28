@@ -177,9 +177,9 @@ if (net.x > 0) {
     vec4 lamp = texelFetch(tLamp, cell + side, 0);
     vec2 d = p + 0.5 - vec2(side) - lamp.xy;
     float reach = max(0.0, 1.0 - dot(d, d) / 1.5);
-    if (lamp.x > 0.0 && reach > 0.0) glow += streetLamp(lamp.z) * reach * mix(reach / (1.0 + 20.0 * dot(d, d)), 0.21, far);
+    if (lamp.x > 0.0 && reach > 0.0) glow += streetLamp(lamp.z) * reach * mix(reach / (1.0 + 20.0 * dot(d, d)), 0.17, far);
   }
-  glow *= (0.2 + 0.5 * ground) * (1.0 - smoothstep(0.3, 0.5, r.x));
+  glow *= (0.28 + 0.2 * ground) * (1.0 - smoothstep(0.29, 0.45, r.x));
 }
 
 // Ballast and sleepers stop at a level crossing. The steel rails continue through the asphalt.

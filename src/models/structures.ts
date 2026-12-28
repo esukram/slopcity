@@ -298,7 +298,7 @@ export const structures: Record<string, (v: number) => Builder> = {
     const b = new ModelBuilder();
     b.slab(0, 0.331, 0.03, 0.03, 0, 0.417, C.steelDark);
     b.slab(0, 0.266, 0.025, 0.144, 0.4, 0.019, C.steelDark);
-    const wall = { color: 0xffe6af, facade: Facade.streetLamp };
+    const wall = { color: 0x9b9d9c, facade: Facade.streetLamp };
     b.box({ z: 0.196, y: 0.374, w: 0.062, d: 0.1, h: 0.05, wall, roof: C.steel });
     return b;
   },

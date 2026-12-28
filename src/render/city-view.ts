@@ -82,7 +82,6 @@ export class CityView {
   private city: City | null = null;
   private chimneys: { x: number; y: number; z: number; kind: "smoke" | "steam"; size: number }[] = [];
   private turbines: { x: number; y: number; z: number; speed: number }[] = [];
-  private lamps: Instance[] = [];
   private readonly fires: { x: number; y: number; z: number; radius: number }[] = [];
   private marks: Marks = { tiles: [], refused: [] };
   private overlay: OverlayKey = "none";
@@ -215,7 +214,6 @@ export class CityView {
     }
     this.streams.update(c.height, c.stream);
     this.syncNetworks(c);
-    this.syncLamps(c);
     this.syncGround();
     this.syncBuildings(c);
     if (withTrees) this.trees.update(c, this.streams.stones);
@@ -284,9 +282,8 @@ export class CityView {
   }
 
   /** Places a lamp on every second tile of normal roads. Post, head and pool of light all follow from this. */
-  private syncLamps(c: City): void {
+  private syncLamps(c: City, out: Instances): void {
     const heads = bytesOf(this.tiles.lamp).fill(0);
-    this.lamps = [];
     for (let t = 0; t < TILES; t++) {
       const tx = xOf(t);
       const ty = yOf(t);
@@ -298,7 +295,7 @@ export class CityView {
       const d = [0, 3, 2, 1].find((d) => !(links & (1 << d))) ?? 0;
       const ux = corner ? (links & E ? -Math.SQRT1_2 : Math.SQRT1_2) : DX[d];
       const uz = corner ? (links & N ? Math.SQRT1_2 : -Math.SQRT1_2) : DY[d];
-      const shift = links === 15 ? 0.14 : corner ? 0.5 - Math.SQRT1_2 : 0;
+      const shift = links === 15 ? 0.2 : corner ? 0.5 - Math.SQRT1_2 : 0;
       const x = 0.5 + ux * shift;
       const z = 0.5 + uz * shift;
       const powered = c.power[t] === 1 ? 0 : 1;
@@ -306,7 +303,7 @@ export class CityView {
       if (powered) heads.set([255 * (x + 0.196 * ux), 255 * (z + 0.196 * uz), order], t * 4);
       const at = { x: tx + x, y: surfaceHeight(c.height, tx + x, ty + z) * STEP, z: ty + z, turn: Math.atan2(ux, uz) };
       const tilt = slopeTilt(slopeDirection(c.height, tx, ty));
-      this.lamps.push({ ...at, tilt, tint: WHITE, seed: order / 255, powered, abandoned: 0, occupancy: 0 });
+      out.add("streetlight", { ...at, tilt, tint: WHITE, seed: order / 255, powered, abandoned: 0, occupancy: 0 });
     }
     this.tiles.lamp.needsUpdate = true;
   }
@@ -347,7 +344,7 @@ export class CityView {
         });
       }
     }
-    for (const lamp of this.lamps) out.add("streetlight", lamp);
+    this.syncLamps(c, out);
     for (const b of activeBuildings(c)) this.addBuilding(c, b, out, icons, burning.has(b.id));
     this.flood.update(c.flooded, c.height);
     out.end();

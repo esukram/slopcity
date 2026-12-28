@@ -18,7 +18,7 @@ float fbm(vec2 p) { return vnoise(p) * 0.55 + vnoise(p * 2.1 + 7.0) * 0.3 + vnoi
 export const STREET_LAMP = /* glsl */ `
 uniform float uSinceNoon;
 vec3 streetLamp(float turn) {
-  // On between 17:57 and 18:38, off between 6:06 and 6:47. Each lamp takes two seconds to warm up or cool down.
-  float heat = clamp((uSinceNoon - 5.95 - 0.53 * turn) / 0.15, 0.0, 1.0) * clamp((18.25 + 0.53 * turn - uSinceNoon) / 0.15, 0.0, 1.0);
-  return heat * heat * mix(vec3(1.0, 0.24, 0.05), vec3(1.0, 0.58, 0.24), heat);
+  // On between 17:57 and 18:40, off between 6:04 and 6:47. Each lamp takes over two seconds to warm up or cool down.
+  float heat = clamp((uSinceNoon - 5.95 - 0.53 * turn) / 0.18, 0.0, 1.0) * clamp((18.25 + 0.53 * turn - uSinceNoon) / 0.18, 0.0, 1.0);
+  return heat * mix(vec3(1.0, 0.24, 0.05), vec3(1.0, 0.58, 0.24), heat);
 }`;
