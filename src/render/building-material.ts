@@ -96,7 +96,7 @@ vState = iState;
 // Numbers of the building and of the wall. A wall is known by its direction and plane, and by its top, where
 // both of its triangles end.
 vec2 face = vec2(dot(normal, 30.0 * position + vec3(110.0, 0.0, 230.0)), 37.0 * position.y);
-vKey = 997.0 * vec2(hash12(instanceMatrix[3].xz), hash12(floor(face + 0.5)));
+vKey = 997.0 * vec2(hash12(instanceMatrix[3].xz), hash12(floor(face + 0.5) + instanceMatrix[3].zx));
 // Data overlays press the city flat so the ground stays readable.
 transformed.y *= 1.0 - 0.9 * uFlatten;
 transformed += sway.xyz;
@@ -124,7 +124,7 @@ float band(float lo, float hi, float x, float w) {
 }
 /** Share of the lit windows of a building that are on now. "late" is what is left of them deep in the night. */
 float evening(float seed, float late) {
-  // Every building keeps its own hours, and bedtimes differ more than dusk does.
+  // Every building keeps its own hours, and bedtimes differ more than dusk does. CityView.render knows the calm hours.
   float early = fract(seed * 23.7) - 0.5;
   float hour = uSinceNoon + 0.7 * early;
   float dusk = clamp((hour - 5.9) / 1.3, 0.0, 1.0);
@@ -221,12 +221,12 @@ if (style == ${Facade.tiles}) {
   float on = mix(smoothstep(0.0, edge, share - level), share, far) * vState.y * (1.0 - vState.z);
   // Lamplight takes the place of the sky in the pane, so it looks warm at dusk too.
   diffuseColor.rgb *= 1.0 - 0.7 * mask * on;
-  vec3 lamp = mix(vec3(1.0, 0.62, 0.24), vec3(1.0, 0.86, 0.6), fract(r * 7.3));
-  if (style == 3 || style == 2) lamp = mix(lamp, vec3(0.8, 0.88, 1.0), 0.2);
+  vec3 lamp = mix(vec3(1.0, 0.62, 0.24), vec3(1.0, 0.86, 0.6), fract(own * 7.3));
+  if (style == 3 || style == 2) lamp = mix(lamp, vec3(0.8, 0.88, 1.0), 0.5 * smoothstep(0.4, 1.0, fract(own * 13.7)));
   // Every room is brighter near the ceiling and a little uneven, and warmer while there is still daylight.
-  float room = 0.4 + 0.7 * f.y + 0.5 * vnoise(f * vec2(3.0, 2.0) + own * 97.0);
+  float room = 0.8 + 0.5 * (f.y - 0.5 * (box.z + box.w)) + 0.4 * vnoise(f * vec2(3.0, 2.0) + own * 97.0);
   lamp *= mix(room, 1.0, far) * mix(vec3(1.1, 0.88, 0.58), vec3(1.0), uNight);
-  glow = lamp * mask * on * (0.4 + 0.7 * fract(r * 31.7));
+  glow = lamp * mask * on * (0.5 + 0.5 * fract(own * 31.7));
 }
 float grey = dot(diffuseColor.rgb, vec3(0.33));
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(grey * 0.75, grey * 0.68, grey * 0.58), vState.z * 0.75);
