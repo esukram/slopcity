@@ -4,6 +4,8 @@ import { Color, type IUniform, Vector2 } from "three";
 export interface SharedUniforms {
   [name: string]: IUniform;
   uTime: IUniform<number>;
+  /** Seconds of wind so far, for trees and chimney plumes. Stands still while the game is paused. */
+  uWind: IUniform<number>;
   /** 0 by day, 1 at night. */
   uNight: IUniform<number>;
   /** 1 while the underground view is on. */
@@ -20,6 +22,7 @@ export interface SharedUniforms {
 export function createUniforms(): SharedUniforms {
   return {
     uTime: { value: 0 },
+    uWind: { value: 0 },
     uNight: { value: 0 },
     uUnderground: { value: 0 },
     uFlatten: { value: 0 },

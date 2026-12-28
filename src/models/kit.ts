@@ -57,7 +57,7 @@ interface Buffers {
   position: number[];
   normal: number[];
   color: number[];
-  /** Window column, window row, facade style, share of the instance tint. */
+  /** Window column, window row, facade style, share of the instance tint. Foliage: bend, rhythm, style, share. */
   wall: number[];
 }
 
@@ -68,6 +68,8 @@ export interface Paint {
   /** Multiplies the colour with the scheme of the instance. */
   tint?: boolean;
   facade?: FacadeStyle;
+  /** Lets foliage bend in the wind: the foot of its plant, how easily it gives way, and its own rhythm in 0..1. */
+  sway?: { foot: number; give: number; rhythm: number };
 }
 
 export interface BoxOptions {
@@ -146,11 +148,14 @@ export class ModelBuilder {
     nz /= length;
     const rgb = toLinear(paint.color);
     const points = [a, b, c];
+    const { sway } = paint;
     for (let i = 0; i < 3; i++) {
       this.out.position.push(points[i][0], points[i][1], points[i][2]);
       this.out.normal.push(nx, ny, nz);
       this.out.color.push(rgb[0] * shade[i], rgb[1] * shade[i], rgb[2] * shade[i]);
-      this.out.wall.push(uv[i * 2], uv[i * 2 + 1], paint.facade ?? 0, paint.tint ? 1 : 0);
+      // Crowns bend like a rod that is fixed at the foot of the trunk.
+      const u = sway ? sway.give * (points[i][1] - sway.foot) ** 2 : uv[i * 2];
+      this.out.wall.push(u, sway?.rhythm ?? uv[i * 2 + 1], paint.facade ?? 0, paint.tint ? 1 : 0);
       if (this.out === this.main) this.top = Math.max(this.top, points[i][1]);
     }
   }
@@ -370,6 +375,7 @@ export class ModelBuilder {
 
   tree(x: number, z: number, size: number, y = 0.03, kind: "round" | "pine" = "round"): void {
     this.cylinder({ x, y, z, r: size * 0.07, h: size * 0.35, sides: 3, wall: { color: C.trunk }, cap: null });
+    const sway = { foot: y, give: (kind === "pine" ? 0.55 : 1) / size, rhythm: Math.abs(x * 3.7 + z * 5.3) % 1 };
     if (kind === "pine") {
       for (let i = 0; i < 3; i++)
         this.cylinder({
@@ -380,16 +386,16 @@ export class ModelBuilder {
           top: 0,
           h: size * 0.475,
           sides: 6,
-          wall: { color: [0x285e4a, C.pine, 0x679850][i], facade: Facade.foliage },
+          wall: { color: [0x285e4a, C.pine, 0x679850][i], facade: Facade.foliage, sway },
         });
       return;
     }
-    this.crown(x, y + size * 0.25, z, size, x + z > 0 ? C.leafLight : C.leaf);
+    this.crown(x, y + size * 0.25, z, size, x + z > 0 ? C.leafLight : C.leaf, sway);
   }
 
   /** Low-poly tree crown: two rings and a tip. */
-  crown(x: number, y: number, z: number, size: number, color: number): void {
-    const wall: Paint = { color, facade: Facade.foliage };
+  crown(x: number, y: number, z: number, size: number, color: number, sway?: Paint["sway"]): void {
+    const wall: Paint = { color, facade: Facade.foliage, sway };
     this.cylinder({ x, y, z, r: size * 0.24, top: size * 0.38, h: size * 0.3, sides: 5, wall, cap: null });
     this.cylinder({ x, y: y + size * 0.3, z, r: size * 0.38, top: 0, h: size * 0.42, sides: 5, wall });
   }

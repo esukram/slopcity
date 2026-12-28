@@ -51,9 +51,10 @@ export class Particles {
   private nextPlume = 0;
   private nextOther = PLUMES;
   private readonly scale = { value: 30 };
-  private clock = 0;
+  private readonly wind: { value: number };
 
   constructor(shared: SharedUniforms) {
+    this.wind = shared.uWind;
     const g = new BufferGeometry();
     g.setAttribute("position", new BufferAttribute(this.position, 3).setUsage(DynamicDrawUsage));
     g.setAttribute("look", new BufferAttribute(this.look, 4).setUsage(DynamicDrawUsage));
@@ -216,7 +217,6 @@ void main() {
    */
   update(dt: number, plumeDt: number, pixelsPerUnit: number, away: Vector3): void {
     this.scale.value = pixelsPerUnit;
-    this.clock += plumeDt;
     let plumes = 0;
     let live = 0;
     for (let i = 0; i < MAX; i++) {
@@ -246,7 +246,7 @@ void main() {
 
   /** Bends a puff into the wind. Gusts cross the city as slow waves, so neighbouring plumes sway together. */
   private blow(i: number, dt: number): void {
-    const wave = this.clock * 0.6 - (this.position[i * 3] + this.position[i * 3 + 2]) * 0.12;
+    const wave = this.wind.value * 0.6 - (this.position[i * 3] + this.position[i * 3 + 2]) * 0.12;
     const force = 0.3 + 0.12 * Math.sin(wave);
     const heading = 0.35 + 0.4 * Math.sin(wave * 0.37 + 1);
     const pull = 1 - Math.exp(-dt * 0.8);

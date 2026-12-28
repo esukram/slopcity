@@ -22,7 +22,7 @@ import { DX, DY, E, inMap, N, NEXT, S, SEA_LEVEL, SIZE, TILES, tileAt, vertexAt,
 import { plainLinks, rampDirection, surfaceLinks } from "../sim/links.ts";
 import { highest, isFlat, isWet, lowest, slopeDirection, surfaceHeight } from "../sim/terrain.ts";
 import { nearestRoad } from "../sim/traffic.ts";
-import { createBuildingMaterial } from "./building-material.ts";
+import { createBuildingMaterial, createBuildingShadow } from "./building-material.ts";
 import { CityCamera } from "./camera.ts";
 import { STEP, WATER_Y } from "./constants.ts";
 import { Daylight } from "./daylight.ts";
@@ -98,13 +98,14 @@ export class CityView {
     this.renderer.shadowMap.type = PCFShadowMap;
     this.renderer.info.autoReset = false;
     const material = createBuildingMaterial(this.shared);
+    const shadow = createBuildingShadow(this.shared);
     this.ground = new Ground(this.shared, this.tiles);
     this.water = new Water(this.shared, this.tiles);
     this.streams = new Streams(this.shared);
     this.flood = new Flood(this.shared, this.tiles);
     this.light = new Daylight(this.shared);
-    this.buildings = new Instances(material, modelFor);
-    this.trees = new Forest(material, this.tiles.canopy);
+    this.buildings = new Instances(material, modelFor, undefined, shadow);
+    this.trees = new Forest(material, shadow, this.tiles.canopy);
     this.moving = new Instances(material, modelFor);
     this.moving.group.add(this.vehicles.lights.mesh);
     this.below = new Instances(material, modelFor);
@@ -541,6 +542,7 @@ export class CityView {
     if (!c) return;
     const u = this.shared;
     u.uTime.value += dt;
+    if (running) u.uWind.value += dt;
     const ease = 1 - Math.exp(-dt * 9);
     u.uUnderground.value += ((this.underground ? 1 : 0) - u.uUnderground.value) * ease;
     u.uFlatten.value += ((this.overlay !== "none" ? 1 : 0) - u.uFlatten.value) * ease;
