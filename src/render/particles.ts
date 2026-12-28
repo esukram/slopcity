@@ -6,70 +6,161 @@ import {
   Points,
   ShaderMaterial,
   SRGBColorSpace,
+  UniformsLib,
+  UniformsUtils,
+  type Vector3,
 } from "three";
+import { ELEVATION } from "./constants.ts";
+import { NOISE } from "./glsl.ts";
 import type { SharedUniforms } from "./uniforms.ts";
 
-const MAX = 1400;
+/** Plumes have the first slots to themselves, so a fire that burns on during a pause never uses them up. */
+const PLUMES = 5000;
+const MAX = PLUMES + 1400;
 
-export type PuffKind = "smoke" | "steam" | "flame" | "dust";
+export type PuffKind = "smoke" | "steam" | "soot" | "flame" | "dust";
 /** Colours are linear light, so they look much brighter on screen than the numbers suggest. */
 const LOOK: Record<
   PuffKind,
   { color: [number, number, number]; life: number; rise: number; size: number; grow: number; alpha: number }
 > = {
-  smoke: { color: [0.055, 0.052, 0.055], life: 4.2, rise: 0.42, size: 0.16, grow: 0.17, alpha: 0.5 },
-  steam: { color: [0.92, 0.94, 0.97], life: 4.5, rise: 0.36, size: 0.42, grow: 0.22, alpha: 0.42 },
+  // Chimney smoke and steam are lit, so theirs is the colour of the puff itself.
+  smoke: { color: [0.34, 0.32, 0.31], life: 6.2, rise: 0.5, size: 0.24, grow: 0.15, alpha: 0.64 },
+  steam: { color: [0.75, 0.77, 0.79], life: 7, rise: 0.5, size: 0.5, grow: 0.19, alpha: 0.85 },
+  // Smoke of a burning building.
+  soot: { color: [0.055, 0.052, 0.055], life: 4.2, rise: 0.42, size: 0.16, grow: 0.17, alpha: 0.5 },
   flame: { color: [1, 0.063, 0.003], life: 0.73, rise: 0.98, size: 0.39, grow: -0.44, alpha: 1 },
   dust: { color: [0.62, 0.52, 0.4], life: 1.1, rise: 0.25, size: 0.2, grow: 0.5, alpha: 0.6 },
 };
 
-/** Smoke, steam, flames and dust as soft round sprites. Purely visual, so plain random is fine. */
+const isPlume = (kind: PuffKind) => kind === "smoke" || kind === "steam";
+
+/** Billowing chimney plumes, and flames, soot and dust as soft round sprites. Purely visual, so plain random is fine. */
 export class Particles {
   readonly points: Points;
   private readonly position = new Float32Array(MAX * 3);
   private readonly look = new Float32Array(MAX * 4);
-  private readonly shape = new Float32Array(MAX * 2);
+  private readonly shape = new Float32Array(MAX * 3);
   private readonly speed = new Float32Array(MAX * 3);
+  private readonly grow = new Float32Array(MAX);
   private readonly age = new Float32Array(MAX).fill(1e9);
   private readonly kind: PuffKind[] = new Array(MAX).fill("smoke");
-  private next = 0;
+  /** Slots in drawing order: plumes from back to front, then everything else. */
+  private readonly order = new Uint16Array(MAX);
+  private readonly depth = new Float32Array(PLUMES);
+  private nextPlume = 0;
+  private nextOther = PLUMES;
   private readonly scale = { value: 30 };
+  private clock = 0;
 
   constructor(shared: SharedUniforms) {
     const g = new BufferGeometry();
     g.setAttribute("position", new BufferAttribute(this.position, 3).setUsage(DynamicDrawUsage));
     g.setAttribute("look", new BufferAttribute(this.look, 4).setUsage(DynamicDrawUsage));
-    g.setAttribute("shape", new BufferAttribute(this.shape, 2).setUsage(DynamicDrawUsage));
+    g.setAttribute("shape", new BufferAttribute(this.shape, 3).setUsage(DynamicDrawUsage));
+    g.setIndex(new BufferAttribute(this.order, 1).setUsage(DynamicDrawUsage));
     const material = new ShaderMaterial({
-      uniforms: { uScale: this.scale, uNight: shared.uNight, uTime: shared.uTime },
+      uniforms: {
+        ...UniformsUtils.clone(UniformsLib.lights),
+        uScale: this.scale,
+        uNight: shared.uNight,
+        uTime: shared.uTime,
+      },
+      lights: true,
       vertexShader: /* glsl */ `
 attribute vec4 look;
-attribute vec2 shape;
+attribute vec3 shape;
 uniform float uScale;
 varying vec4 vLook;
-varying float vGlow;
+varying float vStyle;
+varying float vAge;
 varying float vPhase;
+varying float vDetail;
+varying vec2 vTurn;
+varying float vTilt;
 void main() {
   vLook = look;
-  vGlow = shape.y;
+  vStyle = shape.y;
+  vAge = shape.z;
   vPhase = float(gl_VertexID)*2.4;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  vec4 seen = modelViewMatrix * vec4(position, 1.0);
+  vTilt = 0.0;
+  if (shape.y == 2.0) {
+    // A puff stands on its chimney. Fresh wide ones bulge forward, so the mouth doesn't slice them in half.
+    seen.y += shape.x * 0.1;
+    seen.z += max(0.0, shape.x - 0.41) * 0.7 * max(0.0, 1.0 - vAge * 3.0);
+    // Then it turns upright, like the plume it belongs to: its foot lies behind the stacks in front of it.
+    vTilt = min(1.0, vAge * 5.0) * shape.x * ${Math.tan(ELEVATION).toFixed(3)} * -0.5 * projectionMatrix[2][2];
+  }
+  gl_Position = projectionMatrix * seen;
   // Flames never shrink below a few pixels, so a fire is visible from any height.
-  gl_PointSize = max(shape.x * uScale, shape.y * 7.0);
+  gl_PointSize = max(shape.x * uScale, shape.y == 1.0 ? 7.0 : 0.0);
+  // Small puffs keep their outline, but fine curls would only be grit.
+  vDetail = smoothstep(8.0, 45.0, gl_PointSize);
+  float turn = vPhase + vAge * (fract(vPhase * 0.618) - 0.5) * 3.0;
+  vTurn = 1.7 * vec2(cos(turn), sin(turn));
 }`,
       fragmentShader: /* glsl */ `
+#include <common>
+#include <lights_pars_begin>
+${NOISE}
 uniform float uNight;
 uniform float uTime;
 varying vec4 vLook;
-varying float vGlow;
+varying float vStyle;
+varying float vAge;
 varying float vPhase;
+varying float vDetail;
+varying vec2 vTurn;
+varying float vTilt;
+
+// Round bumps with soft creases between them.
+float lobe(vec2 q) {
+  float n = 2.0 * vnoise(q) - 1.0;
+  return sqrt(n * n + 0.04);
+}
+
+// Thickness of a puff: a ball with rounded lobes that turn and swell while it ages.
+float billow(vec2 p) {
+  vec2 q = mat2(vTurn, vec2(-vTurn.y, vTurn.x)) * p + vec2(vPhase * 3.1, vPhase - vAge * 1.5);
+  float thick = 1.0 - dot(p, p) + (lobe(q) - 0.4) * 0.8;
+  if (vDetail > 0.0) thick += (lobe(q * 2.1 + 5.0) - 0.4) * 0.3 * vDetail;
+  return thick;
+}
+
+vec4 plume(vec2 p) {
+  if (dot(p, p) >= 1.0) discard;
+  float thick = billow(p);
+  float edge = 1.0 - smoothstep(0.8, 1.0, length(p));
+  float a = vLook.a * edge * smoothstep(0.18 + 0.42 * vAge, 0.6 + 0.75 * vAge, thick);
+  if (a < 0.01) discard;
+  // Lobes that face the sun are bright, the hollows behind them stay in the shade.
+  vec3 sun = directionalLights[0].direction;
+  float relief = thick - billow(p + sun.xy * 0.22);
+  float lit = clamp(0.4 + 0.75 * dot(p, sun.xy) + relief * mix(0.7, 1.25, vDetail), 0.0, 1.0);
+  // Pale steam scatters light into its hollows, dark smoke hardly does.
+  lit = mix(lit, 1.0, 0.22 * vLook.g);
+  vec3 normal = normalize(vec3(p, 0.8));
+  // At night the lights of the city add to the sky.
+  vec3 sky = getHemisphereLightIrradiance(hemisphereLights[0], normal) + uNight * vec3(0.34, 0.27, 0.22);
+  sky *= mix(0.5, 1.1, lit);
+  vec3 light = directionalLights[0].color * lit + sky;
+  return vec4(vLook.rgb * light * RECIPROCAL_PI, a);
+}
+
 void main() {
   vec2 p = gl_PointCoord * 2.0 - 1.0;
+  gl_FragDepth = gl_FragCoord.z + vTilt * 0.5 * p.y;
+  if (vStyle > 1.5) {
+    gl_FragColor = plume(vec2(p.x, -p.y));
+    #include <colorspace_fragment>
+    return;
+  }
   float d = length(p);
   float a = vLook.a * (1.0 - smoothstep(0.25, 1.0, d));
   if (a < 0.01) discard;
   vec3 color = vLook.rgb * (1.0 - uNight * 0.7);
-  if (vGlow > 0.5) {
+  if (vStyle > 0.5) {
     // Narrow, wavering tips, with the brightest part at the foot of a flame.
     float wave = sin(6.0*p.y + 11.0*uTime + vPhase);
     p.x += wave * 0.095 * (1.0-p.y);
@@ -90,34 +181,78 @@ void main() {
   }
 
   emit(kind: PuffKind, x: number, y: number, z: number, size = 1): void {
-    const i = this.next;
-    this.next = (this.next + 1) % MAX;
-    const jitter = () => (Math.random() - 0.5) * 0.12;
+    let i: number;
+    if (isPlume(kind)) {
+      i = this.nextPlume;
+      this.nextPlume = (i + 1) % PLUMES;
+    } else {
+      i = this.nextOther;
+      this.nextOther = i + 1 < MAX ? i + 1 : PLUMES;
+    }
+    const jitter = () => (Math.random() - 0.5) * (isPlume(kind) ? 0.06 : 0.12);
     this.position.set([x + jitter(), y, z + jitter()], i * 3);
     const { rise } = LOOK[kind];
-    this.speed.set([0.1 + jitter() * 0.6, rise * (0.8 + Math.random() * 0.4), 0.07 + jitter() * 0.6], i * 3);
+    const spread = isPlume(kind) ? 0.16 : 0.4;
+    this.speed.set([0.1 + jitter() * 0.6, rise * (1 + (Math.random() - 0.5) * spread), 0.07 + jitter() * 0.6], i * 3);
     this.kind[i] = kind;
+    // Small chimneys have slender plumes.
+    this.grow[i] = LOOK[kind].grow * (isPlume(kind) ? Math.min(1, size) : 1);
     this.age[i] = 0;
-    this.shape[i * 2] = LOOK[kind].size * size;
-    this.shape[i * 2 + 1] = kind === "flame" ? 1 : 0;
+    this.look.set([...LOOK[kind].color, 0], i * 4);
+    this.shape.set(
+      [Math.max(isPlume(kind) ? 0.22 : 0, LOOK[kind].size * size), kind === "flame" ? 1 : isPlume(kind) ? 2 : 0, 0],
+      i * 3,
+    );
   }
 
-  update(dt: number, pixelsPerUnit: number): void {
+  /** Removes everything at once, for another city. */
+  clear(): void {
+    this.age.fill(1e9);
+  }
+
+  /**
+   * `plumeDt` is 0 while the game is paused: chimney plumes hold still, but fires burn on.
+   * `away` is the direction the camera looks in.
+   */
+  update(dt: number, plumeDt: number, pixelsPerUnit: number, away: Vector3): void {
     this.scale.value = pixelsPerUnit;
+    this.clock += plumeDt;
+    let plumes = 0;
+    let live = 0;
     for (let i = 0; i < MAX; i++) {
       const l = LOOK[this.kind[i]];
-      this.age[i] += dt;
+      const plume = isPlume(this.kind[i]);
+      const step = plume ? plumeDt : dt;
+      this.age[i] += step;
       const t = this.age[i] / l.life;
-      if (t >= 1) {
-        this.shape[i * 2] = 0;
-        this.look[i * 4 + 3] = 0;
-        continue;
-      }
-      for (let k = 0; k < 3; k++) this.position[i * 3 + k] += this.speed[i * 3 + k] * dt;
-      this.shape[i * 2] = Math.max(0.02, this.shape[i * 2] + l.grow * dt);
-      this.look.set([l.color[0], l.color[1], l.color[2], l.alpha * Math.min(1, t * 6) * (1 - t)], i * 4);
+      if (t >= 1) continue;
+      this.order[live++] = i;
+      if (plume && step > 0) this.blow(i, step);
+      for (let k = 0; k < 3; k++) this.position[i * 3 + k] += this.speed[i * 3 + k] * step;
+      this.shape[i * 3] = Math.max(0.02, this.shape[i * 3] + this.grow[i] * step);
+      this.shape[i * 3 + 2] = t;
+      const fade = plume ? Math.min(1, 0.15 + t * 20) * (1 - t) ** 2 * (1 + 2 * t) : Math.min(1, t * 6) * (1 - t);
+      this.look[i * 4 + 3] = l.alpha * fade;
+      if (!plume) continue;
+      const p = this.position;
+      this.depth[i] = p[i * 3] * away.x + p[i * 3 + 1] * away.y + p[i * 3 + 2] * away.z;
+      plumes = live;
     }
+    this.order.subarray(0, plumes).sort((a, b) => this.depth[b] - this.depth[a]);
+    this.points.geometry.setDrawRange(0, live);
+    this.points.geometry.index!.needsUpdate = true;
     for (const name of ["position", "look", "shape"]) this.points.geometry.getAttribute(name).needsUpdate = true;
+  }
+
+  /** Bends a puff into the wind. Gusts cross the city as slow waves, so neighbouring plumes sway together. */
+  private blow(i: number, dt: number): void {
+    const wave = this.clock * 0.6 - (this.position[i * 3] + this.position[i * 3 + 2]) * 0.12;
+    const force = 0.3 + 0.12 * Math.sin(wave);
+    const heading = 0.35 + 0.4 * Math.sin(wave * 0.37 + 1);
+    const pull = 1 - Math.exp(-dt * 0.8);
+    this.speed[i * 3] += (force * Math.cos(heading) - this.speed[i * 3]) * pull;
+    this.speed[i * 3 + 2] += (force * Math.sin(heading) - this.speed[i * 3 + 2]) * pull;
+    this.speed[i * 3 + 1] *= Math.exp(-dt * 0.12);
   }
 }
 

@@ -1,4 +1,4 @@
-import { Color, PCFShadowMap, Scene, WebGLRenderer } from "three";
+import { Color, PCFShadowMap, Scene, Vector3, WebGLRenderer } from "three";
 import { modelFor, shapeOf } from "../models/catalogue.ts";
 import { SCHEMES } from "../models/palette.ts";
 import {
@@ -88,6 +88,7 @@ export class CityView {
   private width = 1;
   private height = 1;
   private spin = 0;
+  private readonly away = new Vector3();
   /** Building shown at the pointer while placing it. */
   ghost: { key: string; x: number; y: number; size: number; ok: boolean } | null = null;
 
@@ -150,6 +151,7 @@ export class CityView {
   /** Shows another city and moves the camera to its middle. */
   open(city: City): void {
     this.city = city;
+    this.particles.clear();
     this.vehicles.update(this.maps);
     this.sync(true);
     this.camera.centreOn(SIZE / 2, SIZE / 2);
@@ -395,7 +397,7 @@ export class CityView {
       const v = shapeOf(type.key, b.variant);
       if (size === 1) this.chimney(x, y + 0.85, z, 0.36, -0.3, instance.turn, "smoke", 0.7);
       else if (v === 0) this.chimney(x, y + 1.15 * s, z, 0.78 * s, -0.7 * s, instance.turn, "smoke", 1.1);
-      else this.chimney(x, y + 1.35 * s, z, 0.62 * s, -0.72 * s, instance.turn, "steam", 0.6);
+      else this.chimney(x, y + 0.03 + 1.3 * s, z, 0.62 * s, -0.72 * s, instance.turn, "steam", 0.6);
     }
     if (b.phase !== Phase.active) return;
     const top = y + Math.min(2.4, modelFor(modelKey(b)).height) + 0.25;
@@ -416,7 +418,9 @@ export class CityView {
   ): void {
     const cos = Math.cos(turn);
     const sin = Math.sin(turn);
-    this.chimneys.push({ x: x + dx * cos + dz * sin, y, z: z - dx * sin + dz * cos, kind, size });
+    // No two neighbours smoke quite alike.
+    const vary = 0.82 + 0.36 * ((x * 0.37 + z * 0.61) % 1);
+    this.chimneys.push({ x: x + dx * cos + dz * sin, y, z: z - dx * sin + dz * cos, kind, size: size * vary });
   }
 
   /** Bridges, highways, ramps, portals and power lines on one tile. */
@@ -556,7 +560,8 @@ export class CityView {
 
     this.animate(c, running ? dt : 0);
     this.burn(dt);
-    this.particles.update(dt, this.camera.zoom * this.renderer.getPixelRatio());
+    this.camera.camera.getWorldDirection(this.away);
+    this.particles.update(dt, running ? dt : 0, this.camera.zoom * this.renderer.getPixelRatio(), this.away);
     this.icons.update(this.camera.zoom, this.renderer.getPixelRatio());
     this.renderer.info.reset();
     this.renderer.render(this.scene, this.camera.camera);
@@ -614,8 +619,13 @@ export class CityView {
     out.end();
     if (dt === 0) return;
     const p = this.particles;
-    const budget = Math.min(1, 40 / Math.max(1, this.chimneys.length));
-    for (const k of this.chimneys) if (Math.random() < dt * 2.6 * budget) p.emit(k.kind, k.x, k.y, k.z, k.size);
+    const budget = Math.min(1, 160 / Math.max(1, this.chimneys.length));
+    // A steady beat per chimney keeps a plume in one piece.
+    const beat = 4.4 * budget;
+    this.chimneys.forEach((k, i) => {
+      const phase = this.spin * beat + i * 0.618;
+      if (Math.floor(phase) > Math.floor(phase - dt * beat)) p.emit(k.kind, k.x, k.y, k.z, k.size);
+    });
   }
 
   private addCrab(c: City, out: Instances, at: Instance): void {
@@ -648,7 +658,7 @@ export class CityView {
         const x = site.x + (Math.random() * 2 - 1) * site.radius;
         const z = site.z + (Math.random() * 2 - 1) * site.radius;
         this.particles.emit("flame", x, site.y, z, 1.7 + Math.random() * 0.8);
-        if (Math.random() < 0.22) this.particles.emit("smoke", x, site.y + 0.47, z, 3.5);
+        if (Math.random() < 0.22) this.particles.emit("soot", x, site.y + 0.47, z, 3.5);
       }
     }
   }
