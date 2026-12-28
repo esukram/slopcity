@@ -397,7 +397,7 @@ export class CityView {
       const v = shapeOf(type.key, b.variant);
       if (size === 1) this.chimney(x, y + 0.85, z, 0.36, -0.3, instance.turn, "smoke", 0.7);
       else if (v === 0) this.chimney(x, y + 1.15 * s, z, 0.78 * s, -0.7 * s, instance.turn, "smoke", 1.1);
-      else this.chimney(x, y + 1.35 * s, z, 0.62 * s, -0.72 * s, instance.turn, "steam", 0.6);
+      else this.chimney(x, y + 0.03 + 1.3 * s, z, 0.62 * s, -0.72 * s, instance.turn, "steam", 0.6);
     }
     if (b.phase !== Phase.active) return;
     const top = y + Math.min(2.4, modelFor(modelKey(b)).height) + 0.25;
@@ -418,7 +418,9 @@ export class CityView {
   ): void {
     const cos = Math.cos(turn);
     const sin = Math.sin(turn);
-    this.chimneys.push({ x: x + dx * cos + dz * sin, y, z: z - dx * sin + dz * cos, kind, size });
+    // No two neighbours smoke quite alike.
+    const vary = 0.82 + 0.36 * ((x * 0.37 + z * 0.61) % 1);
+    this.chimneys.push({ x: x + dx * cos + dz * sin, y, z: z - dx * sin + dz * cos, kind, size: size * vary });
   }
 
   /** Bridges, highways, ramps, portals and power lines on one tile. */

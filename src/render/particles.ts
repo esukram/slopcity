@@ -25,8 +25,8 @@ const LOOK: Record<
   { color: [number, number, number]; life: number; rise: number; size: number; grow: number; alpha: number }
 > = {
   // Chimney smoke and steam are lit, so theirs is the colour of the puff itself.
-  smoke: { color: [0.34, 0.32, 0.31], life: 6.5, rise: 0.5, size: 0.24, grow: 0.15, alpha: 0.7 },
-  steam: { color: [0.82, 0.84, 0.86], life: 7, rise: 0.5, size: 0.5, grow: 0.19, alpha: 0.85 },
+  smoke: { color: [0.34, 0.32, 0.31], life: 6.2, rise: 0.5, size: 0.24, grow: 0.15, alpha: 0.64 },
+  steam: { color: [0.75, 0.77, 0.79], life: 7, rise: 0.5, size: 0.5, grow: 0.19, alpha: 0.85 },
   // Smoke of a burning building.
   soot: { color: [0.055, 0.052, 0.055], life: 4.2, rise: 0.42, size: 0.16, grow: 0.17, alpha: 0.5 },
   flame: { color: [1, 0.063, 0.003], life: 0.73, rise: 0.98, size: 0.39, grow: -0.44, alpha: 1 },
@@ -97,7 +97,7 @@ void main() {
   gl_PointSize = max(shape.x * uScale, shape.y == 1.0 ? 7.0 : 0.0);
   // Small puffs keep their outline, but fine curls would only be grit.
   vDetail = smoothstep(8.0, 45.0, gl_PointSize);
-  float turn = vPhase + vAge * (fract(vPhase) - 0.5) * 3.0;
+  float turn = vPhase + vAge * (fract(vPhase * 0.618) - 0.5) * 3.0;
   vTurn = 1.7 * vec2(cos(turn), sin(turn));
 }`,
       fragmentShader: /* glsl */ `
@@ -117,7 +117,7 @@ varying float vTilt;
 // Round bumps with soft creases between them.
 float lobe(vec2 q) {
   float n = 2.0 * vnoise(q) - 1.0;
-  return sqrt(n * n + 0.015);
+  return sqrt(n * n + 0.04);
 }
 
 // Thickness of a puff: a ball with rounded lobes that turn and swell while it ages.
@@ -137,10 +137,12 @@ vec4 plume(vec2 p) {
   // Lobes that face the sun are bright, the hollows behind them stay in the shade.
   vec3 sun = directionalLights[0].direction;
   float relief = thick - billow(p + sun.xy * 0.22);
-  float lit = clamp(0.4 + 0.75 * dot(p, sun.xy) + relief * mix(0.7, 1.3, vDetail), 0.0, 1.0);
+  float lit = clamp(0.4 + 0.75 * dot(p, sun.xy) + relief * mix(0.7, 1.25, vDetail), 0.0, 1.0);
+  // Pale steam scatters light into its hollows, dark smoke hardly does.
+  lit = mix(lit, 1.0, 0.22 * vLook.g);
   vec3 normal = normalize(vec3(p, 0.8));
   // At night the lights of the city add to the sky.
-  vec3 sky = getHemisphereLightIrradiance(hemisphereLights[0], normal) + uNight * vec3(0.3, 0.27, 0.27);
+  vec3 sky = getHemisphereLightIrradiance(hemisphereLights[0], normal) + uNight * vec3(0.34, 0.27, 0.22);
   sky *= mix(0.5, 1.1, lit);
   vec3 light = directionalLights[0].color * lit + sky;
   return vec4(vLook.rgb * light * RECIPROCAL_PI, a);
@@ -225,7 +227,7 @@ void main() {
       const t = this.age[i] / l.life;
       if (t >= 1) continue;
       this.order[live++] = i;
-      if (plume) this.blow(i, step);
+      if (plume && step > 0) this.blow(i, step);
       for (let k = 0; k < 3; k++) this.position[i * 3 + k] += this.speed[i * 3 + k] * step;
       this.shape[i * 3] = Math.max(0.02, this.shape[i * 3] + this.grow[i] * step);
       this.shape[i * 3 + 2] = t;
