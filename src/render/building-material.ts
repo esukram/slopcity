@@ -82,7 +82,7 @@ ${SWAY}`,
         /* glsl */ `#include <beginnormal_vertex>
 vec4 sway = windSway();
 // Faces turn with the bend, so the light shows which way a crown leans.
-objectNormal += 2.0 * (sway.xyz * objectNormal.y - vec3(0.0, dot(sway.xyz, objectNormal), 0.0));`,
+objectNormal += 2.0 / max(position.y, 0.2) * (sway.xyz * objectNormal.y - vec3(0.0, dot(sway.xyz, objectNormal), 0.0));`,
       )
       .replace(
         "#include <begin_vertex>",
