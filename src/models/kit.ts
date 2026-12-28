@@ -68,7 +68,7 @@ export interface Paint {
   /** Multiplies the colour with the scheme of the instance. */
   tint?: boolean;
   facade?: FacadeStyle;
-  /** Lets foliage bend in the wind: the foot of its plant, how easily it gives way, and its own rhythm in 0..1. */
+  /** Lets foliage bend in the wind: the foot of its plant, how easily it gives way, and its own rhythm. */
   sway?: { foot: number; give: number; rhythm: number };
 }
 
@@ -375,7 +375,7 @@ export class ModelBuilder {
 
   tree(x: number, z: number, size: number, y = 0.03, kind: "round" | "pine" = "round"): void {
     this.cylinder({ x, y, z, r: size * 0.07, h: size * 0.35, sides: 3, wall: { color: C.trunk }, cap: null });
-    const sway = { foot: y, give: (kind === "pine" ? 0.55 : 1) / size, rhythm: Math.abs(x * 3.7 + z * 5.3) % 1 };
+    const sway = { foot: y, give: (kind === "pine" ? 0.75 : 1.35) / size, rhythm: x * 3.7 + z * 5.3 };
     if (kind === "pine") {
       for (let i = 0; i < 3; i++)
         this.cylinder({

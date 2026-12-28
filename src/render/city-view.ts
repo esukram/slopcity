@@ -106,7 +106,7 @@ export class CityView {
     this.light = new Daylight(this.shared);
     this.buildings = new Instances(material, modelFor, undefined, shadow);
     this.trees = new Forest(material, shadow, this.tiles.canopy);
-    this.moving = new Instances(material, modelFor);
+    this.moving = new Instances(material, modelFor, undefined, shadow);
     this.moving.group.add(this.vehicles.lights.mesh);
     this.below = new Instances(material, modelFor);
     this.particles = new Particles(this.shared);
