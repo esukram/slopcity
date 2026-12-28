@@ -80,17 +80,20 @@ if (detail > 0.001) {
   float swell = vnoise(p * vec2(0.39, 0.49) + uTime * vec2(0.18, 0.09));
   float chop = vnoise(p * vec2(1.95, 1.64) + uTime * vec2(1.0, 0.25));
   float fleck = vnoise(p * vec2(8.7, 5.2) + uTime * vec2(3.1, 0.82) + chop);
-  // Wind drives the open water. Over the shelf the waves follow decreasing depth.
-  float offshore = smoothstep(0.25, 1.16, basin);
-  float wavePhase = p.x * 3.95 + uTime * 2.8 + swell * 10.1 + chop * 2.35;
-  float shoalPhase = basin * 15.0 + uTime * 2.35 + sand * 4.3 + chop * 0.96;
-  float wave = mix(sin(shoalPhase), sin(wavePhase), offshore);
+  // Look along the wind for an opposing shore. Both swells travel over flat shelves.
+  float offshore = smoothstep(0.24, 1.24, basin);
+  vec2 reach = wind[0] * 4.5;
+  float lee = (1.0 - offshore) * smoothstep(0.0, 1.5, bedAt(q + reach) - bedAt(q - reach));
+  float bend = 4.5 * (offshore - 1.0);
+  float incoming = p.x * 3.95 + uTime * 2.8 + swell * 10.1 + chop * 2.35 + bend;
+  float returning = dot(p, vec2(-3.65, -1.7)) + uTime * 2.55 + sand * 6.6 + chop * 1.6 + bend;
+  float wave = mix(sin(incoming), sin(returning), lee);
   float ripple = sin(dot(p, vec2(4.2, 5.8)) + uTime * 4.2 + chop * 4.4 + swell * 6.1 + wave);
-  ripple = mix(sin(shoalPhase * 1.65 + p.y * 3.6 + chop * 1.9), ripple, offshore);
-  float strength = detail * smoothstep(0.0, 0.36, basin) * (0.25 + swell);
+  ripple = mix(ripple, sin(returning * 1.53 + p.y * 3.6 + chop * 1.9), lee);
+  float strength = detail * smoothstep(0.0, 0.41, basin) * (0.25 + swell);
   // Tilt on the faces, a quarter cycle away from the bright crest.
-  vec2 slope = mix(mat2(d, e) * (bank.xz - bank.yw) * (0.7 * cos(shoalPhase)), -wind[0] * cos(wavePhase), offshore);
-  slope = (slope + wind * vec2(0.27, 0.55) * ripple) * (0.19 * strength);
+  vec2 slope = mix(vec2(-cos(incoming), 0.0), vec2(0.86, 0.4) * cos(returning), lee);
+  slope = wind * (slope + vec2(0.27 - lee * 0.64, 0.55) * ripple) * (0.19 * strength);
   water *= 1.0 + strength * (wave * 0.17 + (swell - 0.5) * 0.2);
   vec3 still = normal;
   normal = normalize(still + mat3(viewMatrix) * vec3(slope.x, 0.0, slope.y));
@@ -141,7 +144,7 @@ if (detail > 0.001) {
     water = mix(water, vec3(0.9, 0.99, 0.97), min(1.0, foam) * smoothstep(-0.04, 0.04, edge));
   }
 }
-float opacity = mix(0.68, 0.95, smoothstep(0.0, 0.8, basin)) * smoothstep(-0.01, 0.08, depth);
+float opacity = mix(0.68, 0.95, smoothstep(0.0, 0.8, basin)) * smoothstep(-0.05, 0.05, depth);
 diffuseColor = vec4(water, opacity * (1.0 - uUnderground * 0.7));`,
       );
   };
