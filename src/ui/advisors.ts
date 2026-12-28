@@ -2,7 +2,8 @@ import type { OverlayKey } from "../render/overlays.ts";
 import { total, yearlyBudget } from "../sim/budget.ts";
 import { activeBuildings, type City, kindOf, Phase } from "../sim/city.ts";
 import { gaps } from "../sim/growth.ts";
-import { count, money, percent } from "./dom.ts";
+import { busiest, loadOf, surveyPower, TIGHT } from "../sim/supply.ts";
+import { count, megawatts, money, percent } from "./dom.ts";
 
 export interface Advice {
   who: string;
@@ -54,8 +55,9 @@ function treasurer(c: City): Advice {
 
 function utilities(c: City): Advice {
   const base = { who: "Bruno Kabel", role: "Utilities" };
-  const { powerSupply, powerDemand, waterSupply, waterDemand } = c.stats;
-  if (powerSupply === 0 && c.stats.people + c.day > 0)
+  const { waterSupply, waterDemand } = c.stats;
+  const { grids } = surveyPower(c);
+  if (grids.length === 0 && c.stats.people + c.day > 0)
     return {
       ...base,
       level: 2,
@@ -69,11 +71,12 @@ function utilities(c: City): Advice {
       text: `${count(c.stats.offGrid)} ${c.stats.offGrid === 1 ? "building has" : "buildings have"} no connection to a power plant. Somebody cut the wrong wire.`,
       overlay: "power",
     };
-  if (c.alerts.dark)
+  const short = busiest(grids.filter((g) => g.short));
+  if (short)
     return {
       ...base,
       level: 2,
-      text: `The grid needs ${powerDemand.toFixed(0)} MW and has ${powerSupply.toFixed(0)}. The far end sits in the dark.`,
+      text: `${grids.length > 1 ? "One of our grids" : "The grid"} needs ${megawatts(short.demand)} and has ${megawatts(short.supply)}. The far end sits in the dark.`,
       overlay: "power",
     };
   if (c.alerts.dry)
@@ -83,11 +86,12 @@ function utilities(c: City): Advice {
       text: "Some dense buildings get no water. Check the pipes and the pumps before the tenants leave.",
       overlay: "water",
     };
-  if (powerDemand > powerSupply * 0.85)
+  const top = busiest(grids);
+  if (top && loadOf(top) > TIGHT)
     return {
       ...base,
       level: 1,
-      text: `${percent(powerDemand / powerSupply)} of our electricity is in use. Order the next plant before the lights do.`,
+      text: `${percent(loadOf(top))} of ${grids.length > 1 ? "the electricity on one of our grids" : "our electricity"} is in use. Order the next plant before the lights do.`,
       overlay: "power",
     };
   const old = [...activeBuildings(c)].find((b) => kindOf(b).life > 0 && c.day - b.built > (kindOf(b).life - 5) * 300);

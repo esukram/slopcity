@@ -1,5 +1,6 @@
 import { type City, HIGHWAY, NETWORKS, RAIL, ROAD } from "../sim/city.ts";
 import { TILES } from "../sim/grid.ts";
+import type { PowerSurvey } from "../sim/supply.ts";
 import { CAPACITY, upkeepOf } from "../sim/traffic.ts";
 
 export type OverlayKey =
@@ -76,11 +77,15 @@ export const OVERLAYS: readonly Overlay[] = [
   { key: "leisure", name: "Parks and leisure", ramp: 3, low: "None", high: "Full", value: (c, t) => c.coverLeisure[t] },
 ];
 
-export function paintOverlay(c: City, key: OverlayKey, out: Uint8Array): void {
+/** Colour on the power map for a grid that nobody uses, on the neutral ramp. */
+export const IDLE = { ramp: 3, value: 128 } as const;
+
+export function paintOverlay(c: City, key: OverlayKey, power: PowerSurvey, out: Uint8Array): void {
   const overlay = OVERLAYS.find((o) => o.key === key);
   for (let t = 0; t < TILES; t++) {
-    const v = overlay ? overlay.value(c, t) : -1;
+    const idle = key === "power" && power.at(t)?.idle;
+    const v = idle ? IDLE.value : overlay ? overlay.value(c, t) : -1;
     out[t * 4] = Math.max(0, v);
-    out[t * 4 + 1] = v < 0 || !overlay ? 0 : overlay.ramp;
+    out[t * 4 + 1] = v < 0 || !overlay ? 0 : idle ? IDLE.ramp : overlay.ramp;
   }
 }

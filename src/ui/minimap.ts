@@ -1,8 +1,9 @@
 import type { Session } from "../app/session.ts";
 import type { CityView } from "../render/city-view.ts";
-import { OVERLAYS, type OverlayKey } from "../render/overlays.ts";
+import { IDLE, OVERLAYS, type OverlayKey } from "../render/overlays.ts";
 import { HIGHWAY, NETWORKS, RAIL, zoneKind } from "../sim/city.ts";
 import { SEA_LEVEL, SIZE, TILES, xOf, yOf } from "../sim/grid.ts";
+import { surveyPower } from "../sim/supply.ts";
 import { highest, isWet } from "../sim/terrain.ts";
 import { button, el } from "./dom.ts";
 
@@ -106,6 +107,7 @@ export class Minimap {
     const g = this.canvas.getContext("2d")!;
     const image = g.createImageData(SIZE, SIZE);
     const overlay = OVERLAYS.find((o) => o.key === this.overlay);
+    const power = this.overlay === "power" ? surveyPower(c) : null;
     for (let t = 0; t < TILES; t++) {
       const x = xOf(t);
       const y = yOf(t);
@@ -130,6 +132,7 @@ export class Minimap {
         const v = overlay.value(c, t);
         const pale = isWet(c.height, x, y) ? ([150, 178, 192] as const) : mix(color, [214, 220, 218], 0.75);
         color = v < 0 ? pale : ramp(overlay.ramp, v / 255);
+        if (power?.at(t)?.idle) color = ramp(IDLE.ramp, IDLE.value / 255);
       }
       image.data.set([color[0], color[1], color[2], 255], t * 4);
     }
@@ -139,6 +142,11 @@ export class Minimap {
       const bar = el("i");
       bar.style.background = `linear-gradient(90deg, ${stops})`;
       this.legend.replaceChildren(overlay.low, bar, overlay.high);
+      if (power) {
+        const swatch = el("i");
+        swatch.style.background = css(ramp(IDLE.ramp, IDLE.value / 255));
+        this.legend.append(el("span", { class: "extra" }, swatch, "Plant without consumers"));
+      }
     }
     this.legend.hidden = !overlay;
   }
