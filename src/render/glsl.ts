@@ -32,12 +32,13 @@ uniform float uTime;
 uniform float uPixel;
 uniform float uNight;
 uniform float uDusk;
-/** Darkens the depths and lights the ripples that lean towards a low sun or the moon. The steepest ones glitter. */
-vec3 waterLight(vec3 water, float lean) {
+/** Darkens the depths and lights the ripples that lean towards a low sun or the moon. The steepest ones glitter,
+ * by the share of direct light that clouds let through. */
+vec3 waterLight(vec3 water, float lean, float direct) {
   if (uNight + uDusk == 0.0) return water;
   float moon = uNight * (1.0 - uDusk);
   float sheen = smoothstep(-0.1, 0.3, lean);
-  float glitter = smoothstep(0.16, 0.28 + uPixel, lean);
+  float glitter = smoothstep(0.16, 0.28 + uPixel, lean) * direct;
   water *= 1.0 - vec3(0.3, 0.6, 0.64) * max(moon, uDusk * 0.35);
   water = mix(water, vec3(1.3, 0.92, 0.62), uDusk * sheen * 0.4);
   return water + vec3(1.0, 0.58, 0.28) * uDusk * glitter * 2.0 + moon * (sheen * 0.08 + glitter * 1.4);

@@ -380,7 +380,7 @@ float boil = vnoise(vec2(across * 2.8 + eddy, along * 4.3 + current * 1.5));
 float churn = smoothstep(0.09, 1.0, rough * (0.7 + boil * 0.6));
 float plume = current * 0.23 + ripple * 0.35 + spray * 0.42 + eddy * 0.13;
 water = mix(water, vec3(0.18, 0.63, 0.65), churn * smoothstep(0.22, 0.66, plume) * 0.63);
-water = waterLight(water, lean);
+water = waterLight(water, lean, cloudShade(vAt).g);
 float froth = smoothstep(0.49, 0.74, plume + boil * 0.074) * churn;
 // Scatter bubbles along the plumes. Skew and bend their cells to avoid rows in the slower water.
 vec2 bubbles = turn * (p * vec2(4.6, 20.0) + vec2(spray, ripple) * 0.62);
