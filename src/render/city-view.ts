@@ -22,6 +22,7 @@ import {
 } from "../sim/city.ts";
 import { DX, DY, E, inMap, N, NEXT, S, SEA_LEVEL, SIZE, TILES, tileAt, vertexAt, W, xOf, yOf } from "../sim/grid.ts";
 import { plainLinks, rampDirection, surfaceLinks } from "../sim/links.ts";
+import { hash2 } from "../sim/rng.ts";
 import { type PowerSurvey, surveyPower } from "../sim/supply.ts";
 import { highest, isFlat, isWet, lowest, slopeDirection, surfaceHeight } from "../sim/terrain.ts";
 import { nearestRoad } from "../sim/traffic.ts";
@@ -274,7 +275,6 @@ export class CityView {
       if (c.rubble[t]) flags |= GroundFlag.rubble;
       if (c.building[t]) flags |= GroundFlag.built;
       if (bridge) flags |= GroundFlag.bridge;
-      if (c.power[t] !== 1 && this.maps.road[t]) flags |= GroundFlag.lamps;
       if (c.water[t] !== 2) flags |= GroundFlag.pipeDry;
       if (c.flooded[t]) flags |= GroundFlag.flooded;
       info[t * 4] = c.zone[t];
@@ -288,6 +288,34 @@ export class CityView {
     this.tiles.net.needsUpdate = true;
     this.tiles.ground.needsUpdate = true;
     this.tiles.overlay.needsUpdate = true;
+  }
+
+  /** Places a lamp on every second tile of normal roads. Post, head and pool of light all follow from this. */
+  private syncLamps(c: City, out: Instances): void {
+    const heads = bytesOf(this.tiles.lamp).fill(0);
+    for (let t = 0; t < TILES; t++) {
+      const tx = xOf(t);
+      const ty = yOf(t);
+      if ((c.surface[t] & ~LINE) !== ROAD || (tx + ty) % 2 === 0) continue;
+      const links = this.maps.road[t] & 15;
+      // The post takes a kerb without a side street, north or west if possible, because utility poles stand in the south
+      // and east. On a crossing it takes the south-west corner. The kerb bulges a little opposite a side street.
+      const d = [0, 3, 2, 1].find((d) => !(links & (1 << d))) ?? 0;
+      let [ux, uz, shift]: number[] = [DX[d], DY[d], links === (15 ^ (1 << d)) ? 0.04 : 0];
+      if (links === 15) [ux, uz, shift] = [-Math.SQRT1_2, Math.SQRT1_2, 0.2];
+      // On a bend it stands at the outer kerb, off the middle, so that the pole in the corner does not hide the head.
+      const bend = [N | E, E | S, S | W, W | N].includes(links);
+      if (bend) [ux, uz, shift] = [(links & E ? -1 : 1) * (links & S ? 0.94 : 0.34), links & S ? -0.34 : 0.94, 0.5];
+      const x = (bend ? (links & E) / E : 0.5) + ux * shift;
+      const z = (bend ? (links & S) / S : 0.5) + uz * shift;
+      const powered = c.power[t] === 1 ? 0 : 1;
+      const order = Math.floor(256 * hash2(tx, ty, 8));
+      if (powered) heads.set([255 * (x + 0.196 * ux), 255 * (z + 0.196 * uz), order], t * 4);
+      const at = { x: tx + x, y: surfaceHeight(c.height, tx + x, ty + z) * STEP, z: ty + z, turn: Math.atan2(ux, uz) };
+      const tilt = slopeTilt(slopeDirection(c.height, tx, ty));
+      out.add("streetlight", { ...at, tilt, tint: WHITE, seed: order / 255, powered, abandoned: 0, occupancy: 0 });
+    }
+    this.tiles.lamp.needsUpdate = true;
   }
 
   private syncBuildings(c: City): void {
@@ -327,6 +355,7 @@ export class CityView {
         });
       }
     }
+    this.syncLamps(c, out);
     for (const b of activeBuildings(c)) this.addBuilding(c, b, out, icons, burning.has(b.id));
     this.flood.update(c.flooded, c.height);
     out.end();
@@ -474,7 +503,6 @@ export class CityView {
         turn: (-d * Math.PI) / 2,
       });
     }
-    const road = this.maps.road[t] & 15;
     const up = this.maps.ramp[t] - 1;
     if (up >= 0)
       this.works.add("slip", { ...plain, x, y: ground, z, turn: [Math.PI / 2, 0, -Math.PI / 2, Math.PI][up], tilt });
@@ -503,9 +531,6 @@ export class CityView {
           tilt: d === 1 ? [rise, 0] : [0, rise],
         });
       }
-    } else if (s === ROAD && (road === (E | W) || road === (N | S)) && (tx + ty) % 3 === 0) {
-      const turn = (road & E ? 0 : Math.PI / 2) + ((tx + ty) % 2) * Math.PI;
-      out.add("streetlight", { ...plain, x, y: ground, z, turn, tilt, powered: c.power[t] === 1 ? 0 : 1 });
     }
   }
 

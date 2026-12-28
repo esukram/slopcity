@@ -18,6 +18,8 @@ export interface TileTextures {
   shore: DataTexture;
   /** Soft shade from tree crowns, in quarter-tile steps. */
   canopy: DataTexture;
+  /** Street lamps with power: position of the head in its tile and place in the switching order. */
+  lamp: DataTexture;
 }
 
 export const PRESENT = 16;
@@ -28,7 +30,6 @@ export const IN_USE = 32;
 export const GroundFlag = {
   rubble: 1,
   built: 2,
-  lamps: 4,
   pipeDry: 8,
   highlight: 16,
   refused: 32,
@@ -55,7 +56,8 @@ export function createTileTextures(): TileTextures {
   const canopy = new DataTexture(new Uint8Array(TILES * 16), SIZE * 4, SIZE * 4, RedFormat, UnsignedByteType);
   canopy.magFilter = LinearFilter;
   canopy.minFilter = LinearFilter;
-  return { net: tileTexture(), ground: tileTexture(), overlay: tileTexture(), height, shore, canopy };
+  const lamp = tileTexture();
+  return { net: tileTexture(), ground: tileTexture(), overlay: tileTexture(), lamp, height, shore, canopy };
 }
 
 export const bytesOf = (t: DataTexture): Uint8Array => t.image.data as Uint8Array;
