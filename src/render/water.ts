@@ -74,26 +74,25 @@ float detail = (1.0 - smoothstep(0.03, 0.115, uPixel)) * (1.0 - max(uFlatten, uU
 float deep = smoothstep(0.0, 1.9, basin + (sand - 0.5) * (0.24 + 0.32 * detail));
 vec3 water = mix(vec3(0.068, 0.54, 0.49), vec3(0.012, 0.112, 0.253), deep);
 
-float foam = 0.0, wash = 0.0;
 if (detail > 0.001) {
-  // Cross swells lose strength in the shallows, where the breakers take over.
-  mat2 wind = mat2(0.92, 0.39, -0.39, 0.92);
+  // An oblique ripple breaks up the longer crests as they bend into the shallows.
+  mat2 wind = mat2(0.94, 0.34, -0.34, 0.94);
   vec2 p = q * wind;
-  float swell = vnoise(p * 0.4 + uTime * vec2(0.16, 0.08));
-  float chop = vnoise(p * vec2(2.4, 1.45) + uTime * vec2(0.72, 0.42));
-  float fleck = vnoise(p * vec2(8.9, 4.1) + uTime * vec2(1.8, 0.75));
+  float swell = vnoise(p * vec2(0.39, 0.49) + uTime * vec2(0.16, 0.09));
+  float chop = vnoise(p * vec2(1.95, 1.64) + uTime * vec2(0.92, 0.25));
+  float fleck = vnoise(p * vec2(9.3, 5.2) + uTime * vec2(2.8, 0.82));
   float bend = 9.0 * smoothstep(0.0, 1.14, basin);
-  float wave = sin(p.x * 4.65 + bend + uTime * 2.25 + swell * 9.4 + chop * 2.0);
-  float ripple = sin(p.y * 6.7 + bend + p.x * 0.94 + uTime * 3.3 + chop * 4.6 + sand * 4.9 + wave * 0.72);
-  float strength = detail * smoothstep(0.0, 0.47, basin) * (0.25 + swell);
-  vec2 slope = wind * vec2(wave, ripple * 0.88) * (0.19 * strength);
-  water *= 1.0 + strength * (wave * 0.09 + (swell - 0.5) * 0.18);
+  float wave = sin(p.x * 3.95 + bend + uTime * 2.45 + swell * 10.1 + chop * 2.35);
+  float ripple = sin(dot(p, vec2(4.7, 6.15)) + bend + uTime * 4.25 + chop * 4.0 + sand * 2.5 + wave * 0.8);
+  float strength = detail * smoothstep(0.0, 0.41, basin) * (0.25 + swell);
+  vec2 slope = wind * vec2(wave + ripple * 0.3, ripple * 0.65) * (0.2 * strength);
+  water *= 1.0 + strength * (wave * 0.17 + (swell - 0.5) * 0.2);
   vec3 still = normal;
   normal = normalize(still + mat3(viewMatrix) * vec3(slope.x, 0.0, slope.y));
 
   // Thin lines of focused light play across the sandy bottom.
-  float caustic = 1.0 - smoothstep(0.02, 0.14 + swell * 0.18, abs(wave * 0.64 + ripple * 0.5 + chop - 0.5));
-  caustic *= smoothstep(0.25, 0.84, chop * 0.65 + sand * 0.4 + (swell - 0.5) * 0.6) * (1.0 - smoothstep(0.28, 0.86, basin));
+  float caustic = 1.0 - smoothstep(0.02, 0.15 + swell * 0.19, abs(wave + ripple * 0.57 + chop - 0.5));
+  caustic *= smoothstep(0.25, 0.79, chop * 0.62 + sand * 0.42 + (swell - 0.5) * 0.45) * (1.0 - smoothstep(0.28, 0.86, basin));
   water += vec3(0.075, 0.125, 0.098) * caustic * strength * (1.0 - uNight);
 
   // Grazing facets reflect the sky. Steeper slopes catch small flashes of sunlight.
@@ -101,9 +100,9 @@ if (detail > 0.001) {
   water = mix(water, uSky * vec3(0.38, 0.63, 0.78), grazing * grazing * strength * 0.32);
 #if NUM_DIR_LIGHTS > 0
   vec3 halfway = normalize(directionalLights[0].direction + vec3(0.0, 0.0, 1.0));
-  float facing = dot(normal - still, halfway) + (fleck - 0.5) * 0.18 + (chop - 0.5) * 0.07;
-  float glint = smoothstep(0.15, 0.20 + uPixel, facing) * (0.5 + fleck * 0.6);
-  glint += 0.095 * smoothstep(0.0, 0.23, facing);
+  float facing = dot(normal - still, halfway) + (fleck - 0.5) * 0.22 + (chop - 0.5) * 0.05;
+  float glint = smoothstep(0.16, 0.205 + uPixel, facing) * (0.28 + fleck * 0.8);
+  glint += 0.09 * smoothstep(0.46, 1.36, wave * 0.67 + facing * 3.1 + chop * 0.28);
   water += mix(vec3(0.72, 0.7, 0.62), vec3(0.42, 0.58, 0.76), uNight * uNight) * glint * strength;
 #endif
 
@@ -126,17 +125,17 @@ if (detail > 0.001) {
     float phase = fract(shore * 0.73 + drift + chop * 0.1 + lace * 0.04) - 0.4;
     float lip = 1.0 - smoothstep(0.012, 0.06 + lace * 0.08, abs(phase));
     float froth = smoothstep(0.32, 0.7, lace + fleck * 0.15 - abs(phase - 0.1) * 1.7);
-    float roll = sin(phase * PI2);
-    water *= 1.0 + surf * vec3(0.25, 0.4, 0.5) * roll;
-    foam = surf * (lip * (0.45 + chop * 0.95) + froth * (0.16 + fleck * 0.88));
-    wash = (0.04 - roll * 0.05 + (chop - lace) * 0.04) * detail * exposure;
+    water *= 1.0 + surf * vec3(0.25, 0.4, 0.5) * sin(phase * PI2);
+    float foam = surf * (lip * (0.45 + chop * 0.95) + froth * (0.16 + fleck * 0.88));
+
+    // The wash follows the set, independent of local depth so it retreats as one sheet.
+    float wash = (0.045 - sin(drift * PI2 + 1.1) * 0.04 + (chop - lace) * 0.028) * detail * exposure;
+    float edge = min(depth, basin - 0.04) - wash;
+    foam += 0.46 * detail * exposure * (1.0 - smoothstep(0.006, 0.058, abs(edge - 0.03)));
+    water = mix(water, vec3(0.64, 0.54, 0.36), detail * (1.0 - smoothstep(-0.015, 0.1, edge)));
+    water = mix(water, vec3(0.9, 0.99, 0.97), min(1.0, foam) * smoothstep(-0.04, 0.04, edge));
   }
 }
-// Let the wash slide over the sand and recede to a thin strand of foam.
-float edge = min(depth, mix(depth, basin, 0.62) - 0.025) - wash;
-foam += 0.54 * (1.0 - smoothstep(0.005, 0.06, abs(edge - 0.034)));
-water = mix(water, vec3(0.9, 0.99, 0.97), min(1.0, foam));
-water = mix(vec3(0.64, 0.53, 0.345), water, smoothstep(-0.05, 0.07, edge));
 float opacity = mix(0.68, 0.95, smoothstep(0.0, 0.8, basin)) * smoothstep(-0.05, 0.05, depth);
 diffuseColor = vec4(water, opacity * (1.0 - uUnderground * 0.7));`,
       );
