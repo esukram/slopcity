@@ -92,7 +92,8 @@ if (detail > 0.001) {
 
   // Thin lines of focused light play across the sandy bottom.
   float caustic = 1.0 - smoothstep(0.025, 0.30, abs(wave * 0.68 + ripple * 0.48 + chop - 0.5));
-  water += vec3(0.06, 0.10, 0.075) * caustic * strength * (1.0 - smoothstep(0.28, 0.86, basin)) * (1.0 - uNight);
+  caustic *= smoothstep(0.32, 0.86, sand * 0.58 + swell * 0.7) * (1.0 - smoothstep(0.28, 0.86, basin));
+  water += vec3(0.075, 0.125, 0.098) * caustic * strength * (1.0 - uNight);
 
   // Grazing facets reflect the sky. Steeper slopes catch small flashes of sunlight.
   float grazing = 1.0 - clamp(normal.z, 0.0, 1.0);
@@ -100,7 +101,7 @@ if (detail > 0.001) {
 #if NUM_DIR_LIGHTS > 0
   vec3 halfway = normalize(directionalLights[0].direction + vec3(0.0, 0.0, 1.0));
   float facing = dot(normal - still, halfway) + (fleck - 0.5) * 0.18 + (chop - 0.5) * 0.07;
-  float glint = smoothstep(0.14, 0.22 + 0.5 * uPixel, facing);
+  float glint = smoothstep(0.16, 0.191 + 1.25 * uPixel, facing);
   glint += 0.095 * smoothstep(0.0, 0.23, facing);
   water += mix(vec3(0.78, 0.76, 0.68), vec3(0.42, 0.58, 0.76), uNight * uNight) * glint * strength;
 #endif
@@ -127,12 +128,14 @@ if (detail > 0.001) {
     float roll = sin(phase * PI2);
     water *= 1.0 + surf * vec3(0.25, 0.4, 0.5) * roll;
     foam = surf * (lip * (0.45 + chop * 0.95) + froth * (0.16 + fleck * 0.88));
-    wash = (0.5 - roll * 0.5) * detail * exposure * (1.0 - smoothstep(0.0, 0.12, depth));
+    wash = (0.052 - roll * 0.056 + (chop - lace) * 0.047) * detail * exposure;
   }
 }
-foam += 0.62 * (1.0 - smoothstep(0.0, 0.105, depth + wash * 0.078));
+// Let the wash slide over the sand and recede to a thin strand of foam.
+float edge = depth - wash;
+foam += 0.59 * (1.0 - smoothstep(0.006, 0.067, abs(edge - 0.032)));
 water = mix(water, vec3(0.9, 0.99, 0.97), min(1.0, foam));
-float opacity = mix(0.68, 0.95, smoothstep(0.0, 0.8, depth)) - wash * 0.44;
+float opacity = mix(0.68, 0.95, smoothstep(0.0, 0.8, basin)) * smoothstep(-0.038, 0.076, edge);
 diffuseColor = vec4(water, opacity * (1.0 - uUnderground * 0.7));`,
       );
   };
