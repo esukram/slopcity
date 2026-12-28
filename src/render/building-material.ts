@@ -27,7 +27,7 @@ vec4 windSway() {
   // Every tree swings back and forth at its own pace.
   float own = fract(iState.x + wall.y);
   float swing = uWind * (1.6 + 0.7 * own) + own * 40.0;
-  vec2 bend = along * (0.03 + 0.16 * gust + (0.02 + 0.045 * gust) * sin(swing));
+  vec2 bend = along * (0.03 + 0.13 * gust + (0.02 + 0.045 * gust) * sin(swing));
   bend += vec2(-along.y, along.x) * (0.02 + 0.055 * gust) * sin(swing * 0.83 + 2.0);
   // Close up, the leaves flutter a little.
   float close = 1.0 - smoothstep(0.01, 0.03, uPixel);
@@ -78,6 +78,13 @@ varying vec4 vState;
 ${SWAY}`,
       )
       .replace(
+        "#include <beginnormal_vertex>",
+        /* glsl */ `#include <beginnormal_vertex>
+vec4 sway = windSway();
+// Faces turn with the bend, so the light shows which way a crown leans.
+objectNormal += 2.0 * (sway.xyz * objectNormal.y - vec3(0.0, dot(sway.xyz, objectNormal), 0.0));`,
+      )
+      .replace(
         "#include <begin_vertex>",
         /* glsl */ `#include <begin_vertex>
 vWall = wall;
@@ -86,7 +93,6 @@ vTint = iTint;
 vState = iState;
 // Data overlays press the city flat so the ground stays readable.
 transformed.y *= 1.0 - 0.9 * uFlatten;
-vec4 sway = windSway();
 transformed += sway.xyz;
 // Leaves turn their pale side up in a gust.
 vColor.rgb *= 1.0 + 0.3 * sway.w;`,
