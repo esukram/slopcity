@@ -16,6 +16,8 @@ import type { SharedUniforms } from "./uniforms.ts";
 /** Plumes have the first slots to themselves, so a fire that burns on during a pause never uses them up. */
 const PLUMES = 4000;
 const MAX = PLUMES + 1400;
+/** How much closer to the camera a plume gets by rising during its life. */
+const RISE_DEPTH = 1.5;
 
 export type PuffKind = "smoke" | "steam" | "soot" | "flame" | "dust";
 /** Colours are linear light, so they look much brighter on screen than the numbers suggest. */
@@ -24,8 +26,8 @@ const LOOK: Record<
   { color: [number, number, number]; life: number; rise: number; size: number; grow: number; alpha: number }
 > = {
   // Chimney smoke and steam are lit, so theirs is the colour of the puff itself.
-  smoke: { color: [0.34, 0.32, 0.31], life: 6.5, rise: 0.5, size: 0.24, grow: 0.15, alpha: 0.84 },
-  steam: { color: [0.86, 0.88, 0.9], life: 7, rise: 0.5, size: 0.5, grow: 0.19, alpha: 0.95 },
+  smoke: { color: [0.34, 0.32, 0.31], life: 6.5, rise: 0.5, size: 0.24, grow: 0.15, alpha: 0.76 },
+  steam: { color: [0.82, 0.84, 0.86], life: 7, rise: 0.5, size: 0.5, grow: 0.19, alpha: 0.95 },
   // Smoke of a burning building.
   soot: { color: [0.055, 0.052, 0.055], life: 4.2, rise: 0.42, size: 0.16, grow: 0.17, alpha: 0.5 },
   flame: { color: [1, 0.063, 0.003], life: 0.73, rise: 0.98, size: 0.39, grow: -0.44, alpha: 1 },
@@ -82,9 +84,13 @@ void main() {
   vAge = shape.z;
   vPhase = float(gl_VertexID)*2.4;
   vec4 seen = modelViewMatrix * vec4(position, 1.0);
-  // A fresh puff of a plume bulges forward, so the chimney's mouth doesn't slice it in half.
-  // Later it stays as deep as that mouth: rising must not carry it through the stacks in front.
-  if (shape.y == 2.0) seen.z += max(0.0, shape.x - 0.41) * 0.7 * max(0.0, 1.0 - vAge * 3.0) - 2.0 * vAge;
+  if (shape.y == 2.0) {
+    // A puff stands on its chimney. Fresh wide ones bulge forward, so the mouth doesn't slice them in half.
+    seen.y += shape.x * 0.14;
+    seen.z += max(0.0, shape.x - 0.41) * 0.7 * max(0.0, 1.0 - vAge * 3.0);
+    // Rising must not carry a puff through the stacks in front, so it stays as deep as the mouth.
+    seen.z -= ${RISE_DEPTH} * vAge;
+  }
   gl_Position = projectionMatrix * seen;
   // Flames never shrink below a few pixels, so a fire is visible from any height.
   gl_PointSize = max(shape.x * uScale, shape.y == 1.0 ? 7.0 : 0.0);
@@ -121,6 +127,7 @@ float billow(vec2 p) {
 }
 
 vec4 plume(vec2 p) {
+  if (dot(p, p) >= 1.0) discard;
   float thick = billow(p);
   float edge = 1.0 - smoothstep(0.8, 1.0, length(p));
   float a = vLook.a * edge * smoothstep(0.1 + 0.5 * vAge, 0.75 + 0.6 * vAge, thick);
@@ -130,7 +137,9 @@ vec4 plume(vec2 p) {
   float relief = thick - billow(p + sun.xy * 0.22);
   float lit = clamp(0.4 + 0.6 * dot(p, sun.xy) + relief * mix(0.7, 1.3, vDetail), 0.0, 1.0);
   vec3 normal = normalize(vec3(p, 0.8));
-  vec3 sky = getHemisphereLightIrradiance(hemisphereLights[0], normal) * mix(0.45, 1.1, lit);
+  vec3 sky = getHemisphereLightIrradiance(hemisphereLights[0], normal) * mix(0.55, 1.1, lit);
+  // The lights of the city below.
+  sky += uNight * vec3(0.24, 0.22, 0.22);
   vec3 light = directionalLights[0].color * lit + sky;
   return vec4(vLook.rgb * light * RECIPROCAL_PI, a);
 }
@@ -175,7 +184,7 @@ void main() {
       i = this.nextOther;
       this.nextOther = i + 1 < MAX ? i + 1 : PLUMES;
     }
-    const jitter = () => (Math.random() - 0.5) * 0.12;
+    const jitter = () => (Math.random() - 0.5) * (isPlume(kind) ? 0.06 : 0.12);
     this.position.set([x + jitter(), y, z + jitter()], i * 3);
     const { rise } = LOOK[kind];
     const spread = isPlume(kind) ? 0.16 : 0.4;
@@ -217,7 +226,7 @@ void main() {
       this.look.set([l.color[0], l.color[1], l.color[2], l.alpha * fade], i * 4);
       if (!plume) continue;
       const p = this.position;
-      this.depth[i] = p[i * 3] * away.x + p[i * 3 + 1] * away.y + p[i * 3 + 2] * away.z;
+      this.depth[i] = p[i * 3] * away.x + p[i * 3 + 1] * away.y + p[i * 3 + 2] * away.z + RISE_DEPTH * t;
       plumes = live;
     }
     this.order.subarray(0, plumes).sort((a, b) => this.depth[b] - this.depth[a]);
