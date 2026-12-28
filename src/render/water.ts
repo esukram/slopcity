@@ -126,9 +126,11 @@ if (detail > 0.001) {
   water += mix(vec3(0.72, 0.7, 0.62), vec3(0.42, 0.58, 0.76), uNight * uNight) * glint * strength;
 #endif
 
+  float openSea = dot(smoothstep(-0.36, 1.0, ${SEA_LEVEL}.0 - bank), vec4(0.25));
+  float waterline = 1.0;
+
   // Tile corners differ by at most one step, so two steps down every neighbour is wet.
   if (bed > ${SEA_LEVEL - 2}.0) {
-    float openSea = dot(smoothstep(-0.36, 1.0, ${SEA_LEVEL}.0 - bank), vec4(0.25));
     float shore = (openSea - 0.5) * 3.0 + smoothstep(-0.12, 1.0, ${SEA_LEVEL}.0 - bed) * 0.5;
 
     // Interpolate shelter between tile centres around piers and bridge abutments.
@@ -154,8 +156,10 @@ if (detail > 0.001) {
     foam += (0.19 + 0.35 * swell + 0.15 * sets) * detail * exposure * (1.0 - smoothstep(0.006, 0.058, abs(edge - 0.03)));
     water = mix(water, vec3(0.64, 0.54, 0.36), detail * (1.0 - smoothstep(-0.015, 0.1, edge)));
     water = mix(water, vec3(0.9, 0.99, 0.97), min(1.0, foam) * smoothstep(-0.04, 0.04, edge));
-    if (openSea < 1.0) totalEmissiveRadiance += lampStreak(q, fleck) * smoothstep(-0.02, 0.04, edge);
+    waterline = smoothstep(-0.02, 0.04, edge);
   }
+  // Lamps stand on dry ground, so the open sea has none in reach.
+  if (openSea < 1.0) totalEmissiveRadiance += lampStreaks(q, fleck) * waterline;
 } else {
   water = waterLight(water, lanes);
 }
@@ -236,10 +240,11 @@ dry = min(dry, 1.0 - p.y + isWater(cell + vec2(0, 1)));
 float reach = dry + (vnoise(q * 3.5 + uTime * 0.25) - 0.5) * 0.34;
 float swell = vnoise(q * 1.4 + uTime * vec2(0.3, 0.2)) * 0.6 + vnoise(q * 4.0 - uTime * vec2(0.4, 0.3)) * 0.4;
 vec3 water = mix(vec3(0.15, 0.3, 0.3), vec3(0.25, 0.4, 0.38), swell);
-water = waterLight(water, (swell - 0.5) * 0.4 + (vnoise(q * 9.0 + uTime * vec2(1.1, 0.6)) - 0.5) * 0.35);
+float ripple = vnoise(q * mat2(0.94, 0.34, -0.34, 0.94) * vec2(10.0, 5.0) + uTime * vec2(1.8, 0.5)) - 0.5;
+water = waterLight(water, (swell - 0.5) * 0.2 + ripple * 0.4 * (1.0 - smoothstep(0.02, 0.08, uPixel)));
 water = mix(water, uSky * 0.55, smoothstep(0.55, 0.8, swell) * 0.35);
 water = mix(water, vec3(0.8, 0.86, 0.84), smoothstep(0.3, 0.16, reach) * 0.55);
-totalEmissiveRadiance += lampStreak(q, swell);
+totalEmissiveRadiance += lampStreaks(q, swell);
 diffuseColor = vec4(water, 0.86 * smoothstep(0.02, 0.16, reach));`,
       );
   };

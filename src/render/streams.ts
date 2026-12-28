@@ -369,7 +369,7 @@ float lean = 0.0;
   // Sample a fixed fraction of a ripple towards the sun, independent of pixel density.
   vec2 sun = mat2(dFdx(wave), dFdy(wave)) * directionalLights[0].direction.xy;
   float facing = ripple - vnoise(wave + sun * (0.28 / max(length(sun), 0.0001)));
-  lean = facing * detail * 0.8;
+  lean = facing * 0.75 * (1.0 - smoothstep(0.07, 0.17, fwidth(travel)));
   float glint = smoothstep(0.71, 0.99, light + facing * 0.8);
   water += glint * detail * (1.0 - uNight * 0.65) * (0.15 + rough * 0.26);
 #endif
@@ -399,7 +399,7 @@ vec3 sand = vec3(0.42, 0.36, 0.24) * (0.85 + 0.3 * grain);
 vec3 rock = vec3(0.235, 0.225, 0.205) * (0.7 + 0.75 * grain);
 vec3 bank = mix(sand, rock, smoothstep(0.1, 0.6, rough));
 float shore = (1.0 - smoothstep(1.05, 1.55, edge + (grain - 0.5) * 0.25)) * mix(0.75, 1.0, rough);
-totalEmissiveRadiance += wet * lampStreak(vAt, ripple);
+totalEmissiveRadiance += wet * lampStreaks(vAt, ripple);
 diffuseColor = vec4(mix(bank, water, wet), max(wet, shore) * vFade.x);`,
       );
   };

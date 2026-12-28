@@ -81,7 +81,7 @@ export class Daylight {
     this.sun.intensity = value((m) => m.sunPower);
     this.sky.intensity = value((m) => m.fill);
     this.shared.uNight.value = 1 - smooth(5.8, 7.2, hour) * (1 - smooth(17.8, 19.4, hour));
-    this.shared.uDusk.value = Math.min(1, dusk);
+    this.shared.uDusk.value = dusk;
     this.shared.uSinceNoon.value = (hour + 12) % 24;
     this.shared.uSky.value.copy(this.sky.color);
     // Overlays press the city flat; its shadows would stay long.
