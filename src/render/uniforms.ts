@@ -9,6 +9,10 @@ export interface SharedUniforms {
   uWind: IUniform<number>;
   /** 0 by day, 1 at night. */
   uNight: IUniform<number>;
+  /** Hours since the last noon, 0 to 24, so that a night is one stretch. */
+  uSinceNoon: IUniform<number>;
+  /** Seconds in which single windows could switch. Stands still in a pause, at dusk, at bedtime and at dawn. */
+  uStir: IUniform<number>;
   /** 1 while the underground view is on. */
   uUnderground: IUniform<number>;
   /** 1 while a data overlay is shown. */
@@ -28,6 +32,8 @@ export function createUniforms(): SharedUniforms {
     uTime: { value: 0 },
     uWind: { value: 0 },
     uNight: { value: 0 },
+    uSinceNoon: { value: 0 },
+    uStir: { value: 0 },
     uUnderground: { value: 0 },
     uFlatten: { value: 0 },
     uPixel: { value: 0.02 },

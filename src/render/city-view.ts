@@ -549,7 +549,13 @@ export class CityView {
     this.camera.update(dt, c.height);
     u.uPixel.value = 1 / this.camera.zoom;
     const plan = this.overlay !== "none" || this.underground;
+    const before = u.uSinceNoon.value;
     this.light.update(plan ? 12 : hour, this.camera, this.width, this.height);
+    // Single windows switch only while no building lights up or goes dark. Both at once would make a lamp blink.
+    // The hours are the calm ones of evening() in the building shader, less six seconds at either end.
+    const now = u.uSinceNoon.value;
+    const settled = now === before || (now > 8 && now < 9.2) || (now > 15.8 && now < 16.9);
+    if (running && settled) u.uStir.value += dt;
     // Clouds stay through dusk, while the sun is still strong.
     u.uClouds.value += ((plan ? 0 : 1 - u.uNight.value ** 3) - u.uClouds.value) * ease;
     const surface = u.uUnderground.value < 0.5;

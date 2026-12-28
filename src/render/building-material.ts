@@ -76,6 +76,7 @@ varying vec4 vWall;
 varying vec3 vLocal;
 varying vec3 vTint;
 varying vec4 vState;
+flat varying vec2 vKey;
 ${SWAY}`,
       )
       .replace(
@@ -92,6 +93,10 @@ vWall = wall;
 vLocal = position;
 vTint = iTint;
 vState = iState;
+// Numbers of the building and of the wall. A wall is known by its direction and plane, and by its top, where
+// both of its triangles end.
+vec2 face = vec2(dot(normal, 30.0 * position + vec3(110.0, 0.0, 230.0)), 37.0 * position.y);
+vKey = 997.0 * vec2(hash12(instanceMatrix[3].xz), hash12(floor(face + 0.5) + instanceMatrix[3].zx));
 // Data overlays press the city flat so the ground stays readable.
 transformed.y *= 1.0 - 0.9 * uFlatten;
 transformed += sway.xyz;
@@ -103,6 +108,8 @@ vColor.rgb *= 1.0 + 0.3 * sway.w;`,
         "#include <common>",
         /* glsl */ `#include <common>
 uniform float uNight;
+uniform float uSinceNoon;
+uniform float uStir;
 uniform float uTime;
 uniform float uFlatten;
 uniform float uPixel;
@@ -110,9 +117,19 @@ varying vec4 vWall;
 varying vec3 vLocal;
 varying vec3 vTint;
 varying vec4 vState;
+flat varying vec2 vKey;
 ${NOISE}
 float band(float lo, float hi, float x, float w) {
   return smoothstep(lo - w, lo + w, x) * (1.0 - smoothstep(hi - w, hi + w, x));
+}
+/** Share of the lit windows of a building that are on now. "late" is what is left of them deep in the night. */
+float evening(float seed, float late) {
+  // Every building keeps its own hours, and bedtimes differ more than dusk does. CityView.render knows the calm hours.
+  float early = fract(seed * 23.7) - 0.5;
+  float hour = uSinceNoon + 0.7 * early;
+  float dusk = clamp((hour - 5.9) / 1.3, 0.0, 1.0);
+  float dawn = 1.0 - clamp((hour - 17.7) / 1.2, 0.0, 1.0);
+  return dusk * dawn * mix(1.0, late, clamp((hour + 1.6 * early - 10.8) / 3.4, 0.0, 1.0));
 }`,
       )
       .replace(
@@ -193,11 +210,23 @@ if (style == ${Facade.tiles}) {
   }
   pane = mix(pane, vec3(0.16, 0.13, 0.1), vState.z);
   diffuseColor.rgb = mix(diffuseColor.rgb, pane, mask * 0.92);
-  float share = lit * vState.w;
-  float on = mix(step(1.0 - share, r), share, far);
-  vec3 lamp = mix(vec3(1.0, 0.62, 0.24), vec3(1.0, 0.86, 0.6), fract(r * 7.3));
-  if (style == 3 || style == 2) lamp = mix(lamp, vec3(0.8, 0.88, 1.0), 0.35);
-  glow = lamp * mask * on * uNight * vState.y * (1.0 - vState.z) * (0.55 + 0.4 * fract(r * 31.7));
+  // A window is on while the share of its building exceeds its own level, so near and far agree.
+  float late = style == 1 ? 0.4 : style == 5 ? 0.5 : 0.6;
+  float share = 1.1 * lit * vState.w * evening(vKey.x / 997.0, late);
+  float own = hash12(cell + vKey);
+  // Every five minutes the level takes a quick step, which switches a window now and then.
+  float beat = uStir / 300.0 + fract(own * 97.0);
+  float level = abs(2.0 * fract(own + (floor(beat) + smoothstep(0.0, 0.0012, fract(beat))) / 60.0) - 1.0);
+  float edge = 0.002 * lit * vState.w + 1e-5;
+  float on = mix(smoothstep(0.0, edge, share - level), share, far) * vState.y * (1.0 - vState.z);
+  // Lamplight takes the place of the sky in the pane, so it looks warm at dusk too.
+  diffuseColor.rgb *= 1.0 - 0.7 * mask * on;
+  vec3 lamp = mix(vec3(1.0, 0.62, 0.24), vec3(1.0, 0.86, 0.6), fract(own * 7.3));
+  if (style == 3 || style == 2) lamp = mix(lamp, vec3(0.8, 0.88, 1.0), 0.5 * smoothstep(0.4, 1.0, fract(own * 13.7)));
+  // Every room is brighter near the ceiling and a little uneven, and warmer while there is still daylight.
+  float room = 0.8 + 0.5 * (f.y - 0.5 * (box.z + box.w)) + 0.4 * vnoise(f * vec2(3.0, 2.0) + own * 97.0);
+  lamp *= mix(room, 1.0, far) * mix(vec3(1.1, 0.88, 0.58), vec3(1.0), uNight);
+  glow = lamp * mask * on * (0.5 + 0.5 * fract(own * 31.7));
 }
 float grey = dot(diffuseColor.rgb, vec3(0.33));
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(grey * 0.75, grey * 0.68, grey * 0.58), vState.z * 0.75);
