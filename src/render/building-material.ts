@@ -1,7 +1,56 @@
-import { DoubleSide, MeshLambertMaterial } from "three";
+import { DoubleSide, MeshDepthMaterial, MeshLambertMaterial } from "three";
 import { Facade } from "../models/kit.ts";
 import { NOISE } from "./glsl.ts";
 import type { SharedUniforms } from "./uniforms.ts";
+
+/** `windSway` gives the bend of a foliage vertex in model space, and in w how much a gust turns its leaves. */
+const SWAY = /* glsl */ `
+attribute vec4 wall;
+attribute vec4 iState;
+uniform float uFlatten;
+uniform float uWind;
+uniform float uPixel;
+${NOISE}
+vec4 windSway() {
+  if (int(wall.z + 0.5) != ${Facade.foliage} || wall.x <= 0.0) return vec4(0.0);
+  // The wind fades out before the bend gets smaller than a pixel, and under data overlays.
+  float show = (1.0 - uFlatten) * (1.0 - smoothstep(0.05, 0.14, uPixel));
+  if (show <= 0.0) return vec4(0.0);
+  // The slow waves and the heading are those of the chimney plumes in Particles.blow.
+  vec2 at = (instanceMatrix * vec4(position, 1.0)).xz;
+  float wave = uWind * 0.6 - (at.x + at.y) * 0.12;
+  float heading = 0.35 + 0.4 * sin(wave * 0.37 + 1.0);
+  vec2 along = vec2(cos(heading), sin(heading));
+  // Gust fronts drift downwind through the stand, wider than they are deep.
+  vec2 front = mat2(0.94, -0.34, 0.34, 0.94) * at - vec2(uWind * 2.0, 0.0);
+  float gust = smoothstep(0.35, 0.72, vnoise(front * vec2(0.2, 0.13))) * (0.75 + 0.25 * sin(wave));
+  // Every tree swings back and forth at its own pace.
+  float own = fract(iState.x + wall.y);
+  float swing = uWind * (1.6 + 0.7 * own) + own * 40.0;
+  vec2 bend = along * (0.03 + 0.13 * gust + (0.02 + 0.045 * gust) * sin(swing));
+  bend += vec2(-along.y, along.x) * (0.02 + 0.055 * gust) * sin(swing * 0.83 + 2.0);
+  // Close up, the leaves flutter a little.
+  float close = 1.0 - smoothstep(0.01, 0.03, uPixel);
+  vec2 leaf = position.yx * 17.0 + position.zy * 11.0 + own * 40.0;
+  bend += close * (0.004 + 0.012 * gust) * sin(uWind * vec2(5.9, 5.1) + leaf);
+  bend *= wall.x * show;
+  // Trees of every scale lean by the same angle.
+  mat3 turn = mat3(instanceMatrix) / length(instanceMatrix[0].xyz);
+  return vec4(transpose(turn) * vec3(bend.x, 0.0, bend.y), gust * show * min(wall.x, 1.0));
+}`;
+
+/** Depth pass for the shadows of the same models, so that the shadow of a tree sways with it. */
+export function createBuildingShadow(shared: SharedUniforms): MeshDepthMaterial {
+  const material = new MeshDepthMaterial();
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, shared);
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", `#include <common>\n${SWAY}`)
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\ntransformed += windSway().xyz;");
+  };
+  material.customProgramCacheKey = () => "slop-city-building-shadow";
+  return material;
+}
 
 /**
  * Lit, vertex-coloured material for everything built from the model kit. Windows are drawn from
@@ -21,14 +70,19 @@ export function createBuildingMaterial(shared: SharedUniforms): MeshLambertMater
       .replace(
         "#include <common>",
         /* glsl */ `#include <common>
-attribute vec4 wall;
 attribute vec3 iTint;
-attribute vec4 iState;
-uniform float uFlatten;
 varying vec4 vWall;
 varying vec3 vLocal;
 varying vec3 vTint;
-varying vec4 vState;`,
+varying vec4 vState;
+${SWAY}`,
+      )
+      .replace(
+        "#include <beginnormal_vertex>",
+        /* glsl */ `#include <beginnormal_vertex>
+vec4 sway = windSway();
+// Faces turn with the bend, so the light shows which way a crown leans.
+objectNormal += 2.0 / max(position.y - 0.01 * floor(wall.y), 0.2) * (sway.xyz * objectNormal.y - vec3(0.0, dot(sway.xyz, objectNormal), 0.0));`,
       )
       .replace(
         "#include <begin_vertex>",
@@ -38,7 +92,10 @@ vLocal = position;
 vTint = iTint;
 vState = iState;
 // Data overlays press the city flat so the ground stays readable.
-transformed.y *= 1.0 - 0.9 * uFlatten;`,
+transformed.y *= 1.0 - 0.9 * uFlatten;
+transformed += sway.xyz;
+// Leaves turn their pale side up in a gust.
+vColor.rgb *= 1.0 + 0.3 * sway.w;`,
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(

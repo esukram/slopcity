@@ -18,6 +18,7 @@ export class Forest {
   private readonly chunks: Instances[];
   constructor(
     material: Material,
+    shadow: Material,
     private readonly canopy: DataTexture,
   ) {
     this.chunks = Array.from({ length: ROW * ROW }, (_, i) => {
@@ -26,7 +27,7 @@ export class Forest {
       // The bounds include crown overhang and the full height range of the terrain.
       const mid = (MAX_HEIGHT * STEP) / 2;
       const bounds = new Sphere(new Vector3(x, mid, z), Math.hypot(SIDE / 2 + 1, SIDE / 2 + 1, mid + 2));
-      const chunk = new Instances(material, modelFor, bounds);
+      const chunk = new Instances(material, modelFor, bounds, shadow);
       this.group.add(chunk.group);
       return chunk;
     });

@@ -63,6 +63,7 @@ export class Instances {
     private readonly material: Material,
     private readonly modelOf: (key: string) => Model,
     private readonly bounds?: Sphere,
+    private readonly shadow?: Material,
   ) {
     this.group.add(this.props);
   }
@@ -132,6 +133,7 @@ export class Instances {
       mesh.frustumCulled = this.bounds !== undefined;
       if (this.bounds) mesh.boundingSphere = this.bounds;
       mesh.castShadow = !isProp;
+      mesh.customDepthMaterial = this.shadow;
       mesh.receiveShadow = true;
       (isProp ? this.props : this.group).add(mesh);
       meshes.push(mesh);

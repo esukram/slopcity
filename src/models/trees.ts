@@ -8,7 +8,8 @@ export function forestTree(kind: number): ModelBuilder {
   const b = new ModelBuilder();
   b.cylinder({ y: -0.065, r: 0.048, top: 0.027, h: 0.48, sides: 3, wall: { color: C.trunk }, cap: null });
   const pine = kind === 2;
-  const leaf = (color: number) => ({ color, tint: true, facade: Facade.foliage });
+  const sway = { foot: 0, give: pine ? 0.55 : 1, rhythm: 0 };
+  const leaf = (color: number) => ({ color, tint: true, facade: Facade.foliage, sway });
   if (pine) {
     // Offset the three whorls. Up close, the dark inner branches break up the straight edges.
     for (let i = 0; i < 3; i++) {
