@@ -2,7 +2,7 @@ import type { Session } from "../../app/session.ts";
 import type { OverlayKey } from "../../render/overlays.ts";
 import { type Yearly, yearOf } from "../../sim/city.ts";
 import { ORDINANCES, type Ordinance, ordinanceCost } from "../../sim/ordinances.ts";
-import { advise } from "../advisors.ts";
+import { type Advice, advise } from "../advisors.ts";
 import { button, count, el, money, percent, setText } from "../dom.ts";
 import type { Newsroom, Story } from "../news.ts";
 import { Panel } from "../panel.ts";
@@ -47,6 +47,7 @@ export class OrdinancePanel extends Panel {
 
 export class AdvisorPanel extends Panel {
   private shown = "";
+  private texts: HTMLElement[] = [];
   constructor(
     private readonly session: Session,
     private readonly showOverlay: (key: OverlayKey) => void,
@@ -60,17 +61,27 @@ export class AdvisorPanel extends Panel {
 
   override refresh(): void {
     const advice = advise(this.session.city);
-    const key = advice.map((a) => a.text).join();
-    if (key === this.shown) return;
-    this.shown = key;
+    // Figures in the text change all the time. Replacing a button between press and release loses the click.
+    const key = JSON.stringify(advice.map((a) => [a.who, a.level, a.overlay]));
+    if (key !== this.shown) {
+      this.shown = key;
+      this.layOut(advice);
+    }
+    advice.forEach((a, i) => {
+      setText(this.texts[i], a.text);
+    });
+  }
+
+  private layOut(advice: readonly Advice[]): void {
+    this.texts = advice.map(() => el("p"));
     this.body.replaceChildren(
-      ...advice.map((a) => {
+      ...advice.map((a, i) => {
         const { overlay } = a;
         return el(
           "article",
           { class: `advice level-${a.level}` },
           el("h3", {}, a.who, el("small", {}, a.role)),
-          el("p", {}, a.text),
+          this.texts[i],
           overlay ? button("Show on the map", () => this.showOverlay(overlay), { class: "quiet" }) : null,
         );
       }),

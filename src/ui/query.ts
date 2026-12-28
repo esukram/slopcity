@@ -20,10 +20,10 @@ import {
 import { NEXT, SEA_LEVEL, tileAt, xOf, yOf } from "../sim/grid.ts";
 import { quality } from "../sim/growth.ts";
 import { highwayAccess, plainLinks, rampDirection, surfaceLinks } from "../sim/links.ts";
-import { powerOutput, waterOutput } from "../sim/supply.ts";
+import { powerOutput, surveyPower, waterOutput } from "../sim/supply.ts";
 import { highest, isFlat, isWet, slopeDirection } from "../sim/terrain.ts";
 import { CAPACITY, nearestRoad, upkeepOf } from "../sim/traffic.ts";
-import { count, percent } from "./dom.ts";
+import { count, megawatts, percent } from "./dom.ts";
 
 export interface Report {
   title: string;
@@ -127,7 +127,15 @@ function aboutBuilding(c: City, b: Building): Report {
   const capacity = type.people || type.jobs;
   if (type.zone || type.group === "arcology")
     facts.push([type.people ? "Residents" : "Jobs", `${count(b.occupancy)} of ${count(capacity)}`]);
-  if (type.powerOut) facts.push(["Output", `${powerOutput(c, b).toFixed(0)} MW`]);
+  const grid = type.powerOut ? surveyPower(c).at(tile) : undefined;
+  if (type.powerOut) facts.push(["Output", megawatts(powerOutput(c, b))]);
+  if (grid) {
+    const n = grid.plants.length;
+    facts.push(
+      ["Grid output", `${megawatts(grid.supply)} from ${n} ${n === 1 ? "plant" : "plants"}`],
+      ["Grid demand", megawatts(grid.demand)],
+    );
+  }
   if (type.waterOut) facts.push(["Output", `${waterOutput(c, b).toFixed(0)} units of water`]);
   if (type.life) facts.push(["Age", `${Math.floor((c.day - b.built) / 300)} of ${type.life} years`]);
   if (type.upkeep) facts.push(["Upkeep", `$${count(type.upkeep)} a year`]);
@@ -154,6 +162,7 @@ function aboutBuilding(c: City, b: Building): Report {
     };
   if (!b.powered && !type.powerOut && (type.powerUse || type.zone))
     problem = c.power[tile] === 0 ? "Not connected to a power plant" : "The grid cannot supply this building";
+  else if (grid?.idle) problem = "Its grid has no consumers. Lay a power line to the city";
   else if (type.dense && !b.watered) problem = "No water";
   else if (type.zone && b.problem === TripProblem.noRoad) problem = "No road or station within 3 tiles";
   else if (type.zone && b.problem === TripProblem.tooFar)

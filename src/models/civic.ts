@@ -18,6 +18,11 @@ function flag(b: ModelBuilder, x: number, y: number, z: number, color: number, h
   b.box({ x: x + 0.09, y: y + h - 0.12, z, w: 0.16, d: 0.012, h: 0.1, wall: plain(color) });
 }
 
+/** Light on top of a power plant, seen from every side. It burns at night while the grid has consumers. */
+function plantLamp(b: ModelBuilder, x: number, y: number, z: number, size = 0.1): void {
+  b.box({ x, y, z, w: size, d: size, h: size * 0.7, wall: { color: 0xffe6af, facade: Facade.lamp } });
+}
+
 /** Flared shell on a dark intake with a recessed lip and open throat. */
 function coolingTower(b: ModelBuilder, x: number, z: number, r: number, h: number): void {
   const shell = { x, z, sides: 20, wall: plain(0xd8d3c8), cap: null };
@@ -153,6 +158,7 @@ export const civic: Record<string, (v: number) => ModelBuilder> = {
       for (const x of [-1.03, -0.77, -0.51]) b.vent(x, 0.625, 0.24);
       for (const x of [-1.05, -0.51, 0.03]) b.slab(x, 0.502, 0.335, 0.024, 0.035, 0.25, C.steelDark);
     });
+    plantLamp(b, 0.36, 1.125, -0.13, 0.11);
     return b;
   },
   gas: () => {
@@ -209,6 +215,7 @@ export const civic: Record<string, (v: number) => ModelBuilder> = {
         rod(b, [0.39, 0.34, z], [0.39, 0.34, 0.55], 0.044, 0.044, C.yellow);
       }
     });
+    plantLamp(b, -0.6, 0.345, 1.3, 0.14);
     return b;
   },
   nuclear: () => {
@@ -242,6 +249,7 @@ export const civic: Record<string, (v: number) => ModelBuilder> = {
     b.box({ x: 1.55, y: 0.025, z: -0.2, w: 0.06, d: 0.06, h: 1.7, wall: plain(C.red) });
     for (const x of [-1.5, -0.9, -0.3, 0.3, 0.9, 1.5]) b.tree(x, 1.6, 0.34);
     b.props(() => parkingRow(b, -1.2, 1.2, 8));
+    plantLamp(b, 1.55, 1.725, -0.2, 0.14);
     return b;
   },
   solar: () => {
@@ -266,6 +274,7 @@ export const civic: Record<string, (v: number) => ModelBuilder> = {
       );
     }
     b.box({ x: 1.2, y: 0.025, z: 1.65, w: 0.7, d: 0.3, h: 0.26, wall: windows(C.white), roof: C.roofGreen });
+    plantLamp(b, 1.2, 0.285, 1.65, 0.14);
     return b;
   },
   fusion: () => {
@@ -299,6 +308,7 @@ export const civic: Record<string, (v: number) => ModelBuilder> = {
       parapet: 0.03,
     });
     for (const x of [-1.6, -1.2, 1.2, 1.6]) b.tree(x, 1.6, 0.36);
+    plantLamp(b, 0, 1.57, -0.3, 0.2);
     return b;
   },
   wind: () => {
@@ -306,6 +316,7 @@ export const civic: Record<string, (v: number) => ModelBuilder> = {
     b.cylinder({ y: -0.02, r: 0.16, h: 0.05, sides: 10, wall: plain(C.concrete) });
     b.cylinder({ y: 0.03, r: 0.045, top: 0.026, h: 1.55, sides: 8, wall: plain(C.white) });
     b.box({ y: 1.55, z: -0.02, w: 0.08, d: 0.2, h: 0.08, wall: plain(C.white) });
+    plantLamp(b, 0, 1.63, -0.02);
     return b;
   },
   hydro: () => {
@@ -323,6 +334,7 @@ export const civic: Record<string, (v: number) => ModelBuilder> = {
       b.box({ x: x + 0.15, y: -0.2, z: 0.02, w: 0.06, d: 0.24, h: 0.7, wall: plain(C.concreteDark) });
     }
     b.box({ x: 0.32, y: 0.55, z: -0.16, w: 0.26, d: 0.24, h: 0.2, wall: windows(C.cream), roof: C.roofRed });
+    plantLamp(b, 0.32, 0.75, -0.16, 0.14);
     return b;
   },
   pump: () => {

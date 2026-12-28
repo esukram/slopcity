@@ -248,8 +248,8 @@ export interface City {
   rewardsAnnounced: string[];
   emergency: Emergency | null;
   disasters: boolean;
-  /** Conditions that were already reported. */
-  alerts: { dark: boolean; tight: boolean; dry: boolean };
+  /** Conditions that were already reported; `tight` counts the power grids near their limit. */
+  alerts: { dark: boolean; tight: number; dry: boolean };
   history: Yearly[];
   stats: Stats;
 }
@@ -340,7 +340,7 @@ export function createCity(o: CityOptions, land: Land): City {
     rewardsAnnounced: [],
     emergency: null,
     disasters: true,
-    alerts: { dark: false, tight: false, dry: false },
+    alerts: { dark: false, tight: 0, dry: false },
     history: [],
     stats: {
       people: 0,

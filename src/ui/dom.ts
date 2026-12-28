@@ -75,6 +75,9 @@ export function setText(node: HTMLElement, text: string): void {
 const whole = new Intl.NumberFormat("en", { maximumFractionDigits: 0 });
 export const count = (n: number): string => whole.format(Math.round(n));
 export const money = (n: number): string => `${n < 0 ? "−" : ""}$${whole.format(Math.abs(Math.round(n)))}`;
+const fine = new Intl.NumberFormat("en", { maximumFractionDigits: 2 });
+/** Keeps decimals, because a grid can be short by a fraction of a megawatt. */
+export const megawatts = (n: number): string => `${fine.format(n)} MW`;
 export const percent = (n: number): string => `${Math.round(n * 100)}%`;
 export const MONTHS = [
   "January",
