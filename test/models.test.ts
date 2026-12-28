@@ -17,6 +17,11 @@ test("every building has a model that fits its footprint and the triangle budget
       expect(reach, `${type.key}:${v} footprint`).toBeLessThanOrEqual(type.size / 2 + 0.01);
       const triangles = main.getAttribute("position").count / 3;
       expect(triangles, `${type.key}:${v} triangles`).toBeLessThanOrEqual(type.zone ? (type.dense ? 600 : 150) : 1500);
+      if (type.powerOut) {
+        const wall = main.getAttribute("wall");
+        const lamp = Array.from({ length: wall.count }, (_, i) => wall.getZ(i)).includes(Facade.lamp);
+        expect(lamp, `${type.key}:${v} lamp`).toBe(true);
+      }
     }
   }
 });

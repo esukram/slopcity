@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { typeIndex } from "../src/sim/catalogue.ts";
 import { type Building, type City, placeBuilding } from "../src/sim/city.ts";
 import { tileAt } from "../src/sim/grid.ts";
-import { distribute } from "../src/sim/supply.ts";
+import { updateSupply } from "../src/sim/step.ts";
+import { distribute, surveyPower } from "../src/sim/supply.ts";
+import { advise } from "../src/ui/advisors.ts";
 import { flatCity, line, must } from "./helpers.ts";
 
 /** Homes in a row on a power line, `need` in megawatts each, nearest first. */
@@ -71,5 +73,53 @@ describe("power supply", () => {
     expect(island.powered).toBe(false);
     expect(pump.powered).toBe(true);
     expect(homes.map((h) => h.powered)).toEqual([true, false]);
+  });
+
+  test("a plant has no consumers until a line reaches them", () => {
+    const { c, homes } = grid([1]);
+    const far = placeBuilding(c, typeIndex("wind"), 10, 20);
+    const gridOf = (b: Building) => surveyPower(c).at(tileAt(b.x, b.y));
+    expect(gridOf(far)).toMatchObject({ supply: 5, demand: 0, plants: [far], short: false, idle: true });
+    must(c, line("line", 10, 11, 10, 19));
+    expect(gridOf(far)?.demand).toBeCloseTo(1, 1);
+    expect(gridOf(far)?.plants).toHaveLength(2);
+    expect(gridOf(homes[0])).toMatchObject({ supply: 10, short: false, idle: false });
+  });
+
+  test("a plant beside an empty zone counts as connected", () => {
+    const c = flatCity();
+    const plant = placeBuilding(c, typeIndex("wind"), 10, 10);
+    must(c, { type: "zone", zone: 1, ax: 11, ay: 10, bx: 13, by: 11 });
+    expect(surveyPower(c).at(tileAt(plant.x, plant.y))).toMatchObject({ demand: 0, idle: false });
+  });
+
+  test("spare output on another grid does not hide that power is tight", () => {
+    const { c, homes } = grid([2.5, 2]);
+    placeBuilding(c, typeIndex("coal"), 60, 60);
+    const events: string[] = [];
+    updateSupply(c, (e) => events.push(e.type));
+    expect(homes.every((h) => h.powered)).toBe(true);
+    expect(events).toContain("powerTight");
+
+    // A second grid gets its own warning while the first is still tight.
+    placeBuilding(c, typeIndex("wind"), 60, 20);
+    placeBuilding(c, typeIndex("R1"), 61, 20, { occupancy: 220 });
+    for (const expected of [true, false]) {
+      events.length = 0;
+      updateSupply(c, (e) => events.push(e.type));
+      expect(events.includes("powerTight")).toBe(expected);
+    }
+  });
+
+  test("the advisor names the grid with the blackout, not a busier one that copes", () => {
+    const { c, homes } = grid([3.01, 1.82]);
+    // Twice the size, and full to 99%.
+    for (const y of [60, 61]) placeBuilding(c, typeIndex("wind"), 60, y);
+    const busy = [0, 1, 2].map((i) => placeBuilding(c, typeIndex("R1"), 61, 60 + i, { occupancy: 162, powered: true }));
+    run(c, 1);
+    expect(homes.map((h) => h.powered)).toEqual([true, false]);
+    expect(busy.every((h) => h.powered)).toBe(true);
+    const advice = advise(c).find((a) => a.role === "Utilities");
+    expect(advice?.text).toContain("needs 4.84 MW and has 5 MW.");
   });
 });

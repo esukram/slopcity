@@ -210,6 +210,10 @@ One engine serves power and water:
 
 For constant demand this settles in one step. The 30-day rule prevents a permanent blackout at exactly full load.
 
+Separate components do not share. Shortage advice and the warning at 85% therefore look at each grid by itself
+(`surveyPower`). A grid that reaches neither a consumer nor a zone is idle: its plants stay dark at night and carry a warning icon, and
+the power map shows it in blue. This is derived when needed and never saved.
+
 Power conducts through lines, buildings and zoned tiles. Water conducts through pipes and buildings, and
 pumps need power. Warnings start at 85% load. Plants last 50 years (hydro and wind longer), with warnings
 from year 45.

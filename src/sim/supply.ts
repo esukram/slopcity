@@ -8,12 +8,34 @@ export type Utility = "power" | "water";
 export interface SupplyReport {
   supply: number;
   demand: number;
+  /** Number of grids near or beyond their limit. Spare output on one grid does not help another. */
+  tight: number;
   /** Connected consumers that get nothing. */
   cutOff: Building[];
   /** Buildings that need this utility and have no connection to a producer. */
   offGrid: Building[];
 }
 
+/** Power plants and consumers that share one connected network. */
+export interface PowerGrid {
+  supply: number;
+  /** What the consumers ask for, including those that are cut off. */
+  demand: number;
+  plants: Building[];
+  /** At least one consumer is cut off. */
+  short: boolean;
+  /** It reaches neither a consumer nor a zone where one could move in. */
+  idle: boolean;
+}
+
+export interface PowerSurvey {
+  grids: PowerGrid[];
+  /** The grid that a tile belongs to. */
+  at(tile: number): PowerGrid | undefined;
+}
+
+/** Share of its output from which a grid is close to its limit. */
+export const TIGHT = 0.85;
 /** Days after which a consumer returns even though the grid is nearly full. */
 const PATIENCE = 30;
 /** Sums of many small demands are not exact. */
@@ -61,6 +83,54 @@ const component = new Int32Array(TILES);
 const distance = new Int32Array(TILES);
 const queue = new Int32Array(TILES);
 
+/** Labels in `component` every network that has a producer, and adds up what the producers yield. */
+function labelGrids(c: City, utility: Utility): { producers: Building[]; supply: number[] } {
+  const isPower = utility === "power";
+  const conducts = isPower
+    ? (t: number) => (c.surface[t] & LINE) !== 0 || c.building[t] !== 0 || c.zone[t] !== 0
+    : (t: number) => (c.under[t] & PIPE) !== 0 || c.building[t] !== 0;
+  const output = (b: Building) => (isPower ? powerOutput(c, b) : waterOutput(c, b));
+  component.fill(0);
+  const producers = [...activeBuildings(c)].filter((b) => output(b) > 0);
+  const supply = [0];
+  for (const p of producers) {
+    const start = tileAt(p.x, p.y);
+    if (component[start] === 0) {
+      supply.push(0);
+      flood(start, supply.length - 1, conducts);
+    }
+    supply[component[start]] += output(p);
+  }
+  return { producers, supply };
+}
+
+/** The separate power grids as they are now. Reads the city and never changes it. */
+export function surveyPower(c: City): PowerSurvey {
+  const { producers, supply } = labelGrids(c, "power");
+  const labels = component.slice();
+  const grids = supply.map((s): PowerGrid => ({ supply: s, demand: 0, plants: [], short: false, idle: true }));
+  for (const p of producers) grids[labels[tileAt(p.x, p.y)]].plants.push(p);
+  for (const b of activeBuildings(c)) {
+    const need = powerDemand(c, b);
+    if (need === 0) continue;
+    const grid = grids[labels[tileAt(b.x, b.y)]];
+    grid.demand += need;
+    grid.idle = false;
+    if (!b.powered) grid.short = true;
+  }
+  for (let t = 0; t < TILES; t++) if (c.zone[t]) grids[labels[t]].idle = false;
+  // Label 0 collects everything without a connection to a plant.
+  return { grids: grids.slice(1), at: (t) => (labels[t] ? grids[labels[t]] : undefined) };
+}
+
+/** Share of its output that a grid needs. Above 1 it is overloaded. */
+export const loadOf = (g: PowerGrid): number => g.demand / g.supply;
+
+/** The grid closest to its limit, or furthest beyond it. */
+export function busiest(grids: readonly PowerGrid[]): PowerGrid | undefined {
+  return grids.reduce<PowerGrid | undefined>((top, g) => (top && loadOf(top) >= loadOf(g) ? top : g), undefined);
+}
+
 /**
  * Distributes one utility. Producers and consumers that share a connected network form a grid.
  * Demand counts whether or not it is currently met, so the outcome does not flip-flop.
@@ -68,28 +138,14 @@ const queue = new Int32Array(TILES);
 export function distribute(c: City, utility: Utility): SupplyReport {
   const isPower = utility === "power";
   const status = isPower ? c.power : c.water;
-  const conducts = isPower
-    ? (t: number) => (c.surface[t] & LINE) !== 0 || c.building[t] !== 0 || c.zone[t] !== 0
-    : (t: number) => (c.under[t] & PIPE) !== 0 || c.building[t] !== 0;
   const output = (b: Building) => (isPower ? powerOutput(c, b) : waterOutput(c, b));
   const demand = (b: Building) => (isPower ? powerDemand(c, b) : waterDemand(b));
 
-  component.fill(0);
   status.fill(0);
-  const producers = [...activeBuildings(c)].filter((b) => output(b) > 0);
-  const supply = [0];
-  const load = [0];
+  const { producers, supply } = labelGrids(c, utility);
+  const load = supply.map(() => 0);
 
-  // Label grids, then measure the distance of every tile to its nearest producer.
-  for (const p of producers) {
-    const start = tileAt(p.x, p.y);
-    if (component[start] === 0) {
-      supply.push(0);
-      load.push(0);
-      flood(start, supply.length - 1, conducts);
-    }
-    supply[component[start]] += output(p);
-  }
+  // Measure the distance of every tile to its nearest producer.
   distance.fill(-1);
   let tail = 0;
   for (const p of producers) {
@@ -157,7 +213,8 @@ export function distribute(c: City, utility: Utility): SupplyReport {
     const on = isPower ? b.powered : b.watered;
     for (const t of footprintOf(b)) status[t] = on ? 2 : 1;
   }
-  return { supply: supply.reduce((a, b) => a + b, 0), demand: total, cutOff, offGrid };
+  const tight = load.filter((l, i) => l > supply[i] * TIGHT).length;
+  return { supply: supply.reduce((a, b) => a + b, 0), demand: total, tight, cutOff, offGrid };
 }
 
 /** A missing connection matters for occupied buildings, and for services after some days to lay the line. */

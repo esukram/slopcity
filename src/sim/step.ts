@@ -108,12 +108,12 @@ export function updateSupply(c: City, emit: Emit): void {
   c.stats.offGrid = power.offGrid.length;
   const unlit = [...power.cutOff, ...power.offGrid];
   const dark = unlit.length > 0;
-  if (dark && !c.alerts.dark) emit({ type: "blackout", x: unlit[0].x, y: unlit[0].y, buildings: unlit.length });
+  const blackout = dark && !c.alerts.dark;
+  if (blackout) emit({ type: "blackout", x: unlit[0].x, y: unlit[0].y, buildings: unlit.length });
   if (!dark && c.alerts.dark) emit({ type: "powerRestored" });
   c.alerts.dark = dark;
-  const tight = power.supply > 0 && power.demand > power.supply * 0.85;
-  if (tight && !c.alerts.tight && !dark) emit({ type: "powerTight" });
-  c.alerts.tight = tight;
+  if (power.tight > c.alerts.tight && !blackout) emit({ type: "powerTight" });
+  c.alerts.tight = power.tight;
   const dry = water.cutOff.length + water.offGrid.length > 0;
   if (dry && !c.alerts.dry) emit({ type: "waterShort" });
   c.alerts.dry = dry;

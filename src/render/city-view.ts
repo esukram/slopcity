@@ -20,6 +20,7 @@ import {
 } from "../sim/city.ts";
 import { DX, DY, E, inMap, N, NEXT, S, SEA_LEVEL, SIZE, TILES, tileAt, vertexAt, W, xOf, yOf } from "../sim/grid.ts";
 import { plainLinks, rampDirection, surfaceLinks } from "../sim/links.ts";
+import { type PowerSurvey, surveyPower } from "../sim/supply.ts";
 import { highest, isFlat, isWet, lowest, slopeDirection, surfaceHeight } from "../sim/terrain.ts";
 import { nearestRoad } from "../sim/traffic.ts";
 import { createBuildingMaterial, createBuildingShadow } from "./building-material.ts";
@@ -84,6 +85,7 @@ export class CityView {
   private readonly fires: { x: number; y: number; z: number; radius: number }[] = [];
   private marks: Marks = { tiles: [], refused: [] };
   private overlay: OverlayKey = "none";
+  private power: PowerSurvey | null = null;
   private underground = false;
   private width = 1;
   private height = 1;
@@ -213,6 +215,7 @@ export class CityView {
     }
     this.streams.update(c.height, c.stream);
     this.syncNetworks(c);
+    this.power = surveyPower(c);
     this.syncGround();
     this.syncBuildings(c);
     if (withTrees) this.trees.update(c, this.streams.stones);
@@ -275,7 +278,7 @@ export class CityView {
     }
     for (const t of this.marks.tiles) info[t * 4 + 1] |= GroundFlag.highlight;
     for (const t of this.marks.refused) info[t * 4 + 1] |= GroundFlag.refused;
-    paintOverlay(c, this.overlay, bytesOf(this.tiles.overlay));
+    if (this.power) paintOverlay(c, this.overlay, this.power, bytesOf(this.tiles.overlay));
     this.tiles.net.needsUpdate = true;
     this.tiles.ground.needsUpdate = true;
     this.tiles.overlay.needsUpdate = true;
@@ -356,6 +359,8 @@ export class CityView {
     const base = shore ? SEA_LEVEL : waterfall ? lowest(c.height, b.x, b.y) + 0.5 : highest(c.height, b.x, b.y);
     const y = base * STEP;
     const quarter = waterfall ? -b.turn : shore ? 2 - b.turn : b.turn;
+    // A plant that nobody uses stays dark, so that its lamp shows whether it is connected.
+    const idle = type.powerOut > 0 && this.power?.at(tileAt(b.x, b.y))?.idle === true;
     const scheme = schemes[type.zone ? type.zone - 1 : 3];
     const capacity = type.people || type.jobs || 1;
     const instance: Instance = {
@@ -365,7 +370,7 @@ export class CityView {
       turn: (quarter * Math.PI) / 2,
       tint: scheme[Math.floor(b.variant / 13) % scheme.length],
       seed: (b.variant % 97) / 97,
-      powered: b.powered ? 1 : 0,
+      powered: b.powered && !idle ? 1 : 0,
       // Burning buildings are sooty.
       abandoned: b.phase === Phase.abandoned ? 1 : burning ? 0.6 : 0,
       occupancy: type.zone || type.group === "arcology" ? 0.25 + 0.75 * (b.occupancy / capacity) : 0.8,
@@ -402,7 +407,7 @@ export class CityView {
     }
     if (b.phase !== Phase.active) return;
     const top = y + Math.min(2.4, modelFor(modelKey(b)).height) + 0.25;
-    if (!b.powered && type.powerOut === 0 && (type.powerUse > 0 || type.zone || type.group === "arcology"))
+    if (idle || (!b.powered && type.powerOut === 0 && (type.powerUse > 0 || type.zone || type.group === "arcology")))
       icons.push({ x, y: top, z, kind: "power" });
     else if (!b.watered && type.dense) icons.push({ x, y: top, z, kind: "water" });
   }

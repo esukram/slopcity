@@ -444,6 +444,7 @@ input[type="number"] {
 
 .legend {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   font-size: 13px;
@@ -452,6 +453,17 @@ input[type="number"] {
 .legend i {
   flex: 1;
   height: 8px;
+}
+
+.legend .extra {
+  display: flex;
+  flex-basis: 100%;
+  align-items: center;
+  gap: 8px;
+}
+
+.legend .extra i {
+  flex: 0 0 16px;
 }
 
 /* Messages */
