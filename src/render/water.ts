@@ -3,7 +3,7 @@ import { SEA_LEVEL, SIZE, TILES, VSIZE, xOf, yOf } from "../sim/grid.ts";
 import { highest } from "../sim/terrain.ts";
 import { underClouds } from "./clouds.ts";
 import { STEP, WATER_Y } from "./constants.ts";
-import { NOISE } from "./glsl.ts";
+import { WATER_LIGHT } from "./glsl.ts";
 import { waterEdgeGeometry } from "./ground.ts";
 import { GroundFlag, type TileTextures } from "./tile-textures.ts";
 import type { SharedUniforms } from "./uniforms.ts";
@@ -21,7 +21,15 @@ export class Water {
     surface.receiveShadow = true;
     surface.renderOrder = 1;
     const side = new MeshLambertMaterial({ color: 0x2f7f98, transparent: true, opacity: 0.72, side: DoubleSide });
-    side.onBeforeCompile = (shader) => underClouds(shader, shared);
+    side.onBeforeCompile = (shader) => {
+      underClouds(shader, shared);
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", `#include <common>\n${WATER_LIGHT}`)
+        .replace(
+          "#include <color_fragment>",
+          "#include <color_fragment>\ndiffuseColor.rgb = waterLight(diffuseColor.rgb, CALM, 0.0);",
+        );
+    };
     this.edge = new Mesh(new BufferGeometry(), side);
     this.group.add(surface, this.edge);
   }
@@ -37,6 +45,7 @@ function createWaterMaterial(shared: SharedUniforms, tiles: TileTextures): MeshL
   material.onBeforeCompile = (shader) => {
     underClouds(shader, shared);
     Object.assign(shader.uniforms, { tGround: { value: tiles.ground }, tHeight: { value: tiles.height } });
+    shader.uniforms.tLamp = { value: tiles.lamp };
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vPos;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvPos = position;");
@@ -46,14 +55,11 @@ function createWaterMaterial(shared: SharedUniforms, tiles: TileTextures): MeshL
         /* glsl */ `#include <common>
 uniform sampler2D tHeight;
 uniform sampler2D tGround;
-uniform float uTime;
-uniform float uNight;
 uniform float uUnderground;
 uniform float uFlatten;
-uniform float uPixel;
 uniform vec3 uSky;
 varying vec3 vPos;
-${NOISE}
+${WATER_LIGHT}
 float bedAt(vec2 q) {
   return textureLod(tHeight, (q + 0.5) / ${VSIZE}.0, 0.0).r * 255.0;
 }
@@ -112,15 +118,18 @@ if (detail > 0.001) {
 #if NUM_DIR_LIGHTS > 0
   vec3 halfway = normalize(directionalLights[0].direction + vec3(0.0, 0.0, 1.0));
   float facing = dot(normal - still, halfway) + (fleck - 0.5) * 0.21 + (chop - 0.5) * 0.06;
+  water = waterLight(water, mix(CALM, facing, detail), cloudShade(q).g);
   float glint = smoothstep(0.14, 0.23 + uPixel, facing) * (0.25 + fleck * 0.75);
   glint += 0.065 * smoothstep(0.38, 1.32, wave + ripple * 0.38 + (fleck - 0.5) * 0.25);
-  glint *= cloudShade(q).g;
+  glint *= cloudShade(q).g * (1.0 - uDusk);
   water += mix(vec3(0.72, 0.7, 0.62), vec3(0.42, 0.58, 0.76), uNight * uNight) * glint * strength;
 #endif
 
+  float openSea = dot(smoothstep(-0.36, 1.0, ${SEA_LEVEL}.0 - bank), vec4(0.25));
+  float waterline = 1.0;
+
   // Tile corners differ by at most one step, so two steps down every neighbour is wet.
   if (bed > ${SEA_LEVEL - 2}.0) {
-    float openSea = dot(smoothstep(-0.36, 1.0, ${SEA_LEVEL}.0 - bank), vec4(0.25));
     float shore = (openSea - 0.5) * 3.0 + smoothstep(-0.12, 1.0, ${SEA_LEVEL}.0 - bed) * 0.5;
 
     // Interpolate shelter between tile centres around piers and bridge abutments.
@@ -146,7 +155,12 @@ if (detail > 0.001) {
     foam += (0.19 + 0.35 * swell + 0.15 * sets) * detail * exposure * (1.0 - smoothstep(0.006, 0.058, abs(edge - 0.03)));
     water = mix(water, vec3(0.64, 0.54, 0.36), detail * (1.0 - smoothstep(-0.015, 0.1, edge)));
     water = mix(water, vec3(0.9, 0.99, 0.97), min(1.0, foam) * smoothstep(-0.04, 0.04, edge));
+    waterline = smoothstep(-0.02, 0.04, edge);
   }
+  // Lamps stand on dry ground, so the open sea has none in reach.
+  if (openSea < 1.0) totalEmissiveRadiance += lampStreaks(q, fleck) * waterline * min(1.0, 20.0 - 20.0 * openSea);
+} else {
+  water = waterLight(water, CALM, 0.0);
 }
 float opacity = mix(0.68, 0.95, smoothstep(0.0, 0.8, basin)) * smoothstep(-0.05, 0.05, depth);
 diffuseColor = vec4(water, opacity * (1.0 - uUnderground * 0.7));`,
@@ -190,6 +204,7 @@ function createFloodMaterial(shared: SharedUniforms, tiles: TileTextures): MeshL
   material.onBeforeCompile = (shader) => {
     underClouds(shader, shared);
     Object.assign(shader.uniforms, { tGround: { value: tiles.ground }, tHeight: { value: tiles.height } });
+    shader.uniforms.tLamp = { value: tiles.lamp };
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vPos;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvPos = position;");
@@ -199,10 +214,9 @@ function createFloodMaterial(shared: SharedUniforms, tiles: TileTextures): MeshL
         /* glsl */ `#include <common>
 uniform sampler2D tGround;
 uniform sampler2D tHeight;
-uniform float uTime;
 uniform vec3 uSky;
 varying vec3 vPos;
-${NOISE}
+${WATER_LIGHT}
 /** 1 when the tile is under water, by flood or by the sea. */
 float isWater(vec2 cell) {
   if (cell.x < 0.0 || cell.y < 0.0 || cell.x >= ${SIZE}.0 || cell.y >= ${SIZE}.0) return 1.0;
@@ -225,8 +239,11 @@ dry = min(dry, 1.0 - p.y + isWater(cell + vec2(0, 1)));
 float reach = dry + (vnoise(q * 3.5 + uTime * 0.25) - 0.5) * 0.34;
 float swell = vnoise(q * 1.4 + uTime * vec2(0.3, 0.2)) * 0.6 + vnoise(q * 4.0 - uTime * vec2(0.4, 0.3)) * 0.4;
 vec3 water = mix(vec3(0.15, 0.3, 0.3), vec3(0.25, 0.4, 0.38), swell);
+float ripple = vnoise(q * mat2(0.94, 0.34, -0.34, 0.94) * vec2(10.0, 5.0) + uTime * vec2(1.8, 0.5)) - 0.5;
 water = mix(water, uSky * 0.55, smoothstep(0.55, 0.8, swell) * 0.35);
+water = waterLight(water, mix((swell - 0.5) * 0.2 + ripple * 0.3, CALM, smoothstep(0.02, 0.08, uPixel)), cloudShade(q).g);
 water = mix(water, vec3(0.8, 0.86, 0.84), smoothstep(0.3, 0.16, reach) * 0.55);
+totalEmissiveRadiance += lampStreaks(q, ripple + 0.5);
 diffuseColor = vec4(water, 0.86 * smoothstep(0.02, 0.16, reach));`,
       );
   };

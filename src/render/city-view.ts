@@ -108,7 +108,7 @@ export class CityView {
     const shadow = createBuildingShadow(this.shared);
     this.ground = new Ground(this.shared, this.tiles);
     this.water = new Water(this.shared, this.tiles);
-    this.streams = new Streams(this.shared);
+    this.streams = new Streams(this.shared, this.tiles);
     this.flood = new Flood(this.shared, this.tiles);
     this.light = new Daylight(this.shared);
     this.buildings = new Instances(material, modelFor, undefined, shadow);
