@@ -70,9 +70,9 @@ vec2 d = vec2(0.95, 0.53), e = vec2(-d.y, d.x);
 vec4 bank = vec4(bedAt(q + d), bedAt(q - d), bedAt(q + e), bedAt(q - e));
 float basin = depth + (bed - dot(bank, vec4(0.25))) * ${STEP} * 0.75;
 float sand = vnoise(q * 0.45);
-float deep = smoothstep(0.0, 1.9, basin + (sand - 0.5) * 0.6);
-vec3 water = mix(vec3(0.068, 0.54, 0.49), vec3(0.012, 0.112, 0.253), deep);
 float detail = (1.0 - smoothstep(0.03, 0.115, uPixel)) * (1.0 - max(uFlatten, uUnderground));
+float deep = smoothstep(0.0, 1.9, basin + (sand - 0.5) * (0.24 + 0.32 * detail));
+vec3 water = mix(vec3(0.068, 0.54, 0.49), vec3(0.012, 0.112, 0.253), deep);
 
 float foam = 0.0, wash = 0.0;
 if (detail > 0.001) {
@@ -83,16 +83,17 @@ if (detail > 0.001) {
   float chop = vnoise(p * vec2(2.4, 1.45) + uTime * vec2(0.72, 0.42));
   float fleck = vnoise(p * vec2(8.9, 4.1) + uTime * vec2(1.8, 0.75));
   float bend = 9.0 * smoothstep(0.0, 1.14, basin);
-  float wave = sin(p.x * 5.7 + bend + uTime * 2.7 + swell * 11.0 + chop * 3.1);
-  float ripple = sin(p.y * 6.7 + bend + p.x * 0.7 + uTime * 3.3 + chop * 4.6 + sand * 4.9 + wave * 0.72);
+  float wave = sin(p.x * 4.65 + bend + uTime * 2.25 + swell * 9.4 + chop * 2.0);
+  float ripple = sin(p.y * 6.7 + bend + p.x * 0.94 + uTime * 3.3 + chop * 4.6 + sand * 4.9 + wave * 0.72);
   float strength = detail * smoothstep(0.0, 0.47, basin) * (0.25 + swell);
-  vec2 slope = wind * vec2(wave, ripple) * (0.18 * strength);
+  vec2 slope = wind * vec2(wave, ripple * 0.88) * (0.19 * strength);
+  water *= 1.0 + strength * (wave * 0.09 + (swell - 0.5) * 0.18);
   vec3 still = normal;
   normal = normalize(still + mat3(viewMatrix) * vec3(slope.x, 0.0, slope.y));
 
   // Thin lines of focused light play across the sandy bottom.
-  float caustic = 1.0 - smoothstep(0.025, 0.30, abs(wave * 0.68 + ripple * 0.48 + chop - 0.5));
-  caustic *= smoothstep(0.32, 0.86, sand * 0.58 + swell * 0.7) * (1.0 - smoothstep(0.28, 0.86, basin));
+  float caustic = 1.0 - smoothstep(0.02, 0.14 + swell * 0.18, abs(wave * 0.64 + ripple * 0.5 + chop - 0.5));
+  caustic *= smoothstep(0.25, 0.84, chop * 0.65 + sand * 0.4 + (swell - 0.5) * 0.6) * (1.0 - smoothstep(0.28, 0.86, basin));
   water += vec3(0.075, 0.125, 0.098) * caustic * strength * (1.0 - uNight);
 
   // Grazing facets reflect the sky. Steeper slopes catch small flashes of sunlight.
@@ -101,9 +102,9 @@ if (detail > 0.001) {
 #if NUM_DIR_LIGHTS > 0
   vec3 halfway = normalize(directionalLights[0].direction + vec3(0.0, 0.0, 1.0));
   float facing = dot(normal - still, halfway) + (fleck - 0.5) * 0.18 + (chop - 0.5) * 0.07;
-  float glint = smoothstep(0.16, 0.191 + 1.25 * uPixel, facing);
+  float glint = smoothstep(0.15, 0.20 + uPixel, facing) * (0.5 + fleck * 0.6);
   glint += 0.095 * smoothstep(0.0, 0.23, facing);
-  water += mix(vec3(0.78, 0.76, 0.68), vec3(0.42, 0.58, 0.76), uNight * uNight) * glint * strength;
+  water += mix(vec3(0.72, 0.7, 0.62), vec3(0.42, 0.58, 0.76), uNight * uNight) * glint * strength;
 #endif
 
   // Tile corners differ by at most one step, so two steps down every neighbour is wet.
@@ -117,7 +118,7 @@ if (detail > 0.001) {
                          mix(exposed(q - h), exposed(q + h.xx), f.x), f.y);
     float sets = sin(uTime * 0.73 + p.y * 0.68 + sand * 2.1);
     float surf = detail * exposure * exposure * (1.0 - smoothstep(1.0, 2.0, shore));
-    surf *= smoothstep(0.3, 0.92, swell + openSea * 0.5 + sets * 0.24);
+    surf *= smoothstep(0.35, 0.94, swell + openSea * 0.52 + sets * 0.24);
     float lace = vnoise(p * 11.0 + uTime * vec2(0.28, 0.34) + vec2(chop, fleck) * 0.52);
 
     // The sets change both the strength and spacing of the incoming foam fronts.
@@ -128,14 +129,15 @@ if (detail > 0.001) {
     float roll = sin(phase * PI2);
     water *= 1.0 + surf * vec3(0.25, 0.4, 0.5) * roll;
     foam = surf * (lip * (0.45 + chop * 0.95) + froth * (0.16 + fleck * 0.88));
-    wash = (0.052 - roll * 0.056 + (chop - lace) * 0.047) * detail * exposure;
+    wash = (0.04 - roll * 0.05 + (chop - lace) * 0.04) * detail * exposure;
   }
 }
 // Let the wash slide over the sand and recede to a thin strand of foam.
-float edge = depth - wash;
-foam += 0.59 * (1.0 - smoothstep(0.006, 0.067, abs(edge - 0.032)));
+float edge = min(depth, mix(depth, basin, 0.62) - 0.025) - wash;
+foam += 0.54 * (1.0 - smoothstep(0.005, 0.06, abs(edge - 0.034)));
 water = mix(water, vec3(0.9, 0.99, 0.97), min(1.0, foam));
-float opacity = mix(0.68, 0.95, smoothstep(0.0, 0.8, basin)) * smoothstep(-0.038, 0.076, edge);
+water = mix(vec3(0.64, 0.53, 0.345), water, smoothstep(-0.05, 0.07, edge));
+float opacity = mix(0.68, 0.95, smoothstep(0.0, 0.8, basin)) * smoothstep(-0.05, 0.05, depth);
 diffuseColor = vec4(water, opacity * (1.0 - uUnderground * 0.7));`,
       );
   };
