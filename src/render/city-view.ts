@@ -556,7 +556,7 @@ export class CityView {
 
     this.animate(c, running ? dt : 0);
     this.burn(dt);
-    this.particles.update(dt, this.camera.zoom * this.renderer.getPixelRatio());
+    this.particles.update(dt, running ? dt : 0, this.camera.zoom * this.renderer.getPixelRatio());
     this.icons.update(this.camera.zoom, this.renderer.getPixelRatio());
     this.renderer.info.reset();
     this.renderer.render(this.scene, this.camera.camera);
@@ -614,8 +614,13 @@ export class CityView {
     out.end();
     if (dt === 0) return;
     const p = this.particles;
-    const budget = Math.min(1, 40 / Math.max(1, this.chimneys.length));
-    for (const k of this.chimneys) if (Math.random() < dt * 2.6 * budget) p.emit(k.kind, k.x, k.y, k.z, k.size);
+    const budget = Math.min(1, 100 / Math.max(1, this.chimneys.length));
+    // A steady beat per chimney keeps a plume in one piece.
+    const beat = 2.6 * budget;
+    this.chimneys.forEach((k, i) => {
+      const phase = this.spin * beat + i * 0.618;
+      if (Math.floor(phase) > Math.floor(phase - dt * beat)) p.emit(k.kind, k.x, k.y, k.z, k.size);
+    });
   }
 
   private addCrab(c: City, out: Instances, at: Instance): void {
@@ -648,7 +653,7 @@ export class CityView {
         const x = site.x + (Math.random() * 2 - 1) * site.radius;
         const z = site.z + (Math.random() * 2 - 1) * site.radius;
         this.particles.emit("flame", x, site.y, z, 1.7 + Math.random() * 0.8);
-        if (Math.random() < 0.22) this.particles.emit("smoke", x, site.y + 0.47, z, 3.5);
+        if (Math.random() < 0.22) this.particles.emit("soot", x, site.y + 0.47, z, 3.5);
       }
     }
   }
