@@ -33,7 +33,8 @@ bun scripts/playtest.ts 30 7      # scripted mayor: 30 years at 7% tax, periodic
 bun scripts/profile.ts 60         # slowest simulation days in a 60-year-old city
 ```
 
-The smoke test looks for Chrome at `/usr/bin/google-chrome`; set `CHROME` to use another path.
+The smoke test looks for Chrome at `/usr/bin/google-chrome`; set `CHROME` to use another path. It renders on the
+GPU; set `ANGLE=swiftshader` on a machine without one.
 
 ## Structure
 

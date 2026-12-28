@@ -180,8 +180,8 @@ depth buffer, one directional light with a PCF shadow map, hemisphere fill light
 - **Budgets for a full map, shadow pass included:** 500 draw calls and 5 million triangles, read from
   `renderer.info`. Light models have at most 150 triangles, dense ones 600, trees 24. Fences, parked cars and
   small props are separate meshes that cast no shadow and disappear when zoomed out. The art gate includes a
-  synthetic full city. Frame rate on real GPUs cannot be measured on the build machine (software rendering),
-  so the budgets are the proxy and the owner checks the rest.
+  synthetic full city. The build machine has only an integrated GPU, so the budgets are the proxy for
+  other hardware and the owner checks the rest.
 
 ### 4.3 Models
 

@@ -11,7 +11,7 @@ const { url, server } = await serve(process.env.DIST ?? "dist");
 const browser = await launch();
 await mkdir("shots", { recursive: true });
 const page: Page = await browser.newPage();
-/** Waits for drawn frames instead of a fixed time; software rendering speed varies a lot. */
+/** Waits for drawn frames instead of a fixed time; rendering speed varies a lot between hosts. */
 const frames = (n: number) =>
   page.evaluate(
     (left) =>

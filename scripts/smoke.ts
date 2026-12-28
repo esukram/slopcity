@@ -55,7 +55,7 @@ async function chooseLand(page: Page): Promise<void> {
 
 try {
   const page = await browser.newPage();
-  // Small and without high pixel density: software rendering is slow.
+  // Small and without high pixel density, so it stays quick when the CPU renders.
   await page.setViewport({ width: 960, height: 640 });
   page.on("pageerror", (e) => problems.push(String(e)));
   page.on("console", (m) => m.type() === "error" && !m.text().includes("404") && problems.push(m.text().slice(0, 400)));

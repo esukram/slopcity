@@ -38,11 +38,13 @@ export async function serve(root: string): Promise<{ url: string; server: Server
   return { url: `http://${host}:${bound.port}`, server };
 }
 
-/** Headless Chrome with software WebGL2. */
+/** Headless Chrome with WebGL2 on the GPU. ANGLE=swiftshader renders on the CPU, for hosts without a GPU. */
 export function launch(): Promise<Browser> {
+  const angle = process.env.ANGLE ?? "gl-egl";
+  const software = angle === "swiftshader" ? ["--enable-unsafe-swiftshader"] : [];
   return puppeteer.launch({
     executablePath: process.env.CHROME ?? "/usr/bin/google-chrome",
-    args: ["--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"],
+    args: ["--no-sandbox", `--use-angle=${angle}`, "--ignore-gpu-blocklist", ...software],
     protocolTimeout: 240_000,
   });
 }
