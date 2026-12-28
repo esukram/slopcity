@@ -1,6 +1,7 @@
 import { BufferAttribute, BufferGeometry, DoubleSide, Group, Mesh, MeshLambertMaterial, PlaneGeometry } from "three";
 import { SEA_LEVEL, SIZE, TILES, VSIZE, xOf, yOf } from "../sim/grid.ts";
 import { highest } from "../sim/terrain.ts";
+import { underClouds } from "./clouds.ts";
 import { STEP, WATER_Y } from "./constants.ts";
 import { NOISE } from "./glsl.ts";
 import { waterEdgeGeometry } from "./ground.ts";
@@ -20,6 +21,7 @@ export class Water {
     surface.receiveShadow = true;
     surface.renderOrder = 1;
     const side = new MeshLambertMaterial({ color: 0x2f7f98, transparent: true, opacity: 0.72, side: DoubleSide });
+    side.onBeforeCompile = (shader) => underClouds(shader, shared);
     this.edge = new Mesh(new BufferGeometry(), side);
     this.group.add(surface, this.edge);
   }
@@ -33,7 +35,8 @@ export class Water {
 function createWaterMaterial(shared: SharedUniforms, tiles: TileTextures): MeshLambertMaterial {
   const material = new MeshLambertMaterial({ transparent: true });
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, shared, { tGround: { value: tiles.ground }, tHeight: { value: tiles.height } });
+    underClouds(shader, shared);
+    Object.assign(shader.uniforms, { tGround: { value: tiles.ground }, tHeight: { value: tiles.height } });
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vPos;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvPos = position;");
@@ -184,7 +187,8 @@ export class Flood {
 function createFloodMaterial(shared: SharedUniforms, tiles: TileTextures): MeshLambertMaterial {
   const material = new MeshLambertMaterial({ transparent: true, depthWrite: false });
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, shared, { tGround: { value: tiles.ground }, tHeight: { value: tiles.height } });
+    underClouds(shader, shared);
+    Object.assign(shader.uniforms, { tGround: { value: tiles.ground }, tHeight: { value: tiles.height } });
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vPos;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvPos = position;");

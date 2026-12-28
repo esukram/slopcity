@@ -2,6 +2,7 @@ import { BufferAttribute, BufferGeometry, Mesh, MeshLambertMaterial } from "thre
 import { clamp, NEXT, SEA_LEVEL, SIZE, TILES, xOf, yOf } from "../sim/grid.ts";
 import { hash2 } from "../sim/rng.ts";
 import { highest, isWet, surfaceHeight } from "../sim/terrain.ts";
+import { underClouds } from "./clouds.ts";
 import { STEP, WATER_Y } from "./constants.ts";
 import { NOISE } from "./glsl.ts";
 import type { SharedUniforms } from "./uniforms.ts";
@@ -306,7 +307,7 @@ function createStreamMaterial(shared: SharedUniforms): MeshLambertMaterial {
     polygonOffsetUnits: -2,
   });
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, shared);
+    underClouds(shader, shared);
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",

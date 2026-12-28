@@ -1,5 +1,6 @@
 import { MeshLambertMaterial } from "three";
 import { SEA_LEVEL, SIZE } from "../sim/grid.ts";
+import { underClouds } from "./clouds.ts";
 import { STEP } from "./constants.ts";
 import { NOISE } from "./glsl.ts";
 import type { TileTextures } from "./tile-textures.ts";
@@ -14,7 +15,8 @@ const f = (n: number) => n.toFixed(4);
 export function createGroundMaterial(shared: SharedUniforms, tiles: TileTextures): MeshLambertMaterial {
   const material = new MeshLambertMaterial();
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, shared, {
+    underClouds(shader, shared);
+    Object.assign(shader.uniforms, {
       tNet: { value: tiles.net },
       tGround: { value: tiles.ground },
       tOverlay: { value: tiles.overlay },
