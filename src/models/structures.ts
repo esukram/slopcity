@@ -48,31 +48,71 @@ function scaffold(size: number): Builder {
   return b;
 }
 
-/** Bridge deck along x, one tile long. The origin is at deck height. */
-function deck(kind: "road" | "rail"): Builder {
+/** Height of a bridge over its banks. On level ground the river below would otherwise cover the deck. */
+export const CAMBER = 0.14;
+/** The ends stay this far above the bank, because a winding river can also reach below them. */
+const SILL = 0.015;
+
+/** How far the deck lies below its crest, for x from -0.5 to 0.5. Ends on a bank: 1 at -x, 2 at +x. */
+export function deckSag(x: number, ends: number): number {
+  const reach = Math.min(ends & 1 ? 0.5 + x : 0.5, ends & 2 ? 0.5 - x : 0.5);
+  const t = Math.max(0, reach * 2);
+  return (CAMBER - SILL) * (1 - t * t * (3 - 2 * t));
+}
+
+/** Bridge deck along x, one tile long. The origin is at the crest, from where the deck falls to its banks. */
+function deck(kind: "road" | "rail", ends: number): Builder {
   const b = new ModelBuilder();
   const rail = kind === "rail";
   const w = rail ? 0.46 : 0.66;
-  b.box({ y: -0.1, w: 1, d: w, h: 0.1, wall: plain(C.concrete), roof: kind === "rail" ? C.steelDark : C.asphalt });
+  const steps = ends ? 8 : 1;
+  /** Strip along the whole tile that follows the camber. */
+  const beam = (z: number, d: number, y: number, h: number, color: number, top = color) => {
+    const [front, rear] = [z + d / 2, z - d / 2];
+    for (let i = 0; i < steps; i++) {
+      const [l, r] = [i / steps - 0.5, (i + 1) / steps - 0.5];
+      const [yl, yr] = [y - deckSag(l, ends), y - deckSag(r, ends)];
+      b.quad([l, yl, front], [r, yr, front], [r, yr + h, front], [l, yl + h, front], plain(color), 0, 0, 0.8, 1.04);
+      b.quad([r, yr, rear], [l, yl, rear], [l, yl + h, rear], [r, yr + h, rear], plain(color), 0, 0, 0.8, 1.04);
+      b.quad([l, yl + h, front], [r, yr + h, front], [r, yr + h, rear], [l, yl + h, rear], plain(top));
+    }
+    const foot = y - deckSag(0.5, 2);
+    const cap = (x: number, a: number, c: number) =>
+      b.quad([x, foot, a], [x, foot, c], [x, foot + h, c], [x, foot + h, a], plain(color));
+    if (ends & 1) cap(-0.5, rear, front);
+    if (ends & 2) cap(0.5, front, rear);
+  };
+  /** Paint or a sleeper across the deck. */
+  const mark = (x: number, length: number, d: number, y: number, color: number) => {
+    const [l, r] = [x - length / 2, x + length / 2];
+    const [yl, yr] = [y - deckSag(l, ends), y - deckSag(r, ends)];
+    b.quad([l, yl, d / 2], [r, yr, d / 2], [r, yr, -d / 2], [l, yl, -d / 2], plain(color));
+  };
+  beam(0, w, -0.1, 0.1, C.concrete, rail ? C.steelDark : C.asphalt);
   if (rail) {
-    for (const z of [-0.085, 0.085]) b.slab(0, z, 1, 0.023, 0.005, 0.012, C.steel);
-    for (let i = 0; i < 8; i++) b.patch((i + 0.5) / 8 - 0.5, 0, 0.053, 0.32, 0.004, C.trunk);
+    for (const z of [-0.085, 0.085]) beam(z, 0.023, 0.005, 0.012, C.steel);
+    for (let i = 0; i < 8; i++) mark((i + 0.5) / 8 - 0.5, 0.053, 0.32, 0.01, C.trunk);
   } else {
-    for (let i = 0; i < 4; i++) b.patch((i + 0.25) / 4 - 0.5, 0, 0.12, 0.025, 0.005, C.white);
+    for (let i = 0; i < 4; i++) mark((i + 0.25) / 4 - 0.5, 0.12, 0.025, 0.005, C.white);
   }
   for (const s of [-1, 1]) {
     const z = (s * w) / 2;
-    b.slab(0, z, 1, 0.045, -0.05, 0.094, rail ? C.rust : C.concrete);
-    b.slab(0, z * 0.8, 1, 0.06, -0.144, 0.047, C.steelDark);
+    beam(z, 0.045, -0.05, 0.094, rail ? C.rust : C.concrete);
+    beam(z * 0.8, 0.06, -0.144, 0.047, C.steelDark);
     if (rail) {
-      // Warren truss. Adjacent spans share the end posts.
+      // Warren truss with a level top. Adjacent spans share the end posts, the last one needs its own.
       b.slab(0, z, 1, 0.045, 0.355, 0.037, C.rust);
-      b.slab(-0.48, z, 0.035, 0.036, 0.04, 0.32, C.rust);
-      for (const end of [-0.5, 0.5]) rod(b, [end, 0.034, z], [0, 0.37, z], 0.023, 0.023, 0xcf7043, 4);
+      for (const x of ends & 2 ? [-0.48, 0.48] : [-0.48]) {
+        const foot = 0.04 - deckSag(x, ends);
+        b.slab(x, z, 0.035, 0.036, foot, 0.36 - foot, C.rust);
+      }
+      for (const end of [-0.5, 0.5])
+        rod(b, [end, 0.034 - deckSag(end, ends), z], [0, 0.37, z], 0.023, 0.023, 0xcf7043, 4);
     } else {
-      b.patch(0, s * 0.235, 1, 0.015, 0.005, C.white);
-      b.slab(0, z, 1, 0.035, 0.118, 0.028, C.steel);
-      for (const x of [-0.375, -0.125, 0.125, 0.375]) b.slab(x, z, 0.023, 0.022, 0.04, 0.08, C.steelDark);
+      beam(s * 0.235, 0.015, 0.001, 0.004, C.white);
+      beam(z, 0.035, 0.118, 0.028, C.steel);
+      for (const x of [-0.375, -0.125, 0.125, 0.375])
+        b.slab(x, z, 0.023, 0.022, 0.04 - deckSag(x, ends), 0.08, C.steelDark);
     }
   }
   if (rail) b.slab(0, 0, 0.035, w, 0.35, 0.038, C.rust);
@@ -218,7 +258,8 @@ function wires(): Builder {
 
 export const structures: Record<string, (v: number) => Builder> = {
   site: (v) => scaffold(v),
-  deck: (v) => deck((["road", "rail"] as const)[v]),
+  /** Lowest bit: rail instead of road; next two: ends on a bank. */
+  deck: (v) => deck(v & 1 ? "rail" : "road", v >> 1),
   highway,
   /** On-ramp and off-ramp beside the road, climbing along +x to highway level. The road passes between them. */
   slip: () => {
@@ -318,17 +359,15 @@ export const structures: Record<string, (v: number) => Builder> = {
   car: () => wheeled(C.tintable, "car"),
   coach: () => wheeled(C.orange, "bus"),
   truck: () => wheeled(C.tintable, "truck"),
-  /** Railway or subway unit, two cars long. */
-  train: () => {
+  /** One car of a railway or subway train. */
+  carriage: () => {
     const b = new ModelBuilder();
-    for (const x of [-0.26, 0.26]) {
-      b.box({ x, y: 0.03, w: 0.48, d: 0.13, h: 0.15, wall: plain(C.red), roof: C.steel });
-      b.box({ x, y: 0.09, w: 0.44, d: 0.135, h: 0.05, wall: plain(C.dark), roof: C.dark });
-      b.slab(x, 0, 0.48, 0.134, 0.068, 0.018, C.white);
-      b.slab(x, 0, 0.205, 0.09, 0.18, 0.023, C.steelDark);
-      for (const offset of [-0.156, 0.156]) b.slab(x + offset, 0, 0.105, 0.123, 0.01, 0.035, C.dark);
-      for (const offset of [-0.15, -0.05, 0.05, 0.15]) b.slab(x + offset, 0, 0.016, 0.14, 0.09, 0.05, C.red);
-    }
+    b.box({ y: 0.03, w: 0.48, d: 0.13, h: 0.15, wall: plain(C.red), roof: C.steel });
+    b.box({ y: 0.09, w: 0.44, d: 0.135, h: 0.05, wall: plain(C.dark), roof: C.dark });
+    b.slab(0, 0, 0.48, 0.134, 0.068, 0.018, C.white);
+    b.slab(0, 0, 0.205, 0.09, 0.18, 0.023, C.steelDark);
+    for (const x of [-0.156, 0.156]) b.slab(x, 0, 0.105, 0.123, 0.01, 0.035, C.dark);
+    for (const x of [-0.15, -0.05, 0.05, 0.15]) b.slab(x, 0, 0.016, 0.14, 0.09, 0.05, C.red);
     return b;
   },
   plane: () => {

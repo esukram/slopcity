@@ -60,8 +60,10 @@ export function createBuildingShadow(shared: SharedUniforms): MeshDepthMaterial 
  * Instance attributes:
  *   iTint  colour scheme for tintable walls
  *   iState x: random seed, y: powered 0/1, z: abandoned 0/1, w: occupancy 0..1
+ *
+ * Data overlays press the city flat so the ground stays readable. `standing` works keep their height.
  */
-export function createBuildingMaterial(shared: SharedUniforms): MeshLambertMaterial {
+export function createBuildingMaterial(shared: SharedUniforms, standing = false): MeshLambertMaterial {
   const material = new MeshLambertMaterial({ vertexColors: true });
   // Open-bottomed roofs, canopies and tree branches can cast a shadow from either face.
   material.shadowSide = DoubleSide;
@@ -97,8 +99,7 @@ vState = iState;
 // both of its triangles end.
 vec2 face = vec2(dot(normal, 30.0 * position + vec3(110.0, 0.0, 230.0)), 37.0 * position.y);
 vKey = 997.0 * vec2(hash12(instanceMatrix[3].xz), hash12(floor(face + 0.5) + instanceMatrix[3].zx));
-// Data overlays press the city flat so the ground stays readable.
-transformed.y *= 1.0 - 0.9 * uFlatten;
+${standing ? "" : "transformed.y *= 1.0 - 0.9 * uFlatten;"}
 transformed += sway.xyz;
 // Leaves turn their pale side up in a gust.
 vColor.rgb *= 1.0 + 0.3 * sway.w;`,
@@ -238,6 +239,6 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(grey * 0.55 + 0.12), uFlatten * 0.
 totalEmissiveRadiance += glow;`,
       );
   };
-  material.customProgramCacheKey = () => "slop-city-building";
+  material.customProgramCacheKey = () => `slop-city-building-${standing}`;
   return material;
 }
