@@ -75,7 +75,7 @@ export class CityView {
   private readonly below: Instances;
   private readonly particles: Particles;
   private readonly icons: Icons;
-  private readonly vehicles = new Vehicles();
+  private readonly vehicles = new Vehicles(this.shared);
   private readonly maps: NetworkMaps;
   private readonly deck = new Float32Array(TILES);
   private city: City | null = null;
@@ -105,6 +105,7 @@ export class CityView {
     this.buildings = new Instances(material, modelFor);
     this.trees = new Forest(material, this.tiles.canopy);
     this.moving = new Instances(material, modelFor);
+    this.moving.group.add(this.vehicles.lights.mesh);
     this.below = new Instances(material, modelFor);
     this.particles = new Particles(this.shared);
     this.icons = new Icons(this.shared);
