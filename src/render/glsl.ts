@@ -1,3 +1,5 @@
+import { SIZE } from "../sim/grid.ts";
+
 /** Noise helpers shared by the shaders. */
 export const NOISE = /* glsl */ `
 float hash12(vec2 p) {
@@ -30,30 +32,30 @@ uniform float uTime;
 uniform float uPixel;
 uniform float uNight;
 uniform float uDusk;
-uniform vec3 uSky;
-/** What is left of the colour of the depths. */
-vec3 depthLight() { return 1.0 - vec3(0.3, 0.6, 0.64) * max(uNight, uDusk * 0.3); }
-/** The mirrored sky, with sun or moon on ripples that lean towards them. The steepest ones glitter. */
-vec3 mirrored(float lean, vec3 light) {
-  vec3 sheen = mix(uSky * 0.12, uSky * 0.1 + light * 0.42, smoothstep(-0.12, 0.28, lean));
-  return sheen * (uDusk * 0.3 + uNight * 0.06) + light * smoothstep(0.13, 0.25 + uPixel, lean) * (uDusk * 0.3 + uNight * 0.45);
+/** Darkens the depths and lights the ripples that lean towards a low sun or the moon. The steepest ones glitter. */
+vec3 waterLight(vec3 water, float lean) {
+  float moon = uNight * (1.0 - uDusk);
+  float sheen = smoothstep(-0.12, 0.28, lean);
+  float glitter = smoothstep(0.15, 0.27 + uPixel, lean);
+  water *= 1.0 - vec3(0.3, 0.6, 0.64) * max(moon, uDusk * 0.35);
+  return water + vec3(1.0, 0.58, 0.28) * uDusk * (sheen * 0.44 + glitter * 2.4) + moon * (sheen * 0.08 + glitter * 1.4);
 }
-/** Street lamps in the ripples: broken streaks that start below the lamp and reach towards the viewer. */
-vec3 lampStreaks(vec2 at, float ripple) {
-  vec3 light = vec3(0.0);
+/** The street lamp in the ripples: a broken streak that starts below the lamp and reaches towards the viewer. */
+vec3 lampStreak(vec2 at, float ripple) {
   float near = 1.0 - smoothstep(0.03, 0.08, uPixel);
-  if (uNight * near == 0.0) return light;
+  if (uNight * near == 0.0) return vec3(0.0);
   vec2 viewer = normalize(vec2(viewMatrix[0].z, viewMatrix[2].z));
   mat2 turn = mat2(viewer.y, viewer.x, -viewer.x, viewer.y);
-  vec2 p = turn * at;
-  float dash = vnoise(p * vec2(5.0, 21.0) + vec2(ripple, -uTime * 1.6));
-  p.x += (dash - 0.5) * 0.09 + (ripple - 0.5) * 0.06;
+  // Distance aside of the closest lamp behind this point, distance in front of it, and its place in the order.
+  vec3 found = vec3(1.0, 0.0, 0.0);
   for (int i = 0; i < 9; i++) {
-    ivec2 cell = ivec2(at - viewer * 1.1) + ivec2(i % 3, i / 3) - 1;
-    vec4 lamp = texelFetch(tLamp, cell, 0);
-    vec2 d = p - turn * (vec2(cell) + lamp.xy);
-    float width = 0.04 + 0.025 * d.y;
-    if (lamp.x > 0.0 && d.y > 0.2) light += streetLamp(lamp.z) * exp(-d.x * d.x / (width * width)) * smoothstep(0.2, 0.55, d.y) * (1.0 - smoothstep(0.6, 2.2, d.y));
+    ivec2 cell = ivec2(floor(at - viewer * 1.1)) + ivec2(i % 3, i / 3) - 1;
+    vec4 lamp = cell == clamp(cell, 0, ${SIZE - 1}) ? texelFetch(tLamp, cell, 0) : vec4(0.0);
+    vec2 d = turn * (at - vec2(cell) - lamp.xy);
+    if (lamp.x > 0.0 && d.y > 0.2 && d.y < 2.4 && abs(d.x) < abs(found.x)) found = vec3(d, lamp.z);
   }
-  return light * near * smoothstep(0.2, 0.62, dash);
+  float dash = vnoise(found.xy * vec2(5.0, 21.0) + vec2(ripple + found.z * 99.0, -uTime * 1.6));
+  float aside = (found.x + (dash - 0.5) * 0.09 + (ripple - 0.5) * 0.06) / (0.035 + 0.025 * found.y);
+  float fade = smoothstep(0.2, 0.55, found.y) * (1.0 - smoothstep(0.8, 2.4, found.y)) * smoothstep(0.2, 0.62, dash);
+  return streetLamp(found.z) * exp(-aside * aside) * fade * near;
 }`;

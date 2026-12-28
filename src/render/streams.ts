@@ -329,6 +329,7 @@ vFade = vec2(fade, 1.0 - smoothstep(0.0, 0.24, position.y - ${WATER_Y.toFixed(4)
       .replace(
         "#include <common>",
         /* glsl */ `#include <common>
+uniform vec3 uSky;
 varying vec4 vFlow;
 varying vec2 vFade;
 varying vec2 vAt;
@@ -362,23 +363,24 @@ float light = current * 0.5 + ripple * 0.4 + spray * 0.1;
 vec3 water = mix(vec3(0.027, 0.23, 0.32), vec3(0.09, 0.48, 0.47),
                  smoothstep(0.09, 1.04, light + edge * 0.16 + eddy * 0.18));
 water *= 1.0 - 0.17 * smoothstep(0.77, 1.0, edge);
-water = mix(water, uSky * 0.72, smoothstep(0.57, 0.84, light) * 0.29) * depthLight();
-float lean = (current - 0.5) * 0.1;
+water = mix(water, uSky * 0.72, smoothstep(0.57, 0.84, light) * 0.29);
+float lean = 0.0;
 #if NUM_DIR_LIGHTS > 0
   // Sample a fixed fraction of a ripple towards the sun, independent of pixel density.
   vec2 sun = mat2(dFdx(wave), dFdy(wave)) * directionalLights[0].direction.xy;
   float facing = ripple - vnoise(wave + sun * (0.28 / max(length(sun), 0.0001)));
-  lean += facing * detail * 0.2;
+  lean = facing * detail * 0.8;
   float glint = smoothstep(0.71, 0.99, light + facing * 0.8);
   water += glint * detail * (1.0 - uNight * 0.65) * (0.15 + rough * 0.26);
 #endif
-water = mix(water, vec3(0.14, 0.5, 0.47) * depthLight(), vFade.y * 0.87);
+water = mix(water, vec3(0.14, 0.5, 0.47), vFade.y * 0.87);
 
 // A pale wash below the lips, with white cores that gather and disperse in the current.
 float boil = vnoise(vec2(across * 2.8 + eddy, along * 4.3 + current * 1.5));
 float churn = smoothstep(0.09, 1.0, rough * (0.7 + boil * 0.6));
 float plume = current * 0.23 + ripple * 0.35 + spray * 0.42 + eddy * 0.13;
 water = mix(water, vec3(0.18, 0.63, 0.65), churn * smoothstep(0.22, 0.66, plume) * 0.63);
+water = waterLight(water, lean);
 float froth = smoothstep(0.49, 0.74, plume + boil * 0.074) * churn;
 // Scatter bubbles along the plumes. Skew and bend their cells to avoid rows in the slower water.
 vec2 bubbles = turn * (p * vec2(4.6, 20.0) + vec2(spray, ripple) * 0.62);
@@ -397,7 +399,7 @@ vec3 sand = vec3(0.42, 0.36, 0.24) * (0.85 + 0.3 * grain);
 vec3 rock = vec3(0.235, 0.225, 0.205) * (0.7 + 0.75 * grain);
 vec3 bank = mix(sand, rock, smoothstep(0.1, 0.6, rough));
 float shore = (1.0 - smoothstep(1.05, 1.55, edge + (grain - 0.5) * 0.25)) * mix(0.75, 1.0, rough);
-totalEmissiveRadiance += wet * (mirrored(lean, directionalLights[0].color * cloudShade(vAt)) + lampStreaks(vAt, ripple));
+totalEmissiveRadiance += wet * lampStreak(vAt, ripple);
 diffuseColor = vec4(mix(bank, water, wet), max(wet, shore) * vFade.x);`,
       );
   };
