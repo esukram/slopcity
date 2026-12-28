@@ -57,7 +57,7 @@ interface Buffers {
   position: number[];
   normal: number[];
   color: number[];
-  /** Window column, window row, facade style, share of the instance tint. Foliage: bend, rhythm, style, share. */
+  /** Window column, window row, facade style, share of the tint. Foliage: bend, 100 * foot + rhythm, style, share. */
   wall: number[];
 }
 
@@ -155,7 +155,8 @@ export class ModelBuilder {
       this.out.color.push(rgb[0] * shade[i], rgb[1] * shade[i], rgb[2] * shade[i]);
       // Crowns bend like a rod that is fixed at the foot of the trunk.
       const u = sway ? sway.give * (points[i][1] - sway.foot) ** 2 : uv[i * 2];
-      this.out.wall.push(u, sway?.rhythm ?? uv[i * 2 + 1], paint.facade ?? 0, paint.tint ? 1 : 0);
+      const v = sway ? Math.round(sway.foot * 100) + (((sway.rhythm % 1) + 1) % 1) : uv[i * 2 + 1];
+      this.out.wall.push(u, v, paint.facade ?? 0, paint.tint ? 1 : 0);
       if (this.out === this.main) this.top = Math.max(this.top, points[i][1]);
     }
   }
