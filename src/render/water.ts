@@ -121,7 +121,7 @@ if (detail > 0.001) {
   water = waterLight(water, mix(CALM, facing, detail), cloudShade(q).g);
   float glint = smoothstep(0.14, 0.23 + uPixel, facing) * (0.25 + fleck * 0.75);
   glint += 0.065 * smoothstep(0.38, 1.32, wave + ripple * 0.38 + (fleck - 0.5) * 0.25);
-  glint *= cloudShade(q).g;
+  glint *= cloudShade(q).g * (1.0 - uDusk);
   water += mix(vec3(0.72, 0.7, 0.62), vec3(0.42, 0.58, 0.76), uNight * uNight) * glint * strength;
 #endif
 
@@ -241,7 +241,7 @@ float swell = vnoise(q * 1.4 + uTime * vec2(0.3, 0.2)) * 0.6 + vnoise(q * 4.0 - 
 vec3 water = mix(vec3(0.15, 0.3, 0.3), vec3(0.25, 0.4, 0.38), swell);
 float ripple = vnoise(q * mat2(0.94, 0.34, -0.34, 0.94) * vec2(10.0, 5.0) + uTime * vec2(1.8, 0.5)) - 0.5;
 water = mix(water, uSky * 0.55, smoothstep(0.55, 0.8, swell) * 0.35);
-water = waterLight(water, (swell - 0.5) * 0.2 + ripple * 0.3 * (1.0 - smoothstep(0.02, 0.08, uPixel)), cloudShade(q).g);
+water = waterLight(water, mix((swell - 0.5) * 0.2 + ripple * 0.3, CALM, smoothstep(0.02, 0.08, uPixel)), cloudShade(q).g);
 water = mix(water, vec3(0.8, 0.86, 0.84), smoothstep(0.3, 0.16, reach) * 0.55);
 totalEmissiveRadiance += lampStreaks(q, ripple + 0.5);
 diffuseColor = vec4(water, 0.86 * smoothstep(0.02, 0.16, reach));`,

@@ -40,7 +40,7 @@ vec3 waterLight(vec3 water, float lean, float direct) {
   float moon = uNight * (1.0 - uDusk);
   float sheen = smoothstep(-0.05, 0.33, lean);
   float glitter = smoothstep(0.16, 0.28 + uPixel, lean) * direct;
-  water *= 1.0 - vec3(0.3, 0.6, 0.64) * max(moon, uDusk * 0.35);
+  water *= 1.0 - vec3(0.3, 0.6, 0.64) * mix(uDusk * 0.35, 1.0, moon);
   vec3 sun = vec3(1.6, 0.94, 0.74) * sheen * sheen + vec3(2.0, 1.16, 0.56) * glitter;
   return water + uDusk * sun + moon * (sheen * sheen * 0.35 + glitter * 1.4);
 }
