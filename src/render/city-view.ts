@@ -20,6 +20,7 @@ import {
 } from "../sim/city.ts";
 import { DX, DY, E, inMap, N, NEXT, S, SEA_LEVEL, SIZE, TILES, tileAt, vertexAt, W, xOf, yOf } from "../sim/grid.ts";
 import { plainLinks, rampDirection, surfaceLinks } from "../sim/links.ts";
+import { hash2 } from "../sim/rng.ts";
 import { highest, isFlat, isWet, lowest, slopeDirection, surfaceHeight } from "../sim/terrain.ts";
 import { nearestRoad } from "../sim/traffic.ts";
 import { createBuildingMaterial, createBuildingShadow } from "./building-material.ts";
@@ -81,6 +82,7 @@ export class CityView {
   private city: City | null = null;
   private chimneys: { x: number; y: number; z: number; kind: "smoke" | "steam"; size: number }[] = [];
   private turbines: { x: number; y: number; z: number; speed: number }[] = [];
+  private lamps: Instance[] = [];
   private readonly fires: { x: number; y: number; z: number; radius: number }[] = [];
   private marks: Marks = { tiles: [], refused: [] };
   private overlay: OverlayKey = "none";
@@ -213,6 +215,7 @@ export class CityView {
     }
     this.streams.update(c.height, c.stream);
     this.syncNetworks(c);
+    this.syncLamps(c);
     this.syncGround();
     this.syncBuildings(c);
     if (withTrees) this.trees.update(c, this.streams.stones);
@@ -265,7 +268,6 @@ export class CityView {
       if (c.rubble[t]) flags |= GroundFlag.rubble;
       if (c.building[t]) flags |= GroundFlag.built;
       if (bridge) flags |= GroundFlag.bridge;
-      if (c.power[t] !== 1 && this.maps.road[t]) flags |= GroundFlag.lamps;
       if (c.water[t] !== 2) flags |= GroundFlag.pipeDry;
       if (c.flooded[t]) flags |= GroundFlag.flooded;
       info[t * 4] = c.zone[t];
@@ -279,6 +281,34 @@ export class CityView {
     this.tiles.net.needsUpdate = true;
     this.tiles.ground.needsUpdate = true;
     this.tiles.overlay.needsUpdate = true;
+  }
+
+  /** Places a lamp on every second tile of normal roads. Post, head and pool of light all follow from this. */
+  private syncLamps(c: City): void {
+    const heads = bytesOf(this.tiles.lamp).fill(0);
+    this.lamps = [];
+    for (let t = 0; t < TILES; t++) {
+      const tx = xOf(t);
+      const ty = yOf(t);
+      if ((c.surface[t] & ~LINE) !== ROAD || (tx + ty) % 2 === 0) continue;
+      const links = this.maps.road[t] & 15;
+      // On a bend the post stands at the outer kerb and on a crossing at the south-west corner. Everywhere else it takes
+      // a kerb without a side street, north or west if possible, because utility poles stand in the south and east.
+      const corner = [N | E, E | S, S | W, W | N, N | E | S | W].includes(links);
+      const d = [0, 3, 2, 1].find((d) => !(links & (1 << d))) ?? 0;
+      const ux = corner ? (links & E ? -Math.SQRT1_2 : Math.SQRT1_2) : DX[d];
+      const uz = corner ? (links & N ? Math.SQRT1_2 : -Math.SQRT1_2) : DY[d];
+      const shift = links === 15 ? 0.14 : corner ? 0.5 - Math.SQRT1_2 : 0;
+      const x = 0.5 + ux * shift;
+      const z = 0.5 + uz * shift;
+      const powered = c.power[t] === 1 ? 0 : 1;
+      const order = Math.floor(256 * hash2(tx, ty, 8));
+      if (powered) heads.set([255 * (x + 0.196 * ux), 255 * (z + 0.196 * uz), order], t * 4);
+      const at = { x: tx + x, y: surfaceHeight(c.height, tx + x, ty + z) * STEP, z: ty + z, turn: Math.atan2(ux, uz) };
+      const tilt = slopeTilt(slopeDirection(c.height, tx, ty));
+      this.lamps.push({ ...at, tilt, tint: WHITE, seed: order / 255, powered, abandoned: 0, occupancy: 0 });
+    }
+    this.tiles.lamp.needsUpdate = true;
   }
 
   private syncBuildings(c: City): void {
@@ -317,6 +347,7 @@ export class CityView {
         });
       }
     }
+    for (const lamp of this.lamps) out.add("streetlight", lamp);
     for (const b of activeBuildings(c)) this.addBuilding(c, b, out, icons, burning.has(b.id));
     this.flood.update(c.flooded, c.height);
     out.end();
@@ -460,7 +491,6 @@ export class CityView {
         turn: (-d * Math.PI) / 2,
       });
     }
-    const road = this.maps.road[t] & 15;
     const up = this.maps.ramp[t] - 1;
     if (up >= 0)
       out.add("slip", { ...plain, x, y: ground, z, turn: [Math.PI / 2, 0, -Math.PI / 2, Math.PI][up], tilt });
@@ -489,9 +519,6 @@ export class CityView {
           tilt: d === 1 ? [rise, 0] : [0, rise],
         });
       }
-    } else if (s === ROAD && (road === (E | W) || road === (N | S)) && (tx + ty) % 3 === 0) {
-      const turn = (road & E ? 0 : Math.PI / 2) + ((tx + ty) % 2) * Math.PI;
-      out.add("streetlight", { ...plain, x, y: ground, z, turn, tilt, powered: c.power[t] === 1 ? 0 : 1 });
     }
   }
 

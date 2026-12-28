@@ -298,8 +298,8 @@ export const structures: Record<string, (v: number) => Builder> = {
     const b = new ModelBuilder();
     b.slab(0, 0.331, 0.03, 0.03, 0, 0.417, C.steelDark);
     b.slab(0, 0.266, 0.025, 0.144, 0.4, 0.019, C.steelDark);
-    b.box({ z: 0.196, y: 0.376, w: 0.058, d: 0.096, h: 0.035, wall: { color: 0xffe6af, facade: Facade.lamp } });
-    b.slab(0, 0.196, 0.064, 0.1, 0.411, 0.018, C.steel);
+    const wall = { color: 0xffe6af, facade: Facade.streetLamp };
+    b.box({ z: 0.196, y: 0.374, w: 0.062, d: 0.1, h: 0.05, wall, roof: C.steel });
     return b;
   },
   rotor: () => {

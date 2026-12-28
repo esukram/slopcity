@@ -23,6 +23,7 @@ export const Facade = {
   paving: 11,
   lamp: 12,
   pool: 13,
+  streetLamp: 14,
 } as const;
 export type FacadeStyle = (typeof Facade)[keyof typeof Facade];
 

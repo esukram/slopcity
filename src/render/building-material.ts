@@ -1,7 +1,7 @@
 import { DoubleSide, MeshDepthMaterial, MeshLambertMaterial } from "three";
 import { Facade } from "../models/kit.ts";
 import { underClouds } from "./clouds.ts";
-import { NOISE } from "./glsl.ts";
+import { NOISE, STREET_LAMP } from "./glsl.ts";
 import type { SharedUniforms } from "./uniforms.ts";
 
 /** `windSway` gives the bend of a foliage vertex in model space, and in w how much a gust turns its leaves. */
@@ -108,7 +108,6 @@ vColor.rgb *= 1.0 + 0.3 * sway.w;`,
         "#include <common>",
         /* glsl */ `#include <common>
 uniform float uNight;
-uniform float uSinceNoon;
 uniform float uStir;
 uniform float uTime;
 uniform float uFlatten;
@@ -119,6 +118,7 @@ varying vec3 vTint;
 varying vec4 vState;
 flat varying vec2 vKey;
 ${NOISE}
+${STREET_LAMP}
 float band(float lo, float hi, float x, float w) {
   return smoothstep(lo - w, lo + w, x) * (1.0 - smoothstep(hi - w, hi + w, x));
 }
@@ -170,6 +170,8 @@ if (style == ${Facade.tiles}) {
   diffuseColor.rgb += detail*0.49*smoothstep(1.02,1.34,ripple);
 } else if (style == ${Facade.lamp}) {
   glow = vec3(1.0,0.65,0.29) * (1.7 * uNight * vState.y);
+} else if (style == ${Facade.streetLamp}) {
+  glow = streetLamp(vState.x) * vState.y * mix(1.15, 0.3, smoothstep(0.05, 0.14, uPixel));
 } else if (style == ${Facade.beacon}) {
   float phase = diffuseColor.r > diffuseColor.b ? 1.0 : -1.0;
   float pulse = smoothstep(-0.2, 0.95, phase * sin(uTime * 10.0));

@@ -2,7 +2,7 @@ import { MeshLambertMaterial } from "three";
 import { SEA_LEVEL, SIZE } from "../sim/grid.ts";
 import { underClouds } from "./clouds.ts";
 import { STEP } from "./constants.ts";
-import { NOISE } from "./glsl.ts";
+import { NOISE, STREET_LAMP } from "./glsl.ts";
 import type { TileTextures } from "./tile-textures.ts";
 import type { SharedUniforms } from "./uniforms.ts";
 
@@ -22,6 +22,7 @@ export function createGroundMaterial(shared: SharedUniforms, tiles: TileTextures
       tOverlay: { value: tiles.overlay },
       tShore: { value: tiles.shore },
       tCanopy: { value: tiles.canopy },
+      tLamp: { value: tiles.lamp },
     });
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -48,8 +49,8 @@ uniform sampler2D tGround;
 uniform sampler2D tOverlay;
 uniform sampler2D tShore;
 uniform sampler2D tCanopy;
+uniform sampler2D tLamp;
 uniform float uTime;
-uniform float uNight;
 uniform float uUnderground;
 uniform float uFlatten;
 uniform float uPixel;
@@ -58,6 +59,7 @@ flat varying vec2 vTile;
 varying vec3 vPos;
 varying vec3 vUp;
 ${NOISE}
+${STREET_LAMP}
 
 float seg(vec2 p, vec2 b) {
   float h = clamp(dot(p, b) / dot(b, b), 0.0, 1.0);
@@ -167,12 +169,17 @@ if (net.x > 0) {
     float zebra = mix(0.48, stripe(fract(across * 11.0),0.5,0.24), detail);
     if ((mask & arm) != 0) ground = mix(ground, paint, stripe(along, 0.42, 0.045) * zebra * inside(abs(across), 0.25) * 0.85);
   }
-  if ((info.y & 4) != 0) {
-    // Street lamps in the middle of each tile. The pattern repeats per tile, so it has no seams.
-    vec2 wave = 0.5 + 0.5 * cos(p * 6.2832);
-    float pool = 0.25 + 0.75 * wave.x * wave.y;
-    glow += vec3(1.0, 0.62, 0.3) * pool * uNight * 0.085 * inside(r.x, 0.36);
+  // Street lamps on this tile and around it. Their pools end within reach of these nine tiles, and melt into a line
+  // of the same brightness when the whole map is in view.
+  float far = smoothstep(0.05, 0.14, uPixel);
+  for (int i = 0; i < 9; i++) {
+    ivec2 side = ivec2(i % 3, i / 3) - 1;
+    vec4 lamp = texelFetch(tLamp, cell + side, 0);
+    vec2 d = p + 0.5 - vec2(side) - lamp.xy;
+    float reach = max(0.0, 1.0 - dot(d, d) / 1.5);
+    if (lamp.x > 0.0 && reach > 0.0) glow += streetLamp(lamp.z) * reach * mix(reach / (1.0 + 20.0 * dot(d, d)), 0.21, far);
   }
+  glow *= (0.2 + 0.5 * ground) * (1.0 - smoothstep(0.3, 0.5, r.x));
 }
 
 // Ballast and sleepers stop at a level crossing. The steel rails continue through the asphalt.
