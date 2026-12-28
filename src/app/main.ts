@@ -2,6 +2,7 @@ import { Music } from "../audio/music.ts";
 import { Sound, type SoundName } from "../audio/sound.ts";
 import { hasModel } from "../models/catalogue.ts";
 import { CityView } from "../render/city-view.ts";
+import type { OverlayKey } from "../render/overlays.ts";
 import { renderThumbnails } from "../render/thumbnails.ts";
 import { CATALOGUE } from "../sim/catalogue.ts";
 import { type City, centreOf, kindOf } from "../sim/city.ts";
@@ -18,6 +19,7 @@ import type { Panel } from "../ui/panel.ts";
 import { BudgetPanel } from "../ui/panels/budget.ts";
 import { CityPanel, HelpPanel, NewCityPanel, type Settings } from "../ui/panels/city.ts";
 import { AdvisorPanel, GraphPanel, NewsPanel, OrdinancePanel } from "../ui/panels/info.ts";
+import { PowerPanel } from "../ui/panels/power.ts";
 import { inspect, passengers } from "../ui/query.ts";
 import { Toolbar } from "../ui/toolbar.ts";
 import { QUERY, SIGN, type Tile, type Tool } from "../ui/tools.ts";
@@ -123,7 +125,17 @@ const jump = (x: number, y: number) => view.camera.centreOn(x + 0.5, y + 0.5);
 const budget = new BudgetPanel(session);
 const ordinances = new OrdinancePanel(session);
 const graphs = new GraphPanel(session);
-const advisors = new AdvisorPanel(session, (key) => minimap.show(key));
+/** Overlays belong to the surface, so this leaves the underground view first. */
+const showOverlay = (key: OverlayKey) => {
+  minimap.underground = false;
+  if (toolbar.tool.underground) {
+    toolbar.closeFlyout();
+    toolbar.select(QUERY);
+  }
+  minimap.show(key);
+};
+const advisors = new AdvisorPanel(session, showOverlay);
+const power = new PowerPanel(session, showOverlay, jump);
 const news = new NewsPanel(session, newsroom, jump);
 const help = new HelpPanel();
 const cityPanel = new CityPanel(session, {
@@ -132,7 +144,7 @@ const cityPanel = new CityPanel(session, {
   settings,
   onSettings: applySettings,
 });
-const panels: Panel[] = [budget, ordinances, graphs, advisors, news, help, cityPanel, newCity];
+const panels: Panel[] = [budget, power, ordinances, graphs, advisors, news, help, cityPanel, newCity];
 
 const closeBudget = budget.close.bind(budget);
 budget.close = () => {
@@ -143,6 +155,7 @@ budget.close = () => {
 
 const hud = new Hud(session, [
   { name: "Budget", icon: "budget", open: () => budget.toggle() },
+  { name: "Power", icon: "power", open: () => power.toggle() },
   { name: "Ordinances", icon: "rules", open: () => ordinances.toggle() },
   { name: "Advisors", icon: "people", open: () => advisors.toggle() },
   { name: "Newspaper", icon: "news", open: () => news.toggle() },
