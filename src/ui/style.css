@@ -605,6 +605,7 @@ input[type="number"] {
 }
 
 .card dl,
+.power-facts,
 .keys {
   display: grid;
   grid-template-columns: 1fr auto;
@@ -612,11 +613,13 @@ input[type="number"] {
   margin-top: 8px;
 }
 
-.card dt {
+.card dt,
+.power-facts dt {
   color: var(--quiet);
 }
 
-.card dd {
+.card dd,
+.power-facts dd {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
@@ -796,6 +799,39 @@ input[type="number"] {
 
 .advice .quiet {
   padding-left: 0;
+}
+
+.power-grid header,
+.power-idle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.power-idle .power-facts {
+  flex: 1;
+  margin-top: 0;
+}
+
+.power-load {
+  height: 8px;
+  margin-block: 4px;
+  background: var(--kerb);
+}
+
+.power-load i {
+  display: block;
+  height: 100%;
+  background: var(--grass);
+}
+
+.power-load .tight {
+  background: var(--lamp);
+}
+
+.power-load .short {
+  background: var(--signal);
 }
 
 .masthead {
