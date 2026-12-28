@@ -76,6 +76,7 @@ varying vec4 vWall;
 varying vec3 vLocal;
 varying vec3 vTint;
 varying vec4 vState;
+flat varying float vFace;
 ${SWAY}`,
       )
       .replace(
@@ -92,6 +93,8 @@ vWall = wall;
 vLocal = position;
 vTint = iTint;
 vState = iState;
+// A number for each wall of a model, also for the tiers of a tower.
+vFace = floor(dot(normal, 30.0 * position + vec3(110.0, 0.0, 230.0)) + 0.5);
 // Data overlays press the city flat so the ground stays readable.
 transformed.y *= 1.0 - 0.9 * uFlatten;
 transformed += sway.xyz;
@@ -111,6 +114,7 @@ varying vec4 vWall;
 varying vec3 vLocal;
 varying vec3 vTint;
 varying vec4 vState;
+flat varying float vFace;
 ${NOISE}
 float band(float lo, float hi, float x, float w) {
   return smoothstep(lo - w, lo + w, x) * (1.0 - smoothstep(hi - w, hi + w, x));
@@ -121,7 +125,7 @@ float evening(float seed, float late) {
   float early = fract(seed * 23.7) - 0.5;
   float hour = uSinceNoon + 0.7 * early;
   float dusk = clamp((hour - 5.9) / 1.3, 0.0, 1.0);
-  float dawn = 1.0 - clamp((hour - 17.4) / 1.6, 0.0, 1.0);
+  float dawn = 1.0 - clamp((hour - 17.7) / 1.4, 0.0, 1.0);
   return dusk * dawn * mix(1.0, late, smoothstep(10.8, 14.2, hour + 1.6 * early));
 }`,
       )
@@ -206,18 +210,18 @@ if (style == ${Facade.tiles}) {
   // A window is on while the share of its building exceeds its own level, so near and far agree.
   float late = style == 1 ? 0.4 : style == 5 ? 0.55 : 0.75;
   float share = 1.1 * lit * vState.w * evening(vState.x, late);
-  // The two visible walls of a building differ. Whole numbers keep the level even across a pane.
-  float side = step(abs(dFdx(vLocal.x)), abs(dFdx(vLocal.z)));
-  float own = hash12(cell + vec2(floor(vState.x * 97.0 + 0.5), 41.0 * side));
-  // Once a minute the level moves a little, within a third of a second. That switches a window now and then.
+  // Whole numbers keep the level even across a pane. The factor keeps walls from repeating each other.
+  float own = hash12(cell + 41.0 * vec2(floor(vState.x * 97.0 + 0.5), vFace));
+  // Every four minutes the level takes a quick step, which switches a window now and then.
   // uWind comes with the cloud shadows.
-  float beat = uWind / 60.0 + fract(own * 97.0);
-  float level = abs(2.0 * fract(own + (floor(beat) + smoothstep(0.0, 0.006, fract(beat))) / 240.0) - 1.0);
-  float on = mix(smoothstep(0.0, 0.005, share - level), share, far) * vState.y * (1.0 - vState.z);
+  float beat = uWind / 240.0 + fract(own * 97.0);
+  float level = abs(2.0 * fract(own + (floor(beat) + smoothstep(0.0, 0.0015, fract(beat))) / 60.0) - 1.0);
+  float edge = 0.004 * lit * vState.w + 1e-5;
+  float on = mix(smoothstep(0.0, edge, share - level), share, far) * vState.y * (1.0 - vState.z);
   // Lamplight takes the place of the sky in the pane, so it looks warm at dusk too.
   diffuseColor.rgb *= 1.0 - 0.7 * mask * on;
   vec3 lamp = mix(vec3(1.0, 0.62, 0.24), vec3(1.0, 0.86, 0.6), fract(r * 7.3));
-  if (style == 3 || style == 2) lamp = mix(lamp, vec3(0.8, 0.88, 1.0), 0.35);
+  if (style == 3 || style == 2) lamp = mix(lamp, vec3(0.8, 0.88, 1.0), 0.2);
   glow = lamp * mask * on * (0.85 + 0.15 * uNight) * (0.55 + 0.4 * fract(r * 31.7));
 }
 float grey = dot(diffuseColor.rgb, vec3(0.33));
