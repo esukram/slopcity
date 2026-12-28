@@ -1,5 +1,5 @@
 import { Color } from "three";
-import { DX, DY, NEXT, SIZE, TILES, xOf, yOf } from "../sim/grid.ts";
+import { DX, DY, inMap, NEXT, SIZE, TILES, tileAt, xOf, yOf } from "../sim/grid.ts";
 import type { Instances } from "./instances.ts";
 import type { SharedUniforms } from "./uniforms.ts";
 import { VehicleLights } from "./vehicle-lights.ts";
@@ -116,7 +116,7 @@ export class Vehicles {
     const roll = Math.random();
     this.fleet.push({
       net,
-      model: onTracks(net) ? "train" : roll < 0.8 ? "car" : roll < 0.95 ? "truck" : "coach",
+      model: onTracks(net) ? "carriage" : roll < 0.8 ? "car" : roll < 0.95 ? "truck" : "coach",
       tint: PAINT[Math.floor(Math.random() * PAINT.length)],
       tile,
       from: (to + 2) % 4,
@@ -201,18 +201,55 @@ export class Vehicles {
     }
     const x = xOf(v.tile) + 0.5 + px - dy * lane;
     const z = yOf(v.tile) + 0.5 + py + dx * lane;
+    if (onTracks(v.net)) {
+      this.drawTrain(v, maps, out, x, z, dx, dy);
+      return;
+    }
     const y = maps.surface(v.net, v.tile, x, z) + (v.climb === 0 ? 0 : RAMP_RISE * (v.climb === 1 ? s : 1 - s));
     const ahead = maps.surface(v.net, v.tile, x + dx * 0.08, z + dy * 0.08);
     const rise = v.climb === 0 ? (ahead - y) / 0.08 : v.climb * RAMP_RISE;
-    if (!onTracks(v.net)) this.lights.add(v, maps, x, y, z, dx, rise, dy);
+    this.lights.add(v, maps, x, y, z, dx, rise, dy);
+    this.place(v, out, x, y, z, dx, dy, rise);
+  }
+
+  /** Two cars. Each rests on the track below its own wheels, so that a train bends over a bridge. */
+  private drawTrain(v: Vehicle, maps: NetworkMaps, out: Instances, x: number, z: number, dx: number, dz: number): void {
+    // Drawn larger below ground, where nothing else competes with them.
+    const scale = v.net === "subway" ? 1.5 : 1;
+    const track = (at: number) => {
+      const px = x + dx * at;
+      const pz = z + dz * at;
+      const [tx, tz] = [Math.floor(px), Math.floor(pz)];
+      return maps.surface(v.net, inMap(tx, tz) ? tileAt(tx, tz) : v.tile, px, pz);
+    };
+    const axle = 0.156 * scale;
+    for (const at of [-0.26 * scale, 0.26 * scale]) {
+      const front = track(at + axle);
+      const rear = track(at - axle);
+      // On a crest the track rises between the axles.
+      const y = Math.max((front + rear) / 2, track(at));
+      this.place(v, out, x + dx * at, y, z + dz * at, dx, dz, (front - rear) / (2 * axle), scale);
+    }
+  }
+
+  private place(
+    v: Vehicle,
+    out: Instances,
+    x: number,
+    y: number,
+    z: number,
+    dx: number,
+    dz: number,
+    rise: number,
+    scale = 1,
+  ): void {
     out.add(v.model, {
       x,
       y,
       z,
-      turn: Math.atan2(-dy, dx),
-      tilt: [dx * rise, dy * rise],
-      // Drawn larger below ground, where nothing else competes with them.
-      scale: v.net === "subway" ? 1.5 : 1,
+      turn: Math.atan2(-dz, dx),
+      tilt: [dx * rise, dz * rise],
+      scale,
       tint: v.tint,
       seed: v.seed,
       powered: 1,

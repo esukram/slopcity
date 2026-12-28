@@ -1,8 +1,10 @@
 import { Color, PCFShadowMap, Scene, Vector3, WebGLRenderer } from "three";
 import { modelFor, shapeOf } from "../models/catalogue.ts";
 import { SCHEMES } from "../models/palette.ts";
+import { CAMBER, deckSag } from "../models/structures.ts";
 import {
   type Actor,
+  AXIS_EW,
   activeBuildings,
   BRIDGE,
   type Building,
@@ -71,6 +73,8 @@ export class CityView {
   private readonly flood: Flood;
   private readonly light: Daylight;
   private readonly buildings: Instances;
+  /** Decks, ramps and piers. They keep their height in data overlays, like the traffic they carry. */
+  private readonly works: Instances;
   private readonly trees: Forest;
   private readonly moving: Instances;
   private readonly below: Instances;
@@ -107,6 +111,7 @@ export class CityView {
     this.flood = new Flood(this.shared, this.tiles);
     this.light = new Daylight(this.shared);
     this.buildings = new Instances(material, modelFor, undefined, shadow);
+    this.works = new Instances(createBuildingMaterial(this.shared, true), modelFor, undefined, shadow);
     this.trees = new Forest(material, shadow, this.tiles.canopy);
     this.moving = new Instances(material, modelFor, undefined, shadow);
     this.moving.group.add(this.vehicles.lights.mesh);
@@ -121,6 +126,7 @@ export class CityView {
       this.flood.mesh,
       this.light.group,
       this.buildings.group,
+      this.works.group,
       this.trees.group,
       this.moving.group,
       this.tornado.group,
@@ -250,7 +256,7 @@ export class CityView {
       this.maps.highway[t] = s & HIGHWAY ? surfaceLinks(c, t, HIGHWAY) | PRESENT : 0;
       this.maps.ramp[t] = rampDirection(c, t) + 1;
       this.maps.subway[t] = c.under[t] & SUBWAY ? plainLinks(c.under, t, SUBWAY) | PRESENT : 0;
-      this.deck[t] = s & BRIDGE ? bridgeHeight(c, t) * STEP : Number.NaN;
+      this.deck[t] = s & BRIDGE ? bridgeHeight(c, t) * STEP + (s & HIGHWAY ? 0 : CAMBER) : Number.NaN;
     }
   }
 
@@ -287,6 +293,7 @@ export class CityView {
   private syncBuildings(c: City): void {
     const out = this.buildings;
     out.begin();
+    this.works.begin();
     this.chimneys = [];
     this.turbines = [];
     const icons: { x: number; y: number; z: number; kind: IconKind }[] = [];
@@ -323,6 +330,7 @@ export class CityView {
     for (const b of activeBuildings(c)) this.addBuilding(c, b, out, icons, burning.has(b.id));
     this.flood.update(c.flooded, c.height);
     out.end();
+    this.works.end();
     for (const a of c.emergency?.actors ?? []) {
       if (a.kind !== "fireCrew" && a.kind !== "policeCrew") continue;
       const { x, y, z } = this.crewPost(c, a);
@@ -442,17 +450,18 @@ export class CityView {
     const tilt = slopeTilt(slope);
     if (s & BRIDGE) {
       const y = this.deck[t];
-      const ew = (this.linksOf(t) & (E | W)) !== 0;
+      const ew = (s & AXIS_EW) !== 0;
       const turn = ew ? 0 : Math.PI / 2;
       const foot = lowest(c.height, tx, ty) * STEP - 0.1;
-      if (s & HIGHWAY) out.add(this.highwayModel(t), { ...plain, x, y, z });
-      else out.add(`deck:${s & RAIL ? 1 : 0}`, { ...plain, x, y, z, turn });
+      if (s & HIGHWAY) this.works.add(this.highwayModel(t), { ...plain, x, y, z });
+      else this.works.add(`deck:${(s & RAIL ? 1 : 0) | (bridgeEnds(c, t) << 1)}`, { ...plain, x, y, z, turn });
       const top = s & HIGHWAY ? y + 0.24 : y - 0.08;
       if ((ew ? tx : ty) % 2 === 0)
-        out.add("pier", { ...plain, x, y: foot, z, turn, tall: Math.max(0.05, top - foot) });
+        this.works.add("pier", { ...plain, x, y: foot, z, turn, tall: Math.max(0.05, top - foot) });
     } else if (s & HIGHWAY && !(s & TUNNEL)) {
-      out.add(this.highwayModel(t), { ...plain, x, y: ground, z, tilt });
-      if ((tx + ty) % 2 === 0 && !(s & (ROAD | RAIL))) out.add("pier", { ...plain, x, y: ground - 0.1, z, tall: 0.34 });
+      this.works.add(this.highwayModel(t), { ...plain, x, y: ground, z, tilt });
+      if ((tx + ty) % 2 === 0 && !(s & (ROAD | RAIL)))
+        this.works.add("pier", { ...plain, x, y: ground - 0.1, z, tall: 0.34 });
     }
     if (s & TUNNEL && slope) {
       // The portal model has the hill to the north.
@@ -468,7 +477,7 @@ export class CityView {
     const road = this.maps.road[t] & 15;
     const up = this.maps.ramp[t] - 1;
     if (up >= 0)
-      out.add("slip", { ...plain, x, y: ground, z, turn: [Math.PI / 2, 0, -Math.PI / 2, Math.PI][up], tilt });
+      this.works.add("slip", { ...plain, x, y: ground, z, turn: [Math.PI / 2, 0, -Math.PI / 2, Math.PI][up], tilt });
     if (s & LINE) {
       if (this.spanOver(c, t)) return;
       const links = plainLinks(c.surface, t, LINE);
@@ -538,7 +547,10 @@ export class CityView {
     if (net === "subway") return surfaceHeight(c.height, x, y) * STEP + 0.02;
     const deck = this.deck[tile];
     const base = Number.isNaN(deck) ? surfaceHeight(c.height, x, y) * STEP : deck;
-    return base + (net === "highway" ? DECK : 0);
+    if (net === "highway") return base + DECK;
+    if (Number.isNaN(deck)) return base;
+    const along = c.surface[tile] & AXIS_EW ? x - xOf(tile) - 0.5 : yOf(tile) + 0.5 - y;
+    return base - deckSag(along, bridgeEnds(c, tile));
   }
 
   /** Draws one frame. `hour` is the cosmetic time of day, `running` animates the city. */
@@ -565,6 +577,7 @@ export class CityView {
     u.uClouds.value += ((plan ? 0 : 1 - u.uNight.value ** 3) - u.uClouds.value) * ease;
     const surface = u.uUnderground.value < 0.5;
     this.buildings.group.visible = surface;
+    this.works.group.visible = surface;
     this.streams.mesh.visible = surface;
     this.flood.mesh.visible = surface;
     this.trees.group.visible = surface && u.uFlatten.value < 0.5;
@@ -725,7 +738,14 @@ function slopeTilt(slope: number): [number, number] {
   return [0, 0];
 }
 
-/** Deck height of a bridge: the level of the bank it starts from. */
+/** Which ends of a bridge tile lie on a bank: 1 in the west or south, 2 in the east or north. */
+function bridgeEnds(c: City, tile: number): number {
+  const [low, high] = c.surface[tile] & AXIS_EW ? [3, 1] : [2, 0];
+  const onBank = (d: number) => c.surface[NEXT[tile * 4 + d]] !== c.surface[tile];
+  return (onBank(low) ? 1 : 0) | (onBank(high) ? 2 : 0);
+}
+
+/** Level of the bank that a bridge starts from. */
 function bridgeHeight(c: City, tile: number): number {
   const net = c.surface[tile] & NETWORKS;
   const mask = surfaceLinks(c, tile, net);

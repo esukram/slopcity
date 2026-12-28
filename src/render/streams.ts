@@ -303,7 +303,7 @@ function createStreamMaterial(shared: SharedUniforms): MeshLambertMaterial {
     transparent: true,
     depthWrite: false,
     polygonOffset: true,
-    polygonOffsetFactor: -2,
+    // No slope factor: it grows as the view zooms out, until distant rivers cover the bridges.
     polygonOffsetUnits: -2,
   });
   material.onBeforeCompile = (shader) => {
