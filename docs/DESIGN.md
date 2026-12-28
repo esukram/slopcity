@@ -138,7 +138,8 @@ values, so nothing is gained by changing them for a single day.
   ground.
 - **Bridges:** a straight run over tiles that are wet or carry a stream. Both ends are neither, lie at equal height, and are
   flat or a straight slope along the axis. The deck has that height, and no spanned corner is above it. One bridge
-  per tile. The view arches road and rail decks from the banks, so that they clear a river on level ground. Power lines only need dry land at both ends of the drag; they hang above the water.
+  per tile. The view arches road and rail decks from the banks, so that they clear a river on level ground.
+  Power lines only need dry land at both ends of the drag; they hang above the water.
 - **Tunnels:** a straight run between two straight slopes that face away from each other at equal base height.
   Every tile in between has its lowest corner at or above base + 1. Crossing a subway or another tunnel is refused.
 

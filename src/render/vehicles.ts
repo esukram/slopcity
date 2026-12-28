@@ -205,31 +205,45 @@ export class Vehicles {
       this.drawTrain(v, maps, out, x, z, dx, dy);
       return;
     }
-    const y = maps.surface(v.net, v.tile, x, z) + (v.climb === 0 ? 0 : RAMP_RISE * (v.climb === 1 ? s : 1 - s));
-    const ahead = maps.surface(v.net, v.tile, x + dx * 0.08, z + dy * 0.08);
-    const rise = v.climb === 0 ? (ahead - y) / 0.08 : v.climb * RAMP_RISE;
-    this.lights.add(v, maps, x, y, z, dx, rise, dy);
-    this.place(v, out, x, y, z, dx, dy, rise);
+    const { y, rise } = this.rest(v, maps, x, z, dx, dy, v.model === "car" ? 0.047 : 0.088);
+    const height = y + (v.climb === 0 ? 0 : RAMP_RISE * (v.climb === 1 ? s : 1 - s));
+    const grade = v.climb === 0 ? rise : v.climb * RAMP_RISE;
+    this.lights.add(v, maps, x, height, z, dx, grade, dy);
+    this.place(v, out, x, height, z, dx, dy, grade);
   }
 
-  /** Two cars. Each rests on the track below its own wheels, so that a train bends over a bridge. */
+  /** Two cars, so that a train bends over a bridge. */
   private drawTrain(v: Vehicle, maps: NetworkMaps, out: Instances, x: number, z: number, dx: number, dz: number): void {
     // Drawn larger below ground, where nothing else competes with them.
     const scale = v.net === "subway" ? 1.5 : 1;
-    const track = (at: number) => {
+    for (const at of [-0.26 * scale, 0.26 * scale]) {
+      const px = x + dx * at;
+      const pz = z + dz * at;
+      const { y, rise } = this.rest(v, maps, px, pz, dx, dz, 0.156 * scale);
+      this.place(v, out, px, y, pz, dx, dz, rise, scale);
+    }
+  }
+
+  /** Height and grade of a body that rests on two axles, `axle` before and behind its middle. */
+  private rest(
+    v: Vehicle,
+    maps: NetworkMaps,
+    x: number,
+    z: number,
+    dx: number,
+    dz: number,
+    axle: number,
+  ): { y: number; rise: number } {
+    const road = (at: number) => {
       const px = x + dx * at;
       const pz = z + dz * at;
       const [tx, tz] = [Math.floor(px), Math.floor(pz)];
       return maps.surface(v.net, inMap(tx, tz) ? tileAt(tx, tz) : v.tile, px, pz);
     };
-    const axle = 0.156 * scale;
-    for (const at of [-0.26 * scale, 0.26 * scale]) {
-      const front = track(at + axle);
-      const rear = track(at - axle);
-      // On a crest the track rises between the axles.
-      const y = Math.max((front + rear) / 2, track(at));
-      this.place(v, out, x + dx * at, y, z + dz * at, dx, dz, (front - rear) / (2 * axle), scale);
-    }
+    const front = road(axle);
+    const rear = road(-axle);
+    // On a crest the road rises between the axles.
+    return { y: Math.max((front + rear) / 2, road(0)), rise: (front - rear) / (2 * axle) };
   }
 
   private place(

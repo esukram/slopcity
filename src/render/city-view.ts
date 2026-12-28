@@ -747,19 +747,14 @@ function bridgeEnds(c: City, tile: number): number {
 
 /** Level of the bank that a bridge starts from. */
 function bridgeHeight(c: City, tile: number): number {
-  const net = c.surface[tile] & NETWORKS;
-  const mask = surfaceLinks(c, tile, net);
-  const d = mask & W ? 3 : mask & N ? 0 : mask & E ? 1 : 2;
+  const ew = (c.surface[tile] & AXIS_EW) !== 0;
   let t = tile;
   for (let i = 0; i < SIZE; i++) {
-    const n = NEXT[t * 4 + d];
+    const n = NEXT[t * 4 + (ew ? 3 : 0)];
     if (n < 0) break;
-    if (!(c.surface[n] & BRIDGE)) {
-      // The shared edge belongs to the bank.
-      const x = xOf(n);
-      const y = yOf(n);
-      return d === 3 ? c.height[vertexAt(x + 1, y)] : d === 0 ? c.height[vertexAt(x, y + 1)] : c.height[vertexAt(x, y)];
-    }
+    // The shared edge belongs to the bank.
+    if (c.surface[n] !== c.surface[tile])
+      return c.height[ew ? vertexAt(xOf(n) + 1, yOf(n)) : vertexAt(xOf(n), yOf(n) + 1)];
     t = n;
   }
   return highest(c.height, xOf(tile), yOf(tile));

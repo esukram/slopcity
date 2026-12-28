@@ -50,12 +50,14 @@ function scaffold(size: number): Builder {
 
 /** Height of a bridge over its banks. On level ground the river below would otherwise cover the deck. */
 export const CAMBER = 0.14;
+/** The ends stay this far above the bank, because a winding river can also reach below them. */
+const SILL = 0.015;
 
 /** How far the deck lies below its crest, for x from -0.5 to 0.5. Ends on a bank: 1 at -x, 2 at +x. */
 export function deckSag(x: number, ends: number): number {
   const reach = Math.min(ends & 1 ? 0.5 + x : 0.5, ends & 2 ? 0.5 - x : 0.5);
   const t = Math.max(0, reach * 2);
-  return CAMBER * (1 - t * t * (3 - 2 * t));
+  return (CAMBER - SILL) * (1 - t * t * (3 - 2 * t));
 }
 
 /** Bridge deck along x, one tile long. The origin is at the crest, from where the deck falls to its banks. */
@@ -74,7 +76,7 @@ function deck(kind: "road" | "rail", ends: number): Builder {
       b.quad([r, yr, rear], [l, yl, rear], [l, yl + h, rear], [r, yr + h, rear], plain(color), 0, 0, 0.8, 1.04);
       b.quad([l, yl + h, front], [r, yr + h, front], [r, yr + h, rear], [l, yl + h, rear], plain(top));
     }
-    const foot = y - CAMBER;
+    const foot = y - deckSag(0.5, 2);
     const cap = (x: number, a: number, c: number) =>
       b.quad([x, foot, a], [x, foot, c], [x, foot + h, c], [x, foot + h, a], plain(color));
     if (ends & 1) cap(-0.5, rear, front);
