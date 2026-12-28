@@ -1,5 +1,5 @@
 import { BufferAttribute, BufferGeometry, Mesh, MeshLambertMaterial } from "three";
-import { NEXT, SEA_LEVEL, SIZE, TILES, xOf, yOf } from "../sim/grid.ts";
+import { clamp, NEXT, SEA_LEVEL, SIZE, TILES, xOf, yOf } from "../sim/grid.ts";
 import { hash2 } from "../sim/rng.ts";
 import { highest, isWet, surfaceHeight } from "../sim/terrain.ts";
 import { STEP, WATER_Y } from "./constants.ts";
@@ -170,7 +170,8 @@ export class Streams {
     this.mesh = new Mesh(new BufferGeometry(), createStreamMaterial(shared));
     this.mesh.receiveShadow = true;
     this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = 0.5;
+    // Let the last ripples fade over the sea (order 1) before the flood layer.
+    this.mesh.renderOrder = 1.5;
   }
 
   /** Rebuilds the ribbons if the land or the streams have changed. */
@@ -208,7 +209,11 @@ export class Streams {
       surfaceHeight(height, Math.min(SIZE - 0.001, Math.max(0, x)), Math.min(SIZE - 0.001, Math.max(0, z)));
     const total = (points.length - 1) * DETAIL;
     const first = position.length / 3;
-    let foam = 0;
+    let [lastX, lastZ] = points[0];
+    const seed = Math.floor(lastX) + SIZE * Math.floor(lastZ);
+    let lastSurface = land(lastX, lastZ) * STEP;
+    let travel = 0;
+    let bend = 0;
     let rough = 0;
     let before = Number.NaN;
     for (let s = 0; s <= total; s++) {
@@ -222,30 +227,53 @@ export class Streams {
       dx /= l;
       dz /= l;
 
-      // Water stands level behind each ledge and then drops to the next one.
-      const y = (Math.ceil(land(x, z) * LEDGES - 0.02) / LEDGES) * STEP;
+      // Round the lip of each shelf and thin the water towards the banks.
+      const level = land(x, z);
+      const bed = level * STEP;
+      const ledge = Math.ceil(level * LEDGES - 0.02);
+      const y = (ledge / LEDGES) * STEP;
+      const clearance = y - bed;
+      const lip = hash2(ledge, seed, 9);
+      const lift = Math.min(clearance, (STEP / LEDGES - clearance) * (0.3 + 0.38 * lip));
       const drop = before - y;
-      foam = drop > 0.02 ? 1 : foam * 0.7;
-      rough = drop > 0.02 ? 1 : rough * 0.93;
+
+      // Each lip feeds a short wake. The submerged bed can't stir up the flat sea.
+      const surface = Math.max(bed + lift, WATER_Y);
+      const fall = Math.max(0, lastSurface - surface) * clamp((surface - WATER_Y) / 0.18, 0, 1);
+      const distance = Math.hypot(x - lastX, z - lastZ);
+      const decay = Math.exp(-distance * (2.9 + 3.8 * hash2(ledge, seed, 7)));
+      const upstream = rough;
+      rough = Math.min(1, rough * decay + fall * (4.1 + 4.4 * lip));
+      // Integrate travel time so a single moving pattern speeds up over falls and slows in pools.
+      travel += distance / (0.32 + 0.72 * Math.sqrt(rough));
+      lastX = x;
+      lastZ = z;
+      lastSurface = surface;
       before = y;
 
       const along = s / DETAIL;
       const volume = drained[i] * (1 - t) + drained[i + 1] * t;
-      // A spring starts as a trickle.
+      // A spring starts as a trickle. Fan out over the sea and lose the banks first.
       const start = Math.min(1, 0.2 + along * 0.4);
-      const half = (0.2 + 0.1 * Math.min(1, volume / 70)) * start;
-      const end = joins ? Math.min(1, (total - s) / (DETAIL * 0.6)) : 1;
-      const sea = Math.min(1, Math.max(0, (y - WATER_Y + 0.12) / 0.16));
+      const sea = clamp((WATER_Y - bed + 0.07) / 0.36, 0, 1);
+      const half = (0.2 + 0.1 * Math.min(1, volume / 70) + clamp(WATER_Y - bed, 0, 0.22)) * start;
+      const remaining = (total - s) / DETAIL;
+      const opacity = Math.min(1, along * 1.5, sea > 0 ? remaining / 0.6 : 1) * (1 - sea);
+      // Steer the current away from protruding stones, then let it return to midstream.
+      bend *= decay;
+      if (drop > 0.02 && y > WATER_Y) bend = clamp(bend + this.placeStones(x, z, dx, dz, half, s) * 1.6, -0.22, 0.22);
       for (const v of ACROSS) {
         const px = x - dz * half * v;
         const pz = z + dx * half * v;
-        const ground = land(px, pz) * STEP;
+        const ground = Math.max(land(px, pz) * STEP, WATER_Y);
         const isBank = Math.abs(v) > 1;
-        position.push(px, isBank ? ground + 0.006 : Math.max(y, ground) + 0.014, pz);
-        flow.push(along, v, foam, rough);
-        fade.push(Math.min(1, along * 1.5) * end * sea);
+        const depth = Math.max(0, surface - ground) * (1 - 0.88 * v * v);
+        position.push(px, ground + (isBank ? 0.006 : depth + 0.014), pz);
+        flow.push(along, v + bend * Math.max(0, 1 - v * v), travel, (upstream + rough) * 0.5);
+        // Carry the tributary across the receiving bank, tapering its own banks first.
+        const end = joins ? clamp((remaining - 0.08 - 0.12 * v * v) / 0.2, 0, 1) : 1;
+        fade.push(opacity * end * (Math.abs(v) >= 1 ? clamp((ground - WATER_Y) / 0.12, 0, 1) : 1));
       }
-      if (drop > 0.02 && y > WATER_Y) this.placeStones(x, z, dx, dz, half, s);
       if (s === 0) continue;
       const w = ACROSS.length;
       const row = first + s * w;
@@ -254,14 +282,18 @@ export class Streams {
     }
   }
 
-  private placeStones(x: number, z: number, dx: number, dz: number, half: number, salt: number): void {
+  private placeStones(x: number, z: number, dx: number, dz: number, half: number, salt: number): number {
     const key = Math.floor(x * 16) * 4096 + Math.floor(z * 16);
+    let bend = 0;
     for (const side of [-1, 1]) {
       const r = hash2(key, side, salt);
       if (r < 0.25) continue;
       const v = side * (half + 0.03 + 0.07 * hash2(key, side, 3));
-      this.stones.push({ x: x - dz * v, z: z + dx * v, size: 0.07 + 0.09 * hash2(key, side, 4), turn: r * 6 });
+      const size = 0.07 + 0.09 * hash2(key, side, 4);
+      this.stones.push({ x: x - dz * v, z: z + dx * v, size, turn: r * 6 });
+      bend += side * Math.max(0, half + size - Math.abs(v));
     }
+    return bend;
   }
 }
 
@@ -278,52 +310,91 @@ function createStreamMaterial(shared: SharedUniforms): MeshLambertMaterial {
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
-        "#include <common>\nattribute vec4 flow;\nattribute float fade;\nvarying vec4 vFlow;\nvarying float vFade;",
+        "#include <common>\nuniform float uTime;\nattribute vec4 flow;\nattribute float fade;\nvarying vec4 vFlow;\nvarying vec2 vFade;",
       )
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvFlow = flow;\nvFade = fade;");
+      .replace(
+        "#include <begin_vertex>",
+        /* glsl */ `#include <begin_vertex>
+// Keep the banks still while the centre of the sheet swells over each lip.
+float swell = sin(7.0 * (flow.z - uTime) + flow.y * 1.5 + sin(flow.z * 4.0 - uTime * 3.2));
+transformed.y += 0.011 * swell * flow.w * max(0.0, 1.0 - flow.y * flow.y);
+vFlow = flow;
+vFade = vec2(fade, 1.0 - smoothstep(0.0, 0.24, position.y - ${WATER_Y.toFixed(4)}));`,
+      );
     shader.fragmentShader = shader.fragmentShader
       .replace(
         "#include <common>",
         /* glsl */ `#include <common>
 uniform float uTime;
 uniform float uNight;
+uniform float uPixel;
 uniform vec3 uSky;
 varying vec4 vFlow;
-varying float vFade;
+varying vec2 vFade;
 ${NOISE}`,
       )
       .replace(
         "#include <color_fragment>",
         /* glsl */ `#include <color_fragment>
-// Position along the river and across it. Both run on without seams from source to mouth, and the
-// speeds are constant, because a speed that changes along the way would tear the pattern apart.
 float along = vFlow.x;
 float across = vFlow.y;
-float foam = vFlow.z;
+float travel = vFlow.z;
 float rough = vFlow.w;
 float ragged = (vnoise(vec2(along * 3.1, across * 0.6 + 9.0)) - 0.5) * 0.3;
 float edge = abs(across) + ragged * smoothstep(0.6, 1.0, abs(across));
-float soft = max(fwidth(across), 0.02);
+float soft = clamp(fwidth(across), 0.02, 0.32);
 float wet = 1.0 - smoothstep(0.98 - soft, 0.98 + soft, edge);
 
-float slow = vnoise(vec2(across * 2.2, along * 1.3 - uTime * 0.45));
-float ripple = vnoise(vec2(across * 6.0 + 4.0, along * 3.6 - uTime * 0.7));
-vec3 water = mix(vec3(0.06, 0.27, 0.36), vec3(0.15, 0.43, 0.47), smoothstep(0.25, 1.0, edge) * 0.7 + slow * 0.35);
-water = mix(water, uSky * 0.6, smoothstep(0.62, 0.8, ripple) * 0.22);
+// The centre runs ahead of the shallows. Slower eddies bend the faster threads of current.
+float detail = 1.0 - smoothstep(0.014, 0.05, uPixel);
+detail *= 1.0 - smoothstep(0.04, 0.10, fwidth(travel));
+float eddy = vnoise(vec2(across * 1.6, travel * 2.4 - uTime * 1.7)) - 0.5;
+vec2 p = vec2(across + eddy * 0.36, travel - uTime + across * across * 0.1 + eddy * 0.09);
+float current = vnoise(p * vec2(2.4, 2.8));
+p.x += (current - 0.5) * 0.24;
+// Cross the two scales of ripples so the foam doesn't trace the noise grid.
+mat2 turn = mat2(0.8, 0.6, -0.6, 0.8);
+vec2 wave = turn * (p * vec2(6.5, 5.0)) + 4.0;
+float ripple = vnoise(wave);
+float spray = mix(0.5, vnoise((p * vec2(9.0, 17.0) + vec2(7.0, uTime * 2.8)) * turn), detail);
+float light = current * 0.5 + ripple * 0.4 + spray * 0.1;
+vec3 water = mix(vec3(0.027, 0.23, 0.32), vec3(0.09, 0.48, 0.47),
+                 smoothstep(0.09, 1.04, light + edge * 0.16 + eddy * 0.18));
+water *= 1.0 - 0.17 * smoothstep(0.77, 1.0, edge);
+water = mix(water, uSky * 0.72, smoothstep(0.57, 0.84, light) * 0.29);
+#if NUM_DIR_LIGHTS > 0
+  // Sample a fixed fraction of a ripple towards the sun, independent of pixel density.
+  vec2 sun = mat2(dFdx(wave), dFdy(wave)) * directionalLights[0].direction.xy;
+  float facing = ripple - vnoise(wave + sun * (0.28 / max(length(sun), 0.0001)));
+  float glint = smoothstep(0.71, 0.99, light + facing * 0.8);
+  water += glint * detail * (1.0 - uNight * 0.65) * (0.15 + rough * 0.26);
+#endif
+water = mix(water, vec3(0.14, 0.5, 0.47), vFade.y * 0.87);
 
-float rush = vnoise(vec2(across * 5.0, along * 2.6 - uTime * 2.1));
-float spray = vnoise(vec2(across * 12.0 + 3.0, along * 8.0 - uTime * 3.4));
-float white = smoothstep(0.62, 1.0, rush * 0.5 + spray * 0.3 + foam * 0.72);
-white = max(white, smoothstep(0.7, 0.86, rush * 0.6 + spray * 0.4) * rough * 0.4);
-white = max(white, smoothstep(0.8, 1.0, edge) * rough * 0.35 * spray);
-water = mix(water, vec3(0.84, 0.92, 0.94), clamp(white, 0.0, 1.0));
+// A pale wash below the lips, with white cores that gather and disperse in the current.
+float boil = vnoise(vec2(across * 2.8 + eddy, along * 4.3 + current * 1.5));
+float churn = smoothstep(0.09, 1.0, rough * (0.7 + boil * 0.6));
+float plume = current * 0.23 + ripple * 0.35 + spray * 0.42 + eddy * 0.13;
+water = mix(water, vec3(0.18, 0.63, 0.65), churn * smoothstep(0.22, 0.66, plume) * 0.63);
+float froth = smoothstep(0.49, 0.74, plume + boil * 0.074) * churn;
+// Scatter bubbles along the plumes. Skew and bend their cells to avoid rows in the slower water.
+vec2 bubbles = turn * (p * vec2(4.6, 20.0) + vec2(spray, ripple) * 0.62);
+vec2 cell = floor(bubbles);
+vec2 centre = 0.28 + 0.44 * vec2(hash12(cell), hash12(cell + 3.0));
+float radius = 0.42 * hash12(cell + 8.0) - 0.13;
+float footprint = length(fwidth(bubbles));
+float aa = clamp(0.5 * footprint, 0.01, 0.25);
+float bubble = 1.0 - smoothstep(radius - aa, radius + aa, length(fract(bubbles) - centre));
+bubble *= smoothstep(0.15, 1.0, rough) * detail * smoothstep(0.18, 0.53, plume);
+float white = max(froth * smoothstep(0.1, 0.84, spray), bubble * (1.0 - smoothstep(0.5, 1.2, footprint)));
+water = mix(water, vec3(0.88, 0.99, 0.96), white);
 
 float grain = vnoise(vec2(along * 11.0, across * 5.0));
 vec3 sand = vec3(0.42, 0.36, 0.24) * (0.85 + 0.3 * grain);
 vec3 rock = vec3(0.235, 0.225, 0.205) * (0.7 + 0.75 * grain);
 vec3 bank = mix(sand, rock, smoothstep(0.1, 0.6, rough));
 float shore = (1.0 - smoothstep(1.05, 1.55, edge + (grain - 0.5) * 0.25)) * mix(0.75, 1.0, rough);
-diffuseColor = vec4(mix(bank, water, wet), max(wet, shore) * vFade);`,
+diffuseColor = vec4(mix(bank, water, wet), max(wet, shore) * vFade.x);`,
       );
   };
   material.customProgramCacheKey = () => "slop-city-stream";
