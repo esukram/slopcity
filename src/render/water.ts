@@ -55,7 +55,7 @@ float bedAt(vec2 q) {
   return textureLod(tHeight, (q + 0.5) / ${VSIZE}.0, 0.0).r * 255.0;
 }
 float exposed(vec2 q) {
-  int flags = int(textureLod(tGround, q / ${SIZE}.0, 0.0).g * 255.0 + 0.5);
+  int flags = int(textureLod(tGround, (floor(q) + 0.5) / ${SIZE}.0, 0.0).g * 255.0 + 0.5);
   return (flags & ${GroundFlag.built}) == 0 ? 1.0 : 0.08;
 }`,
       )
@@ -65,8 +65,12 @@ float exposed(vec2 q) {
 vec2 q = vPos.xz;
 float bed = bedAt(q);
 float depth = ${WATER_Y.toFixed(4)} - bed * ${STEP};
+// Four off-axis samples smooth the terraced bed and steer the waves toward land.
+vec2 d = vec2(0.95, 0.53), e = vec2(-d.y, d.x);
+vec4 bank = vec4(bedAt(q + d), bedAt(q - d), bedAt(q + e), bedAt(q - e));
+float basin = depth + (bed - dot(bank, vec4(0.25))) * ${STEP} * 0.75;
 float sand = vnoise(q * 0.45);
-float deep = smoothstep(0.0, 1.9, depth + (sand - 0.5) * 0.48);
+float deep = smoothstep(0.0, 1.9, basin + (sand - 0.5) * 0.6);
 vec3 water = mix(vec3(0.068, 0.54, 0.49), vec3(0.012, 0.112, 0.253), deep);
 float detail = (1.0 - smoothstep(0.03, 0.115, uPixel)) * (1.0 - max(uFlatten, uUnderground));
 
@@ -77,50 +81,53 @@ if (detail > 0.001) {
   vec2 p = q * wind;
   float swell = vnoise(p * 0.4 + uTime * vec2(0.16, 0.08));
   float chop = vnoise(p * vec2(2.4, 1.45) + uTime * vec2(0.72, 0.42));
-  float fleck = vnoise(p * vec2(7.5, 3.6) + uTime * vec2(1.8, 0.75));
-  float wave = sin(p.x * 5.7 + uTime * 2.7 + swell * 11.0 + chop * 3.1);
-  float ripple = sin(p.y * 6.7 + p.x * 0.7 + uTime * 3.3 + chop * 4.6 + sand * 4.9 + wave * 0.72);
-  float strength = detail * smoothstep(0.0, 0.6, depth) * (0.25 + swell);
+  float fleck = vnoise(p * vec2(8.9, 4.1) + uTime * vec2(1.8, 0.75));
+  float bend = 9.0 * smoothstep(0.0, 1.14, basin);
+  float wave = sin(p.x * 5.7 + bend + uTime * 2.7 + swell * 11.0 + chop * 3.1);
+  float ripple = sin(p.y * 6.7 + bend + p.x * 0.7 + uTime * 3.3 + chop * 4.6 + sand * 4.9 + wave * 0.72);
+  float strength = detail * smoothstep(0.0, 0.47, basin) * (0.25 + swell);
   vec2 slope = wind * vec2(wave, ripple) * (0.18 * strength);
   vec3 still = normal;
   normal = normalize(still + mat3(viewMatrix) * vec3(slope.x, 0.0, slope.y));
+
+  // Thin lines of focused light play across the sandy bottom.
+  float caustic = 1.0 - smoothstep(0.025, 0.30, abs(wave * 0.68 + ripple * 0.48 + chop - 0.5));
+  water += vec3(0.06, 0.10, 0.075) * caustic * strength * (1.0 - smoothstep(0.28, 0.86, basin)) * (1.0 - uNight);
 
   // Grazing facets reflect the sky. Steeper slopes catch small flashes of sunlight.
   float grazing = 1.0 - clamp(normal.z, 0.0, 1.0);
   water = mix(water, uSky * vec3(0.38, 0.63, 0.78), grazing * grazing * strength * 0.32);
 #if NUM_DIR_LIGHTS > 0
   vec3 halfway = normalize(directionalLights[0].direction + vec3(0.0, 0.0, 1.0));
-  float facing = dot(normal - still, halfway) + (fleck - 0.5) * 0.16 + (chop - 0.5) * 0.08;
+  float facing = dot(normal - still, halfway) + (fleck - 0.5) * 0.18 + (chop - 0.5) * 0.07;
   float glint = smoothstep(0.14, 0.22 + 0.5 * uPixel, facing);
   glint += 0.095 * smoothstep(0.0, 0.23, facing);
   water += mix(vec3(0.78, 0.76, 0.68), vec3(0.42, 0.58, 0.76), uNight * uNight) * glint * strength;
 #endif
 
-  // Average the surrounding shallows to round headlands and shelter narrow coves.
+  // Tile corners differ by at most one step, so two steps down every neighbour is wet.
   if (bed > ${SEA_LEVEL - 2}.0) {
-    vec2 d = vec2(0.92, -0.92);
-    vec4 bank = vec4(bedAt(q + d), bedAt(q - d), bedAt(q + d.xx), bedAt(q - d.xx));
-    float openSea = dot(clamp(${SEA_LEVEL}.0 - bank, 0.0, 1.0), vec4(0.25));
-    float shore = min(${SEA_LEVEL}.0 - bed, 1.0) + openSea * 2.0 - 1.0;
+    float openSea = dot(smoothstep(-0.36, 1.0, ${SEA_LEVEL}.0 - bank), vec4(0.25));
+    float shore = (openSea - 0.5) * 3.0 + smoothstep(-0.12, 1.0, ${SEA_LEVEL}.0 - bed) * 0.5;
 
     // Interpolate the building flag between tile centres to calm the water around piers.
     vec2 h = vec2(0.5, -0.5), f = smoothstep(0.0, 1.0, fract(q - 0.5));
     float exposure = mix(mix(exposed(q - h.xx), exposed(q + h), f.x),
                          mix(exposed(q - h), exposed(q + h.xx), f.x), f.y);
     float sets = sin(uTime * 0.73 + p.y * 0.68 + sand * 2.1);
-    float surf = detail * exposure * (1.0 - smoothstep(0.96, 1.96, shore));
-    surf *= smoothstep(0.34, 0.94, swell + openSea * 0.56 + sets * 0.23);
-    float lace = vnoise(q * 12.0 + uTime * vec2(0.34, 0.46) + fleck * 0.75);
+    float surf = detail * exposure * exposure * (1.0 - smoothstep(1.0, 2.0, shore));
+    surf *= smoothstep(0.3, 0.92, swell + openSea * 0.5 + sets * 0.24);
+    float lace = vnoise(p * 11.0 + uTime * vec2(0.28, 0.34) + vec2(chop, fleck) * 0.52);
 
     // The sets change both the strength and spacing of the incoming foam fronts.
-    float drift = uTime * 0.36 + p.x * 0.11 + sets * 0.21 + sand * 0.35 + swell * 0.33;
-    float phase = fract(shore * 0.78 + drift + chop * 0.12 + lace * 0.052) - 0.4;
-    float lip = 1.0 - smoothstep(0.014, 0.063 + lace * 0.068, abs(phase));
-    float froth = smoothstep(0.34, 0.60, lace - abs(phase - 0.1) * 1.55);
+    float drift = uTime * 0.36 + p.x * 0.1 + sets * 0.22 + sand * 0.4 + swell * 0.38;
+    float phase = fract(shore * 0.73 + drift + chop * 0.1 + lace * 0.04) - 0.4;
+    float lip = 1.0 - smoothstep(0.012, 0.06 + lace * 0.08, abs(phase));
+    float froth = smoothstep(0.32, 0.7, lace + fleck * 0.15 - abs(phase - 0.1) * 1.7);
     float roll = sin(phase * PI2);
-    water *= 1.0 + surf * vec3(0.24, 0.34, 0.44) * roll;
-    foam = surf * (lip * (0.45 + chop * 0.85) + froth * (0.16 + fleck));
-    wash = (0.5 - roll * 0.5) * detail * (1.0 - smoothstep(0.0, 0.12, depth));
+    water *= 1.0 + surf * vec3(0.25, 0.4, 0.5) * roll;
+    foam = surf * (lip * (0.45 + chop * 0.95) + froth * (0.16 + fleck * 0.88));
+    wash = (0.5 - roll * 0.5) * detail * exposure * (1.0 - smoothstep(0.0, 0.12, depth));
   }
 }
 foam += 0.62 * (1.0 - smoothstep(0.0, 0.105, depth + wash * 0.078));
