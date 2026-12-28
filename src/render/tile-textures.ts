@@ -33,6 +33,7 @@ export const GroundFlag = {
   highlight: 16,
   refused: 32,
   flooded: 64,
+  bridge: 128,
 } as const;
 
 function tileTexture(): DataTexture {

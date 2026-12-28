@@ -98,7 +98,7 @@ export class CityView {
     this.renderer.info.autoReset = false;
     const material = createBuildingMaterial(this.shared);
     this.ground = new Ground(this.shared, this.tiles);
-    this.water = new Water(this.shared, this.tiles.height);
+    this.water = new Water(this.shared, this.tiles);
     this.streams = new Streams(this.shared);
     this.flood = new Flood(this.shared, this.tiles);
     this.light = new Daylight(this.shared);
@@ -261,6 +261,7 @@ export class CityView {
       let flags = 0;
       if (c.rubble[t]) flags |= GroundFlag.rubble;
       if (c.building[t]) flags |= GroundFlag.built;
+      if (bridge) flags |= GroundFlag.bridge;
       if (c.power[t] !== 1 && this.maps.road[t]) flags |= GroundFlag.lamps;
       if (c.water[t] !== 2) flags |= GroundFlag.pipeDry;
       if (c.flooded[t]) flags |= GroundFlag.flooded;
