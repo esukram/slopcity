@@ -1,5 +1,6 @@
 import { DoubleSide, MeshDepthMaterial, MeshLambertMaterial } from "three";
 import { Facade } from "../models/kit.ts";
+import { underClouds } from "./clouds.ts";
 import { NOISE } from "./glsl.ts";
 import type { SharedUniforms } from "./uniforms.ts";
 
@@ -65,7 +66,7 @@ export function createBuildingMaterial(shared: SharedUniforms): MeshLambertMater
   // Open-bottomed roofs, canopies and tree branches can cast a shadow from either face.
   material.shadowSide = DoubleSide;
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, shared);
+    underClouds(shader, shared);
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",

@@ -1,6 +1,7 @@
 import { BufferAttribute, BufferGeometry, Group, Mesh, MeshLambertMaterial } from "three";
 import { clamp, SIZE, VSIZE, vertexAt } from "../sim/grid.ts";
 import { corners, splitsNwSe } from "../sim/terrain.ts";
+import { underClouds } from "./clouds.ts";
 import { STEP, WATER_Y } from "./constants.ts";
 import { NOISE } from "./glsl.ts";
 import { createGroundMaterial } from "./ground-material.ts";
@@ -172,7 +173,7 @@ export const waterEdgeGeometry = (h: Uint8Array): BufferGeometry =>
 function createSoilMaterial(shared: SharedUniforms): MeshLambertMaterial {
   const material = new MeshLambertMaterial();
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, shared);
+    underClouds(shader, shared);
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vPos;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvPos = position;");

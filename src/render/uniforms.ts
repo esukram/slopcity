@@ -1,4 +1,5 @@
-import { Color, type IUniform, Vector2 } from "three";
+import { Color, type DataTexture, type IUniform, Vector2 } from "three";
+import { createCloudTexture } from "./clouds.ts";
 
 /** Uniforms shared by all materials. */
 export interface SharedUniforms {
@@ -14,6 +15,9 @@ export interface SharedUniforms {
   uFlatten: IUniform<number>;
   /** World units per pixel, for detail that fades with distance. */
   uPixel: IUniform<number>;
+  /** Strength of the cloud shadows, 0 to 1. */
+  uClouds: IUniform<number>;
+  tClouds: IUniform<DataTexture>;
   uSky: IUniform<Color>;
   /** Touchdown point for the soft shadow. Negative when the storm is hidden. */
   uTornado: IUniform<Vector2>;
@@ -27,6 +31,8 @@ export function createUniforms(): SharedUniforms {
     uUnderground: { value: 0 },
     uFlatten: { value: 0 },
     uPixel: { value: 0.02 },
+    uClouds: { value: 0 },
+    tClouds: { value: createCloudTexture() },
     uSky: { value: new Color(0x9fc4dd) },
     uTornado: { value: new Vector2(-1, -1) },
   };

@@ -548,7 +548,10 @@ export class CityView {
     u.uFlatten.value += ((this.overlay !== "none" ? 1 : 0) - u.uFlatten.value) * ease;
     this.camera.update(dt, c.height);
     u.uPixel.value = 1 / this.camera.zoom;
-    this.light.update(this.overlay !== "none" || this.underground ? 12 : hour, this.camera, this.width, this.height);
+    const plan = this.overlay !== "none" || this.underground;
+    this.light.update(plan ? 12 : hour, this.camera, this.width, this.height);
+    // Clouds stay through dusk, while the sun is still strong.
+    u.uClouds.value += ((plan ? 0 : 1 - u.uNight.value ** 3) - u.uClouds.value) * ease;
     const surface = u.uUnderground.value < 0.5;
     this.buildings.group.visible = surface;
     this.streams.mesh.visible = surface;

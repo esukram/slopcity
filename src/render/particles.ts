@@ -10,6 +10,7 @@ import {
   UniformsUtils,
   type Vector3,
 } from "three";
+import { CLOUDS } from "./clouds.ts";
 import { ELEVATION } from "./constants.ts";
 import { NOISE } from "./glsl.ts";
 import type { SharedUniforms } from "./uniforms.ts";
@@ -66,6 +67,9 @@ export class Particles {
         uScale: this.scale,
         uNight: shared.uNight,
         uTime: shared.uTime,
+        uWind: shared.uWind,
+        uClouds: shared.uClouds,
+        tClouds: shared.tClouds,
       },
       lights: true,
       vertexShader: /* glsl */ `
@@ -79,8 +83,11 @@ varying float vPhase;
 varying float vDetail;
 varying vec2 vTurn;
 varying float vTilt;
+varying vec3 vSun;
+${CLOUDS}
 void main() {
   vLook = look;
+  vSun = cloudShade(position.xz);
   vStyle = shape.y;
   vAge = shape.z;
   vPhase = float(gl_VertexID)*2.4;
@@ -114,6 +121,7 @@ varying float vPhase;
 varying float vDetail;
 varying vec2 vTurn;
 varying float vTilt;
+varying vec3 vSun;
 
 // Round bumps with soft creases between them.
 float lobe(vec2 q) {
@@ -145,7 +153,7 @@ vec4 plume(vec2 p) {
   // At night the lights of the city add to the sky.
   vec3 sky = getHemisphereLightIrradiance(hemisphereLights[0], normal) + uNight * vec3(0.34, 0.27, 0.22);
   sky *= mix(0.5, 1.1, lit);
-  vec3 light = directionalLights[0].color * lit + sky;
+  vec3 light = directionalLights[0].color * vSun * lit + sky;
   return vec4(vLook.rgb * light * RECIPROCAL_PI, a);
 }
 
