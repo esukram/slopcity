@@ -13,9 +13,9 @@ import {
 import { NOISE } from "./glsl.ts";
 import type { SharedUniforms } from "./uniforms.ts";
 
-const MAX = 3000;
 /** Plumes have the first slots to themselves, so a fire that burns on during a pause never uses them up. */
-const PLUMES = 1900;
+const PLUMES = 4000;
+const MAX = PLUMES + 1400;
 
 export type PuffKind = "smoke" | "steam" | "soot" | "flame" | "dust";
 /** Colours are linear light, so they look much brighter on screen than the numbers suggest. */
@@ -24,8 +24,8 @@ const LOOK: Record<
   { color: [number, number, number]; life: number; rise: number; size: number; grow: number; alpha: number }
 > = {
   // Chimney smoke and steam are lit, so theirs is the colour of the puff itself.
-  smoke: { color: [0.34, 0.32, 0.31], life: 6.5, rise: 0.5, size: 0.24, grow: 0.15, alpha: 0.88 },
-  steam: { color: [0.76, 0.78, 0.8], life: 7, rise: 0.5, size: 0.5, grow: 0.19, alpha: 0.95 },
+  smoke: { color: [0.34, 0.32, 0.31], life: 6.5, rise: 0.5, size: 0.24, grow: 0.15, alpha: 0.84 },
+  steam: { color: [0.86, 0.88, 0.9], life: 7, rise: 0.5, size: 0.5, grow: 0.19, alpha: 0.95 },
   // Smoke of a burning building.
   soot: { color: [0.055, 0.052, 0.055], life: 4.2, rise: 0.42, size: 0.16, grow: 0.17, alpha: 0.5 },
   flame: { color: [1, 0.063, 0.003], life: 0.73, rise: 0.98, size: 0.39, grow: -0.44, alpha: 1 },
@@ -41,6 +41,7 @@ export class Particles {
   private readonly look = new Float32Array(MAX * 4);
   private readonly shape = new Float32Array(MAX * 3);
   private readonly speed = new Float32Array(MAX * 3);
+  private readonly grow = new Float32Array(MAX);
   private readonly age = new Float32Array(MAX).fill(1e9);
   private readonly kind: PuffKind[] = new Array(MAX).fill("smoke");
   /** Slots in drawing order: plumes from back to front, then everything else. */
@@ -82,7 +83,8 @@ void main() {
   vPhase = float(gl_VertexID)*2.4;
   vec4 seen = modelViewMatrix * vec4(position, 1.0);
   // A fresh puff of a plume bulges forward, so the chimney's mouth doesn't slice it in half.
-  if (shape.y == 2.0) seen.z += max(0.0, shape.x * 0.5 - 0.15) * max(0.0, 1.0 - vAge * 3.0);
+  // Later it stays as deep as that mouth: rising must not carry it through the stacks in front.
+  if (shape.y == 2.0) seen.z += max(0.0, shape.x - 0.41) * 0.7 * max(0.0, 1.0 - vAge * 3.0) - 2.0 * vAge;
   gl_Position = projectionMatrix * seen;
   // Flames never shrink below a few pixels, so a fire is visible from any height.
   gl_PointSize = max(shape.x * uScale, shape.y == 1.0 ? 7.0 : 0.0);
@@ -176,8 +178,11 @@ void main() {
     const jitter = () => (Math.random() - 0.5) * 0.12;
     this.position.set([x + jitter(), y, z + jitter()], i * 3);
     const { rise } = LOOK[kind];
-    this.speed.set([0.1 + jitter() * 0.6, rise * (0.8 + Math.random() * 0.4), 0.07 + jitter() * 0.6], i * 3);
+    const spread = isPlume(kind) ? 0.16 : 0.4;
+    this.speed.set([0.1 + jitter() * 0.6, rise * (1 + (Math.random() - 0.5) * spread), 0.07 + jitter() * 0.6], i * 3);
     this.kind[i] = kind;
+    // Small chimneys have slender plumes.
+    this.grow[i] = LOOK[kind].grow * (isPlume(kind) ? Math.min(1, size) : 1);
     this.age[i] = 0;
     this.shape.set([LOOK[kind].size * size, kind === "flame" ? 1 : isPlume(kind) ? 2 : 0, 0], i * 3);
   }
@@ -206,9 +211,9 @@ void main() {
       this.order[live++] = i;
       if (plume) this.blow(i, step);
       for (let k = 0; k < 3; k++) this.position[i * 3 + k] += this.speed[i * 3 + k] * step;
-      this.shape[i * 3] = Math.max(0.02, this.shape[i * 3] + l.grow * step);
+      this.shape[i * 3] = Math.max(0.02, this.shape[i * 3] + this.grow[i] * step);
       this.shape[i * 3 + 2] = t;
-      const fade = plume ? Math.min(1, t * 25) * (1 - t) ** 2 * (1 + 2 * t) : Math.min(1, t * 6) * (1 - t);
+      const fade = plume ? Math.min(1, 0.3 + t * 40) * (1 - t) ** 2 * (1 + 2 * t) : Math.min(1, t * 6) * (1 - t);
       this.look.set([l.color[0], l.color[1], l.color[2], l.alpha * fade], i * 4);
       if (!plume) continue;
       const p = this.position;

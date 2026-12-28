@@ -617,9 +617,9 @@ export class CityView {
     out.end();
     if (dt === 0) return;
     const p = this.particles;
-    const budget = Math.min(1, 100 / Math.max(1, this.chimneys.length));
+    const budget = Math.min(1, 165 / Math.max(1, this.chimneys.length));
     // A steady beat per chimney keeps a plume in one piece.
-    const beat = 2.6 * budget;
+    const beat = 3.4 * budget;
     this.chimneys.forEach((k, i) => {
       const phase = this.spin * beat + i * 0.618;
       if (Math.floor(phase) > Math.floor(phase - dt * beat)) p.emit(k.kind, k.x, k.y, k.z, k.size);
