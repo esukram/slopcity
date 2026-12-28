@@ -205,7 +205,7 @@ export class Vehicles {
       this.drawTrain(v, maps, out, x, z, dx, dy);
       return;
     }
-    const { y, rise } = this.rest(v, maps, x, z, dx, dy, v.model === "car" ? 0.047 : 0.088);
+    const { y, rise } = this.rest(v, maps, x, z, dx, dy, v.model === "car" ? 0.075 : 0.135);
     const height = y + (v.climb === 0 ? 0 : RAMP_RISE * (v.climb === 1 ? s : 1 - s));
     const grade = v.climb === 0 ? rise : v.climb * RAMP_RISE;
     this.lights.add(v, maps, x, height, z, dx, grade, dy);
@@ -219,12 +219,12 @@ export class Vehicles {
     for (const at of [-0.26 * scale, 0.26 * scale]) {
       const px = x + dx * at;
       const pz = z + dz * at;
-      const { y, rise } = this.rest(v, maps, px, pz, dx, dz, 0.156 * scale);
+      const { y, rise } = this.rest(v, maps, px, pz, dx, dz, 0.24 * scale);
       this.place(v, out, px, y, pz, dx, dz, rise, scale);
     }
   }
 
-  /** Height and grade of a body that rests on two axles, `axle` before and behind its middle. */
+  /** Height and grade of a body that rests on its nose and tail, so that neither cuts into a slope or a deck. */
   private rest(
     v: Vehicle,
     maps: NetworkMaps,
@@ -232,7 +232,7 @@ export class Vehicles {
     z: number,
     dx: number,
     dz: number,
-    axle: number,
+    half: number,
   ): { y: number; rise: number } {
     const road = (at: number) => {
       const px = x + dx * at;
@@ -240,10 +240,10 @@ export class Vehicles {
       const [tx, tz] = [Math.floor(px), Math.floor(pz)];
       return maps.surface(v.net, inMap(tx, tz) ? tileAt(tx, tz) : v.tile, px, pz);
     };
-    const front = road(axle);
-    const rear = road(-axle);
-    // On a crest the road rises between the axles.
-    return { y: Math.max((front + rear) / 2, road(0)), rise: (front - rear) / (2 * axle) };
+    const front = road(half);
+    const rear = road(-half);
+    // On a crest the road rises between them.
+    return { y: Math.max((front + rear) / 2, road(0)), rise: (front - rear) / (2 * half) };
   }
 
   private place(
