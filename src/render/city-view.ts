@@ -1,4 +1,4 @@
-import { Color, PCFShadowMap, Scene, WebGLRenderer } from "three";
+import { Color, PCFShadowMap, Scene, Vector3, WebGLRenderer } from "three";
 import { modelFor, shapeOf } from "../models/catalogue.ts";
 import { SCHEMES } from "../models/palette.ts";
 import {
@@ -88,6 +88,7 @@ export class CityView {
   private width = 1;
   private height = 1;
   private spin = 0;
+  private readonly away = new Vector3();
   /** Building shown at the pointer while placing it. */
   ghost: { key: string; x: number; y: number; size: number; ok: boolean } | null = null;
 
@@ -150,6 +151,7 @@ export class CityView {
   /** Shows another city and moves the camera to its middle. */
   open(city: City): void {
     this.city = city;
+    this.particles.clear();
     this.vehicles.update(this.maps);
     this.sync(true);
     this.camera.centreOn(SIZE / 2, SIZE / 2);
@@ -556,7 +558,8 @@ export class CityView {
 
     this.animate(c, running ? dt : 0);
     this.burn(dt);
-    this.particles.update(dt, running ? dt : 0, this.camera.zoom * this.renderer.getPixelRatio());
+    this.camera.camera.getWorldDirection(this.away);
+    this.particles.update(dt, running ? dt : 0, this.camera.zoom * this.renderer.getPixelRatio(), this.away);
     this.icons.update(this.camera.zoom, this.renderer.getPixelRatio());
     this.renderer.info.reset();
     this.renderer.render(this.scene, this.camera.camera);
