@@ -289,15 +289,16 @@ export class CityView {
       const ty = yOf(t);
       if ((c.surface[t] & ~LINE) !== ROAD || (tx + ty) % 2 === 0) continue;
       const links = this.maps.road[t] & 15;
-      // On a bend the post stands at the outer kerb and on a crossing at the south-west corner. Everywhere else it takes
-      // a kerb without a side street, north or west if possible, because utility poles stand in the south and east.
-      const corner = [N | E, E | S, S | W, W | N, N | E | S | W].includes(links);
+      // The post takes a kerb without a side street, north or west if possible, because utility poles stand in the south
+      // and east. On a crossing it takes the south-west corner. The kerb bulges a little opposite a side street.
       const d = [0, 3, 2, 1].find((d) => !(links & (1 << d))) ?? 0;
-      const ux = corner ? (links & E ? -Math.SQRT1_2 : Math.SQRT1_2) : DX[d];
-      const uz = corner ? (links & N ? Math.SQRT1_2 : -Math.SQRT1_2) : DY[d];
-      const shift = links === 15 ? 0.2 : corner ? 0.5 - Math.SQRT1_2 : 0;
-      const x = 0.5 + ux * shift;
-      const z = 0.5 + uz * shift;
+      let [ux, uz, shift]: number[] = [DX[d], DY[d], links === (15 ^ (1 << d)) ? 0.04 : 0];
+      if (links === 15) [ux, uz, shift] = [-Math.SQRT1_2, Math.SQRT1_2, 0.2];
+      // On a bend it stands at the outer kerb, off the middle, so that the pole in the corner does not hide the head.
+      const bend = [N | E, E | S, S | W, W | N].includes(links);
+      if (bend) [ux, uz, shift] = [(links & E ? -1 : 1) * (links & S ? 0.94 : 0.34), links & S ? -0.34 : 0.94, 0.5];
+      const x = (bend ? (links & E) / E : 0.5) + ux * shift;
+      const z = (bend ? (links & S) / S : 0.5) + uz * shift;
       const powered = c.power[t] === 1 ? 0 : 1;
       const order = Math.floor(256 * hash2(tx, ty, 8));
       if (powered) heads.set([255 * (x + 0.196 * ux), 255 * (z + 0.196 * uz), order], t * 4);

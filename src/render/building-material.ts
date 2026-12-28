@@ -171,7 +171,7 @@ if (style == ${Facade.tiles}) {
 } else if (style == ${Facade.lamp}) {
   glow = vec3(1.0,0.65,0.29) * (1.7 * uNight * vState.y);
 } else if (style == ${Facade.streetLamp}) {
-  glow = streetLamp(vState.x) * vState.y * mix(1.15, 0.3, smoothstep(0.05, 0.14, uPixel));
+  glow = streetLamp(vState.x) * vState.y * mix(1.15, 0.3, smoothstep(0.04, 0.1, uPixel));
 } else if (style == ${Facade.beacon}) {
   float phase = diffuseColor.r > diffuseColor.b ? 1.0 : -1.0;
   float pulse = smoothstep(-0.2, 0.95, phase * sin(uTime * 10.0));

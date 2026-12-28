@@ -171,13 +171,13 @@ if (net.x > 0) {
   }
   // Street lamps on this tile and around it. Their pools end within reach of these nine tiles, and melt into a line
   // of the same brightness when the whole map is in view.
-  float far = smoothstep(0.05, 0.14, uPixel);
+  float far = smoothstep(0.04, 0.1, uPixel);
   for (int i = 0; i < 9; i++) {
     ivec2 side = ivec2(i % 3, i / 3) - 1;
     vec4 lamp = texelFetch(tLamp, cell + side, 0);
     vec2 d = p + 0.5 - vec2(side) - lamp.xy;
-    float reach = max(0.0, 1.0 - dot(d, d) / 1.5);
-    if (lamp.x > 0.0 && reach > 0.0) glow += streetLamp(lamp.z) * reach * mix(reach / (1.0 + 20.0 * dot(d, d)), 0.17, far);
+    float reach = max(0.0, 1.0 - dot(d, d) / 1.48);
+    if (lamp.x > 0.0 && reach > 0.0) glow += streetLamp(lamp.z) * reach * mix(reach / (1.0 + 16.0 * dot(d, d)), 0.17, far);
   }
   glow *= (0.28 + 0.2 * ground) * (1.0 - smoothstep(0.29, 0.45, r.x));
 }
