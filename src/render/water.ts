@@ -114,6 +114,7 @@ if (detail > 0.001) {
   float facing = dot(normal - still, halfway) + (fleck - 0.5) * 0.21 + (chop - 0.5) * 0.06;
   float glint = smoothstep(0.14, 0.23 + uPixel, facing) * (0.25 + fleck * 0.75);
   glint += 0.065 * smoothstep(0.38, 1.32, wave + ripple * 0.38 + (fleck - 0.5) * 0.25);
+  glint *= cloudShade(q).g;
   water += mix(vec3(0.72, 0.7, 0.62), vec3(0.42, 0.58, 0.76), uNight * uNight) * glint * strength;
 #endif
 
