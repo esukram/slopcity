@@ -68,6 +68,11 @@ export class Instances {
     this.group.add(this.props);
   }
 
+  /** Props never cast shadows. */
+  castShadows(on: boolean): void {
+    for (const mesh of this.group.children) if (mesh !== this.props) mesh.castShadow = on;
+  }
+
   showProps(visible: boolean): void {
     this.props.visible = visible;
   }

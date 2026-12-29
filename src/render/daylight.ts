@@ -1,10 +1,15 @@
-import { Color, DirectionalLight, Group, HemisphereLight, Vector3 } from "three";
+import { Color, DirectionalLight, type Frustum, Group, HemisphereLight, Matrix4, Vector3 } from "three";
 import type { CityCamera } from "./camera.ts";
 import { ELEVATION } from "./constants.ts";
 import type { SharedUniforms } from "./uniforms.ts";
 
 const SHADOW_MAP = 2048;
 const LIGHT_DISTANCE = 180;
+/** Heights of sun and moon in radians. Any lower, and the steepest slopes would cut dark notches into the hills. */
+const HIGHEST = 0.86;
+const LOWEST = 0.5;
+/** The sun stands this much further back in the morning and further forward in the evening. More would light the right walls. */
+const SWING = 0.25;
 
 interface Mood {
   sun: Color;
@@ -52,6 +57,7 @@ export class Daylight {
   private readonly right = new Vector3();
   private readonly up = new Vector3();
   private readonly dir = new Vector3();
+  private readonly skew = new Matrix4();
 
   constructor(private readonly shared: SharedUniforms) {
     this.sun.castShadow = true;
@@ -86,35 +92,59 @@ export class Daylight {
     this.shared.uSky.value.copy(this.sky.color);
     // Overlays press the city flat; its shadows would stay long.
     this.sun.shadow.intensity = 1 - this.shared.uFlatten.value;
-    this.fitShadow(view, width, height, dusk > 0.1 ? 0.62 : 0.86);
+    // The sun sinks until 20:00. There the moon takes over, climbs until 0:45 and is back down at 5:30 for the sun.
+    const sinceNoon = this.shared.uSinceNoon.value;
+    const evening = smooth(0, 8, sinceNoon) * (1 - smooth(8, 12.75, sinceNoon));
+    const morning = smooth(12.75, 17.5, sinceNoon) * (1 - smooth(17.5, 24, sinceNoon));
+    // Fixed daylight and overlays use exact noon. Without a past, their pictures are always the same.
+    if (sinceNoon === 0) this.sun.target.position.set(0, 0, 0);
+    // The morning sun faces the steepest slopes, so it has to stay a little higher.
+    const elevation = HIGHEST - (HIGHEST - LOWEST) * (evening + 0.9 * morning);
+    this.fitShadow(view, width, height, elevation, SWING * (morning - evening));
   }
 
-  /** Fits the shadow map to the visible ground, in fixed size steps and snapped to texels. */
-  private fitShadow(view: CityCamera, width: number, height: number, elevation: number): void {
-    const azimuth = view.azimuth + 1.15;
+  /** The space in which a caster can reach the visible ground. */
+  get casting(): Frustum {
+    return this.sun.shadow.getFrustum();
+  }
+
+  /**
+   * Fits the shadow map to the visible ground, in fixed size steps. Its texels lie on the ground as they do at noon and
+   * keep their place while the view pans and the sun moves, or the edges of all shadows would crawl.
+   */
+  private fitShadow(view: CityCamera, width: number, height: number, elevation: number, swing: number): void {
+    const noon = view.azimuth + 1.15;
+    const azimuth = noon + swing;
     this.dir.set(Math.cos(azimuth) * Math.cos(elevation), Math.sin(elevation), Math.sin(azimuth) * Math.cos(elevation));
     const reach = Math.hypot(width / 2 / view.zoom, height / 2 / view.zoom / Math.sin(ELEVATION)) + 6;
     const size = Math.min(110, 1.3 ** Math.ceil(Math.log(reach) / Math.log(1.3)));
     const texel = (size * 2) / SHADOW_MAP;
+    const high = Math.sin(HIGHEST);
     // Bias in world units. A fixed depth offset detached the shadows of single-storey buildings.
     const camera = this.sun.shadow.camera;
     this.sun.shadow.bias = (-0.6 * texel) / (camera.far - camera.near);
     this.sun.shadow.normalBias = texel * 0.8;
-    this.right.set(-this.dir.z, 0, this.dir.x).normalize();
-    this.up.crossVectors(this.dir, this.right);
-    const u = view.target.dot(this.right);
-    const v = view.target.dot(this.up);
-    const target = this.sun.target.position.copy(view.target);
-    target.addScaledVector(this.right, Math.round(u / texel) * texel - u);
-    target.addScaledVector(this.up, Math.round(v / texel) * texel - v);
-    this.sun.position.copy(target).addScaledVector(this.dir, LIGHT_DISTANCE);
-    if (camera.right !== size) {
-      camera.left = -size;
-      camera.right = size;
-      camera.top = size;
-      camera.bottom = -size;
-      camera.updateProjectionMatrix();
-    }
+    this.right.set(-Math.sin(noon), 0, Math.cos(noon));
+    this.up.set(-Math.cos(noon), 0, -Math.sin(noon));
+    // Whole texels from the last centre, measured where its light meets the ground.
+    const target = this.sun.target.position.sub(view.target);
+    target.addScaledVector(this.dir, -target.y / this.dir.y);
+    const u = target.dot(this.right);
+    const v = target.dot(this.up) * high;
+    target.copy(this.right).multiplyScalar(u - Math.round(u / texel) * texel);
+    target.addScaledVector(this.up, (v - Math.round(v / texel) * texel) / high);
+    const depth = LIGHT_DISTANCE - target.dot(this.dir);
+    this.sun.position.copy(target.add(view.target)).addScaledVector(this.dir, depth);
+    // A low sun would stretch the texels and a swing would turn them. A flatter, skewed map makes up for both.
+    camera.left = -size;
+    camera.right = size;
+    camera.top = (size * Math.sin(elevation)) / high;
+    camera.bottom = -camera.top;
+    camera.updateProjectionMatrix();
+    const [c, s] = [Math.cos(swing), Math.sin(swing)];
+    camera.projectionMatrix.premultiply(this.skew.set(c, s / high, 0, 0, -s * high, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1));
+    this.group.updateMatrixWorld();
+    this.sun.shadow.updateMatrices(this.sun);
   }
 }
 

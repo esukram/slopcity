@@ -1,4 +1,4 @@
-import { type DataTexture, Group, type Material, Sphere, Vector3 } from "three";
+import { Box3, type DataTexture, type Frustum, Group, type Material, Sphere, Vector3 } from "three";
 import { modelFor } from "../models/catalogue.ts";
 import type { City } from "../sim/city.ts";
 import { clamp, MAX_HEIGHT, SEA_LEVEL, SIZE, TILES, vertexAt, xOf, yOf } from "../sim/grid.ts";
@@ -16,6 +16,7 @@ const ROW = SIZE / SIDE;
 export class Forest {
   readonly group = new Group();
   private readonly chunks: Instances[];
+  private readonly boxes: Box3[] = [];
   constructor(
     material: Material,
     shadow: Material,
@@ -27,9 +28,17 @@ export class Forest {
       // The bounds include crown overhang and the full height range of the terrain.
       const mid = (MAX_HEIGHT * STEP) / 2;
       const bounds = new Sphere(new Vector3(x, mid, z), Math.hypot(SIDE / 2 + 1, SIDE / 2 + 1, mid + 2));
+      this.boxes.push(new Box3().setFromCenterAndSize(bounds.center, new Vector3(SIDE + 2, 2 * mid + 4, SIDE + 2)));
       const chunk = new Instances(material, modelFor, bounds, shadow);
       this.group.add(chunk.group);
       return chunk;
+    });
+  }
+
+  /** Only stands in `light` cast shadows. The lower the sun, the more their bounding spheres would let in for nothing. */
+  shade(light: Frustum): void {
+    this.chunks.forEach((chunk, i) => {
+      chunk.castShadows(light.intersectsBox(this.boxes[i]));
     });
   }
 

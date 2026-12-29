@@ -176,8 +176,10 @@ depth buffer, one directional light with a PCF shadow map, hemisphere fill light
   as faint lines for orientation. Pipes and tunnels are coloured by state (supplied, dry, overloaded). Stations carry their monthly passengers, trains run where
   people ride, and tunnels without passengers are grey.
 - **Context loss:** all GPU data is derived from city state and models, so it is rebuilt.
-- **Shadows:** the shadow camera is fitted to the visible area plus the tallest caster, snapped to whole texels, and
-  changes size only in fixed zoom steps. Otherwise shadows are blocky up close and shimmer while panning.
+- **Shadows:** the shadow camera is fitted to the visible area plus the tallest caster and changes size only in fixed
+  zoom steps. The sun changes its height through the day and swings a little to the side. The shadow camera is flattened
+  and skewed to match and moves in whole texels, so that texels keep their place on the ground. Otherwise shadows are
+  blocky up close, shimmer while panning and crawl while the sun moves.
 - **Budgets for a full map, shadow pass included:** 500 draw calls and 5 million triangles, read from
   `renderer.info`. Light models have at most 150 triangles, dense ones 600, trees 24. Fences, parked cars and
   small props are separate meshes that cast no shadow and disappear when zoomed out. The art gate includes a
