@@ -28,7 +28,7 @@ export interface Instance {
   roll?: number;
   /** Leans the model along the ground slope: rise per unit in x and z. */
   tilt?: readonly [number, number];
-  /** How deep the building still stands in the ground while it rises. Its lot stays in place. */
+  /** How deep a rising building still stands in the ground, before scaling. Below 0 its lot is finished already. */
   sunk?: number;
   tint: readonly [number, number, number];
   seed: number;

@@ -64,7 +64,8 @@ interface Riser {
   /** Start in uTime, and seconds until everything is done. */
   born: number;
   time: number;
-  rotor?: { y: number };
+  /** What sits on it, a rotor or a fire, and how high. */
+  tops: { it: { y: number }; height: number }[];
 }
 
 export interface Marks {
@@ -271,13 +272,13 @@ export class CityView {
     if (idle && this.idle) return;
     this.idle = idle;
     const now = this.shared.uTime.value;
-    // A finished building wants its smoke and warnings, and in a pause no other sync would come.
-    if (this.risers.some((r) => now >= r.born + r.time)) this.syncBuildings(c);
+    // Finished buildings want their smoke and warnings, and in a pause no other sync would come.
+    if (this.risers.every((r) => now >= r.born + r.time)) this.syncBuildings(c);
     this.fresh.begin();
-    for (const { key, instance, size, grown, born, time, rotor } of this.risers) {
+    for (const { key, instance, size, grown, born, time, tops } of this.risers) {
       const { x, y, z } = instance;
-      const reach = rotor ? 2.2 : modelFor(key).height + 0.1;
-      const t = Math.max(0, (now - born) / time);
+      const reach = Math.max(modelFor(key).height, key.startsWith("wind") ? 2.2 : 0) + 0.02;
+      const t = MathUtils.clamp((now - born) / time, 0, 1);
       // Rises with confidence, goes a touch too far and settles.
       const left = 1 - t ** 1.6;
       const up = 1 - 1.6 * left ** 3 + 0.6 * left ** 2;
@@ -285,20 +286,24 @@ export class CityView {
       const depth = y + 0.7 + 0.7 * (Math.min(x, z, SIZE - x, SIZE - z) - size / 2);
       const sunk = MathUtils.clamp(reach * (1 - up), 0, depth);
       const tall = up + sunk / reach;
-      this.fresh.add(key, { ...instance, sunk, tall });
-      if (rotor) rotor.y = y + 1.59 * tall - sunk;
+      this.fresh.add(key, { ...instance, sunk: (grown ? sunk : -sunk) / tall, tall });
+      for (const { it, height } of tops) it.y = Math.max(y, y + height * tall - sunk);
       if (grown) {
         const site = `site:${size}`;
-        const gone = MathUtils.smoothstep(t, 0.55, 1) * (modelFor(site).height + 0.1);
+        // The lower the building, the sooner the scaffold gives the view free.
+        const from = Math.min(0.5, 0.12 * reach);
+        const gone = MathUtils.smoothstep(t, from, from + 0.5) * (modelFor(site).height + 0.1);
         // A hair lower, so that its soil never fights with the new lot.
-        this.fresh.add(site, { ...instance, y: y - 0.01 - gone });
+        this.fresh.add(site, { ...instance, abandoned: 0, y: y - 0.01 - gone });
       }
       // A little dust at the foot. Many births at once must not use up the slots of the flames.
       const puffs = t > 0 && t < 0.6 ? dt * size * Math.min(16 / time, 400 / this.risers.length) : 0;
       for (let i = Math.random(); i < puffs; i++) {
         const angle = Math.random() * 2 * Math.PI;
-        const far = size * (0.2 + 0.3 * Math.random());
-        this.particles.emit("dust", x + far * Math.cos(angle), y, z + far * Math.sin(angle), 0.5);
+        const far = size * (0.3 + 0.2 * Math.random());
+        const [px, pz] = [x + far * Math.cos(angle), z + far * Math.sin(angle)];
+        const tile = tileAt(Math.floor(px), Math.floor(pz));
+        if (!c.stream[tile] && !isWet(c.height, xOf(tile), yOf(tile))) this.particles.emit("grit", px, y + 0.1, pz);
       }
     }
     this.fresh.end();
@@ -487,22 +492,23 @@ export class CityView {
     if (size === 1 && !waterfall && !isFlat(c.height, b.x, b.y)) out.add("plinth", { ...instance, turn: 0 });
     const site = b.phase === Phase.construction;
     const key = site ? `site:${size}` : modelKey(b);
-    const rotor = type.key === "wind" && !site ? { x, y: y + 1.59, z, speed: 1.4 + instance.seed } : undefined;
-    if (rotor) this.turbines.push(rotor);
     // What the player places had no site, and is there almost at once.
     const grown = b.ready > b.built;
     const now = this.shared.uTime.value;
     let born = this.born.get(b) ?? Infinity;
     if (site) born = Infinity;
-    else if (born === Infinity) born = now + (grown ? 0.45 * instance.seed : 0);
+    else if (born === Infinity) born = now + (grown ? 0.35 * instance.seed : 0);
     this.born.set(b, born);
     const time = grown ? 0.95 + 0.2 * size : 0.5;
-    if (!site && now < born + time) {
-      // Smoke, flames and warnings wait for the roof.
-      this.risers.push({ key, instance, size, grown, born, time, rotor });
-      return;
+    const rises = !site && now < born + time;
+    const tops: Riser["tops"] = [];
+    if (rises) this.risers.push({ key, instance, size, grown, born, time, tops });
+    else out.add(key, instance);
+    if (type.key === "wind" && !site) {
+      const rotor = { x, y: y + 1.59, z, speed: 1.4 + instance.seed };
+      this.turbines.push(rotor);
+      tops.push({ it: rotor, height: 1.59 });
     }
-    out.add(key, instance);
     if (burning) {
       // The simulation can ignite any corner of a building. Mark its roof just once.
       const roof = modelFor(key).roof;
@@ -510,11 +516,14 @@ export class CityView {
         sin = Math.sin(instance.turn);
       const at = { x: x + roof.x * cos + roof.z * sin, z: z - roof.x * sin + roof.z * cos };
       const radius = Math.min(roof.radius, 0.32 * Math.sqrt(size));
-      this.fires.push({ ...at, y: y + roof.y - 0.05, radius, tall: roof.y > 1 });
+      const fire = { ...at, y: y + roof.y - 0.05, radius, tall: roof.y > 1 };
+      this.fires.push(fire);
+      tops.push({ it: fire, height: roof.y - 0.05 });
       icons.push({ ...at, y: y + roof.y + 0.98, kind: "fire" });
       return;
     }
-    if (b.phase === Phase.construction) return;
+    // Smoke and warnings wait for the roof.
+    if (site || rises) return;
     const lit = b.phase === Phase.active && b.powered;
     if (type.key === "coal") {
       for (const dx of [-1.1, -0.4, 0.3]) this.chimney(x, y + 2.65, z, dx, -1.5, instance.turn, "smoke", 1.7);

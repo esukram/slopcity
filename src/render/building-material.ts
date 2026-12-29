@@ -41,13 +41,13 @@ vec4 windSway() {
   return vec4(transpose(turn) * vec3(bend.x, 0.0, bend.y), gust * show * min(wall.x, 1.0));
 }`;
 
-/** A rising building stands iTint.w deep in the ground, but its lot is there from the start, as bare soil at first. */
+/** A rising building stands |iTint.w| deep in the ground, but its lot is there from the start. Above 0 it was a site, so soil. */
 const RISE = /* glsl */ `
-if (normal.y > 0.5 && position.y < 0.05) {
+if (normal.y > 0.99 && abs(position.y - 0.031) < 0.008) {
 #ifdef USE_COLOR
-  vColor.rgb = mix(vColor.rgb, vec3(${new Color(C.soil).toArray().join()}), min(1.0, iTint.w * 2.0));
+  vColor.rgb = mix(vColor.rgb, vec3(${new Color(C.soil).toArray().join()}), clamp(iTint.w * 3.0, 0.0, 1.0));
 #endif
-} else transformed.y -= iTint.w;`;
+} else transformed.y -= abs(iTint.w);`;
 
 /** Depth pass for the shadows of the same models, so that the shadow of a tree sways with it. */
 export function createBuildingShadow(shared: SharedUniforms, rising = false): MeshDepthMaterial {
