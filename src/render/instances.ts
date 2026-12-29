@@ -28,8 +28,10 @@ export interface Instance {
   roll?: number;
   /** Leans the model along the ground slope: rise per unit in x and z. */
   tilt?: readonly [number, number];
-  /** How deep a rising building still stands in the ground, before scaling. Below 0 its lot is finished already. */
+  /** How deep a rising building still stands in the ground, before scaling. */
   sunk?: number;
+  /** How much of its lot is still bare soil, 0 to 1. */
+  soil?: number;
   tint: readonly [number, number, number];
   seed: number;
   powered: number;
@@ -109,7 +111,8 @@ export class Instances {
       e[9] += i.tilt[0] * e[8] + i.tilt[1] * e[10];
     }
     this.m.toArray(pool.matrix, pool.count * 16);
-    pool.tint.setXYZW(pool.count, i.tint[0], i.tint[1], i.tint[2], i.sunk ?? 0);
+    const rise = (i.sunk ?? 0) + 16 * Math.floor(64 * (i.soil ?? 0));
+    pool.tint.setXYZW(pool.count, i.tint[0], i.tint[1], i.tint[2], rise);
     pool.state.setXYZW(pool.count, i.seed, i.powered, i.abandoned, i.occupancy);
     pool.count++;
   }

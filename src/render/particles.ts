@@ -35,7 +35,7 @@ const LOOK: Record<
   flame: { color: [1, 0.063, 0.003], life: 0.73, rise: 0.98, size: 0.39, grow: -0.44, alpha: 1 },
   dust: { color: [0.62, 0.52, 0.4], life: 1.1, rise: 0.25, size: 0.2, grow: 0.5, alpha: 0.6 },
   // What a rising building stirs up at its foot.
-  grit: { color: [0.44, 0.37, 0.27], life: 0.9, rise: 0.12, size: 0.3, grow: 0.7, alpha: 0.32 },
+  grit: { color: [0.44, 0.37, 0.27], life: 0.9, rise: 0.12, size: 0.3, grow: 0.5, alpha: 0.3 },
 };
 
 const isPlume = (kind: PuffKind) => kind === "smoke" || kind === "steam";

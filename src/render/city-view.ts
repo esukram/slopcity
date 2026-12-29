@@ -64,8 +64,10 @@ interface Riser {
   /** Start in uTime, and seconds until everything is done. */
   born: number;
   time: number;
-  /** What sits on it, a rotor or a fire, and how high. */
-  tops: { it: { y: number }; height: number }[];
+  /** How far it has to rise. */
+  reach: number;
+  /** What sits on it: a rotor, or a fire with its badge. `least` is the lowest height at which it still shows. */
+  tops: { it: { y: number }; height: number; least: number }[];
 }
 
 export interface Marks {
@@ -95,10 +97,11 @@ export class CityView {
   /** Buildings that rise, and the scaffolds around them. Refilled in every frame. */
   private readonly fresh: Instances;
   private risers: Riser[] = [];
+  private signs: { x: number; y: number; z: number; kind: IconKind }[] = [];
   /** Nothing rises, and the pool has been emptied since. */
   private idle = true;
-  /** When a building was finished, in uTime. Infinity while it is a site or unknown. */
-  private readonly born = new WeakMap<Building, number>();
+  /** When a building was finished, in uTime, or Infinity for a site. A new `ready` tells of a site that no sync has seen. */
+  private readonly born = new WeakMap<Building, { at: number; ready: number }>();
   private readonly trees: Forest;
   private readonly moving: Instances;
   private readonly below: Instances;
@@ -195,7 +198,7 @@ export class CityView {
     this.particles.clear();
     this.fireLight.glows.clear();
     this.vehicles.update(this.maps);
-    for (const b of activeBuildings(city)) this.born.set(b, -Infinity);
+    for (const b of activeBuildings(city)) this.born.set(b, { at: -Infinity, ready: b.ready });
     this.sync(true);
     this.camera.centreOn(SIZE / 2, SIZE / 2);
     this.camera.target.y = surfaceHeight(city.height, SIZE / 2, SIZE / 2) * STEP;
@@ -273,28 +276,27 @@ export class CityView {
     this.idle = idle;
     const now = this.shared.uTime.value;
     // Finished buildings want their smoke and warnings, and in a pause no other sync would come.
-    if (this.risers.every((r) => now >= r.born + r.time)) this.syncBuildings(c);
+    if (!idle && this.risers.every((r) => now >= r.born + r.time)) this.syncBuildings(c);
     this.fresh.begin();
-    for (const { key, instance, size, grown, born, time, tops } of this.risers) {
+    for (const { key, instance, size, grown, born, time, reach, tops } of this.risers) {
       const { x, y, z } = instance;
-      const reach = Math.max(modelFor(key).height, key.startsWith("wind") ? 2.2 : 0) + 0.02;
       const t = MathUtils.clamp((now - born) / time, 0, 1);
       // Rises with confidence, goes a touch too far and settles.
-      const left = 1 - t ** 1.6;
+      const left = 1 - t ** 1.35;
       const up = 1 - 1.6 * left ** 3 + 0.6 * left ** 2;
       // A tower at the edge of the map would show below it, so it goes less deep and starts a little squeezed.
       const depth = y + 0.7 + 0.7 * (Math.min(x, z, SIZE - x, SIZE - z) - size / 2);
       const sunk = MathUtils.clamp(reach * (1 - up), 0, depth);
       const tall = up + sunk / reach;
-      this.fresh.add(key, { ...instance, sunk: (grown ? sunk : -sunk) / tall, tall });
-      for (const { it, height } of tops) it.y = Math.max(y, y + height * tall - sunk);
+      // The scaffold sinks and the soil turns green as the building comes out. With high chimneys the main roof is late.
+      const done = Math.min(1, up) ** (0.6 + reach / modelFor(key).roof.y);
+      this.fresh.add(key, { ...instance, sunk: sunk / tall, tall, soil: grown ? 1 - done * done : 0 });
+      for (const { it, height, least } of tops) it.y = y + Math.max(least, height * tall - sunk);
       if (grown) {
         const site = `site:${size}`;
-        // The lower the building, the sooner the scaffold gives the view free.
-        const from = Math.min(0.5, 0.12 * reach);
-        const gone = MathUtils.smoothstep(t, from, from + 0.5) * (modelFor(site).height + 0.1);
         // A hair lower, so that its soil never fights with the new lot.
-        this.fresh.add(site, { ...instance, abandoned: 0, y: y - 0.01 - gone });
+        const gone = done * (modelFor(site).height + 0.1);
+        this.fresh.add(site, { ...instance, abandoned: 0, y: y - 0.01, sunk: gone, soil: 1 });
       }
       // A little dust at the foot. Many births at once must not use up the slots of the flames.
       const puffs = t > 0 && t < 0.6 ? dt * size * Math.min(16 / time, 400 / this.risers.length) : 0;
@@ -307,6 +309,7 @@ export class CityView {
       }
     }
     this.fresh.end();
+    this.icons.set(this.signs);
   }
 
   /** Smooths the distance to open water over three tiles. */
@@ -442,6 +445,7 @@ export class CityView {
       const { x, y, z } = this.crewPost(c, a);
       icons.push({ x, y: y + 0.88, z, kind: "crew" });
     }
+    this.signs = icons;
     this.icons.set(icons);
   }
 
@@ -495,19 +499,23 @@ export class CityView {
     // What the player places had no site, and is there almost at once.
     const grown = b.ready > b.built;
     const now = this.shared.uTime.value;
-    let born = this.born.get(b) ?? Infinity;
+    const last = this.born.get(b);
+    let born = last?.ready === b.ready ? last.at : Infinity;
     if (site) born = Infinity;
-    else if (born === Infinity) born = now + (grown ? 0.35 * instance.seed : 0);
-    this.born.set(b, born);
+    // The first one starts at once. Others that finish with it follow, never in step.
+    else if (born === Infinity)
+      born = now + (grown ? (0.25 * this.risers.filter((r) => r.born >= now).length) % 0.41 : 0);
+    this.born.set(b, { at: born, ready: b.ready });
     const time = grown ? 0.95 + 0.2 * size : 0.5;
     const rises = !site && now < born + time;
     const tops: Riser["tops"] = [];
-    if (rises) this.risers.push({ key, instance, size, grown, born, time, tops });
+    const reach = type.key === "wind" ? 2.22 : modelFor(key).height + 0.02;
+    if (rises) this.risers.push({ key, instance, size, grown, born, time, reach, tops });
     else out.add(key, instance);
     if (type.key === "wind" && !site) {
       const rotor = { x, y: y + 1.59, z, speed: 1.4 + instance.seed };
       this.turbines.push(rotor);
-      tops.push({ it: rotor, height: 1.59 });
+      tops.push({ it: rotor, height: 1.59, least: -9 });
     }
     if (burning) {
       // The simulation can ignite any corner of a building. Mark its roof just once.
@@ -518,8 +526,9 @@ export class CityView {
       const radius = Math.min(roof.radius, 0.32 * Math.sqrt(size));
       const fire = { ...at, y: y + roof.y - 0.05, radius, tall: roof.y > 1 };
       this.fires.push(fire);
-      tops.push({ it: fire, height: roof.y - 0.05 });
-      icons.push({ ...at, y: y + roof.y + 0.98, kind: "fire" });
+      const badge = { ...at, y: y + roof.y + 0.98, kind: "fire" } as const;
+      icons.push(badge);
+      tops.push({ it: fire, height: roof.y - 0.05, least: 0 }, { it: badge, height: roof.y + 0.98, least: 0.98 });
       return;
     }
     // Smoke and warnings wait for the roof.
@@ -737,7 +746,7 @@ export class CityView {
     this.shared.uTornado.value.set(-1, -1);
     const g = this.ghost && inMap(Math.floor(this.ghost.x), Math.floor(this.ghost.y)) ? this.ghost : null;
     const own = g && buildingAt(c, tileAt(Math.floor(g.x), Math.floor(g.y)));
-    // The building that was just placed there needs no preview any more.
+    // No preview on top of the same building. It would hide the one that was just placed.
     const placed = own && kindOf(own).key === g.key && centreOf(own).x === g.x && centreOf(own).y === g.y;
     if (g && !placed) {
       out.add(`${g.key}:0`, {

@@ -41,13 +41,18 @@ vec4 windSway() {
   return vec4(transpose(turn) * vec3(bend.x, 0.0, bend.y), gust * show * min(wall.x, 1.0));
 }`;
 
-/** A rising building stands |iTint.w| deep in the ground, but its lot is there from the start. Above 0 it was a site, so soil. */
+/** A rising building stands deep in the ground, but its lot is there from the start, first as soil. See Instances.add. */
 const RISE = /* glsl */ `
-if (normal.y > 0.99 && abs(position.y - 0.031) < 0.008) {
+float depth = mod(iTint.w, 16.0);
+float soil = floor(iTint.w / 16.0) / 64.0;
+if (normal.y < 0.99 || abs(position.y - 0.031) > 0.008) {
+  transformed.y -= depth;
+  // A flat roof or deck passes the ground in a single frame, so it looks like soil by then.
+  soil = normal.y > 0.99 && soil > 0.0 ? 1.0 - clamp(transformed.y / min(0.15, depth + 1e-4), 0.0, 1.0) : 0.0;
+}
 #ifdef USE_COLOR
-  vColor.rgb = mix(vColor.rgb, vec3(${new Color(C.soil).toArray().join()}), clamp(iTint.w * 3.0, 0.0, 1.0));
-#endif
-} else transformed.y -= abs(iTint.w);`;
+vColor.rgb = mix(vColor.rgb, vec3(${new Color(C.soil).toArray().join()}), soil);
+#endif`;
 
 /** Depth pass for the shadows of the same models, so that the shadow of a tree sways with it. */
 export function createBuildingShadow(shared: SharedUniforms, rising = false): MeshDepthMaterial {
@@ -55,7 +60,7 @@ export function createBuildingShadow(shared: SharedUniforms, rising = false): Me
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, shared);
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", `#include <common>\nattribute vec4 iTint;\n${SWAY}`)
+      .replace("#include <common>", `#include <common>\n${rising ? "attribute vec4 iTint;" : ""}\n${SWAY}`)
       .replace(
         "#include <begin_vertex>",
         `#include <begin_vertex>\n${rising ? RISE : ""}\ntransformed += windSway().xyz;`,
@@ -70,7 +75,7 @@ export function createBuildingShadow(shared: SharedUniforms, rising = false): Me
  * wall coordinates, so facades stay sharp at any zoom and cost no triangles.
  *
  * Instance attributes:
- *   iTint  colour scheme for tintable walls, w: depth in the ground while the building rises
+ *   iTint  colour scheme for tintable walls, w: depth in the ground and share of soil while the building rises
  *   iState x: random seed, y: powered 0/1, z: abandoned 0/1, w: occupancy 0..1
  *
  * Data overlays press the city flat so the ground stays readable. `standing` works keep their height.
