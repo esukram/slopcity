@@ -38,8 +38,7 @@ export class Forest {
   /** Only stands in `light` cast shadows. The lower the sun, the more their bounding spheres would let in for nothing. */
   shade(light: Frustum): void {
     this.chunks.forEach((chunk, i) => {
-      const casts = light.intersectsBox(this.boxes[i]);
-      for (const mesh of chunk.group.children) mesh.castShadow = casts;
+      chunk.castShadows(light.intersectsBox(this.boxes[i]));
     });
   }
 
