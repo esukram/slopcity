@@ -5,8 +5,9 @@ import type { SharedUniforms } from "./uniforms.ts";
 
 const SHADOW_MAP = 2048;
 const LIGHT_DISTANCE = 180;
-/** Height of the sun at noon, in radians. */
-const NOON = 0.86;
+/** Heights of sun and moon in radians. Any lower, and the steepest slopes would cut dark notches into the hills. */
+const HIGHEST = 0.86;
+const LOWEST = 0.5;
 
 interface Mood {
   sun: Color;
@@ -89,13 +90,12 @@ export class Daylight {
     // Overlays press the city flat; its shadows would stay long.
     this.sun.shadow.intensity = 1 - this.shared.uFlatten.value;
     // The sun sinks until 20:00. There the moon takes over, climbs until 0:45 and is back down at 5:30 for the sun.
-    // Lower than this, the steepest slopes would cut dark notches into the hills.
-    const noon = this.shared.uSinceNoon.value;
-    const sunk = smooth(0, 8, noon) * (1 - smooth(8, 12.75, noon));
-    const early = smooth(12.75, 17.5, noon) * (1 - smooth(17.5, 24, noon));
+    const sinceNoon = this.shared.uSinceNoon.value;
+    const evening = smooth(0, 8, sinceNoon) * (1 - smooth(8, 12.75, sinceNoon));
+    const morning = smooth(12.75, 17.5, sinceNoon) * (1 - smooth(17.5, 24, sinceNoon));
     // Fixed daylight and overlays use exact noon. Without a past, their pictures are always the same.
-    if (noon === 0) this.sun.target.position.set(0, 0, 0);
-    this.fitShadow(view, width, height, NOON - 0.36 * (sunk + early));
+    if (sinceNoon === 0) this.sun.target.position.set(0, 0, 0);
+    this.fitShadow(view, width, height, HIGHEST - (HIGHEST - LOWEST) * (evening + morning));
   }
 
   /**
@@ -109,7 +109,7 @@ export class Daylight {
     const size = Math.min(110, 1.3 ** Math.ceil(Math.log(reach) / Math.log(1.3)));
     const texel = (size * 2) / SHADOW_MAP;
     // A low sun stretches texels over the ground. A flatter map makes up for it.
-    const flat = Math.sin(elevation) / Math.sin(NOON);
+    const flat = Math.sin(elevation) / Math.sin(HIGHEST);
     // Bias in world units. A fixed depth offset detached the shadows of single-storey buildings.
     const camera = this.sun.shadow.camera;
     this.sun.shadow.bias = (-0.6 * texel) / (camera.far - camera.near);
