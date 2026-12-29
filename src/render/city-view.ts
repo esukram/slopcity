@@ -30,6 +30,7 @@ import { createBuildingMaterial, createBuildingShadow } from "./building-materia
 import { CityCamera } from "./camera.ts";
 import { STEP, WATER_Y } from "./constants.ts";
 import { Daylight } from "./daylight.ts";
+import { type Fire, FireLight } from "./fire-light.ts";
 import { Forest } from "./forest.ts";
 import { Ground } from "./ground.ts";
 import { type Instance, Instances } from "./instances.ts";
@@ -87,7 +88,8 @@ export class CityView {
   private city: City | null = null;
   private chimneys: { x: number; y: number; z: number; kind: "smoke" | "steam"; size: number }[] = [];
   private turbines: { x: number; y: number; z: number; speed: number }[] = [];
-  private readonly fires: { x: number; y: number; z: number; radius: number }[] = [];
+  private readonly fires: Fire[] = [];
+  private readonly fireLight = new FireLight(this.shared);
   private marks: Marks = { tiles: [], refused: [] };
   private overlay: OverlayKey = "none";
   private power: PowerSurvey | null = null;
@@ -162,6 +164,7 @@ export class CityView {
   open(city: City): void {
     this.city = city;
     this.particles.clear();
+    this.fireLight.glows.clear();
     this.vehicles.update(this.maps);
     this.sync(true);
     this.camera.centreOn(SIZE / 2, SIZE / 2);
@@ -615,6 +618,7 @@ export class CityView {
 
     this.animate(c, running ? dt : 0);
     this.burn(dt);
+    this.fireLight.update(dt, this.fires);
     this.camera.camera.getWorldDirection(this.away);
     this.particles.update(dt, running ? dt : 0, this.camera.zoom * this.renderer.getPixelRatio(), this.away);
     this.icons.update(this.camera.zoom, this.renderer.getPixelRatio());

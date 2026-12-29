@@ -12,6 +12,7 @@ import {
 } from "three";
 import { CLOUDS } from "./clouds.ts";
 import { ELEVATION } from "./constants.ts";
+import { FIRE_LIGHT } from "./fire-light.ts";
 import { NOISE } from "./glsl.ts";
 import type { SharedUniforms } from "./uniforms.ts";
 
@@ -70,6 +71,8 @@ export class Particles {
         uWind: shared.uWind,
         uClouds: shared.uClouds,
         tClouds: shared.tClouds,
+        uFire: shared.uFire,
+        tFire: shared.tFire,
       },
       lights: true,
       vertexShader: /* glsl */ `
@@ -84,10 +87,14 @@ varying float vDetail;
 varying vec2 vTurn;
 varying float vTilt;
 varying vec3 vSun;
+varying vec3 vFire;
 ${CLOUDS}
+${FIRE_LIGHT}
 void main() {
   vLook = look;
   vSun = cloudShade(position.xz);
+  // Smoke catches the light of a fire from below.
+  vFire = uFire > 0.0 ? fireLight(position, vec3(0.0, -1.0, 0.0)) : vec3(0.0);
   vStyle = shape.y;
   vAge = shape.z;
   vPhase = float(gl_VertexID)*2.4;
@@ -122,6 +129,7 @@ varying float vDetail;
 varying vec2 vTurn;
 varying float vTilt;
 varying vec3 vSun;
+varying vec3 vFire;
 
 // Round bumps with soft creases between them.
 float lobe(vec2 q) {
@@ -153,7 +161,7 @@ vec4 plume(vec2 p) {
   // At night the lights of the city add to the sky.
   vec3 sky = getHemisphereLightIrradiance(hemisphereLights[0], normal) + uNight * vec3(0.34, 0.27, 0.22);
   sky *= mix(0.5, 1.1, lit);
-  vec3 light = directionalLights[0].color * vSun * lit + sky;
+  vec3 light = directionalLights[0].color * vSun * lit + sky + vFire * (1.5 - 1.5 * p.y);
   return vec4(vLook.rgb * light * RECIPROCAL_PI, a);
 }
 
@@ -168,7 +176,7 @@ void main() {
   float d = length(p);
   float a = vLook.a * (1.0 - smoothstep(0.25, 1.0, d));
   if (a < 0.01) discard;
-  vec3 color = vLook.rgb * (1.0 - uNight * 0.7);
+  vec3 color = vLook.rgb * (1.0 - uNight * 0.7) + vFire * vec3(0.16, 0.08, 0.06) * (1.0 + p.y) * (1.0 - vAge) * (1.0 - vAge);
   if (vStyle > 0.5) {
     // Narrow, wavering tips, with the brightest part at the foot of a flame.
     float wave = sin(6.0*p.y + 11.0*uTime + vPhase);

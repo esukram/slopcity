@@ -7,6 +7,7 @@ import {
   type WebGLProgramParametersWithUniforms,
 } from "three";
 import { hash2 } from "../sim/rng.ts";
+import { FIRE_LIGHT } from "./fire-light.ts";
 import type { SharedUniforms } from "./uniforms.ts";
 
 const TEXELS = 256;
@@ -55,15 +56,23 @@ vec3 cloudShade(vec2 at) {
   return mix(vec3(1.0), light, uClouds);
 }`;
 
-/** Lets cloud shadows pass over a Lambert material. The sky still lights the shade. */
+/** Lets cloud shadows and the light of fires fall on a Lambert material. The sky still lights the shade. */
 export function underClouds(shader: WebGLProgramParametersWithUniforms, shared: SharedUniforms): void {
   Object.assign(shader.uniforms, shared);
   shader.fragmentShader = shader.fragmentShader
-    .replace("#include <lights_pars_begin>", `#include <lights_pars_begin>\n${CLOUDS}`)
+    .replace("#include <lights_pars_begin>", `#include <lights_pars_begin>\n${CLOUDS}${FIRE_LIGHT}`)
     .replace(
       "#include <lights_fragment_end>",
       /* glsl */ `#include <lights_fragment_end>
 // The sun is the only direct light. Its shadows are in here already, so a cloud can't darken them again.
 reflectedLight.directDiffuse *= cloudShade((cameraPosition - vViewPosition * mat3(viewMatrix)).xz);`,
+    )
+    .replace(
+      "#include <opaque_fragment>",
+      /* glsl */ `if (uFire > 0.0) {
+  vec3 at = cameraPosition - vViewPosition * mat3(viewMatrix);
+  outgoingLight += fireLight(at, normal * mat3(viewMatrix)) * diffuseColor.rgb;
+}
+#include <opaque_fragment>`,
     );
 }
