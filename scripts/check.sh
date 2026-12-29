@@ -9,7 +9,7 @@ run() {
 }
 run types bunx tsc --noEmit
 run lint bunx biome check --diagnostic-level=error .
-run fast bun test test/terrain.test.ts test/supply.test.ts test/traffic.test.ts test/models.test.ts test/streams.test.ts test/disasters.test.ts
+run fast bun test test/terrain.test.ts test/supply.test.ts test/traffic.test.ts test/models.test.ts test/particles.test.ts test/streams.test.ts test/disasters.test.ts
 run commands bun test test/commands.test.ts test/state.test.ts
 run balance bun test test/balance.test.ts
 wait

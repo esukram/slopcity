@@ -10,6 +10,7 @@ import {
   UniformsUtils,
   type Vector3,
 } from "three";
+import { hash2 } from "../sim/rng.ts";
 import { CLOUDS } from "./clouds.ts";
 import { ELEVATION } from "./constants.ts";
 import { FIRE_LIGHT } from "./fire-light.ts";
@@ -39,7 +40,7 @@ const isPlume = (kind: PuffKind) => kind === "smoke" || kind === "steam";
 
 /** Billowing chimney plumes, and flames, soot and dust as soft round sprites. Purely visual, so plain random is fine. */
 export class Particles {
-  readonly points: Points;
+  readonly points: Points<BufferGeometry, ShaderMaterial>;
   private readonly position = new Float32Array(MAX * 3);
   private readonly look = new Float32Array(MAX * 4);
   private readonly shape = new Float32Array(MAX * 3);
@@ -61,6 +62,10 @@ export class Particles {
     g.setAttribute("position", new BufferAttribute(this.position, 3).setUsage(DynamicDrawUsage));
     g.setAttribute("look", new BufferAttribute(this.look, 4).setUsage(DynamicDrawUsage));
     g.setAttribute("shape", new BufferAttribute(this.shape, 3).setUsage(DynamicDrawUsage));
+    // On Windows, gl_VertexID can shift as the lowest live index changes, making every plume flicker.
+    // Store a small phase per slot so the noise stays with the puff and keeps its fine detail.
+    const phase = Float32Array.from({ length: MAX }, (_, i) => hash2(i, 0, 0) * 64);
+    g.setAttribute("phase", new BufferAttribute(phase, 1));
     g.setIndex(new BufferAttribute(this.order, 1).setUsage(DynamicDrawUsage));
     const material = new ShaderMaterial({
       uniforms: {
@@ -78,6 +83,7 @@ export class Particles {
       vertexShader: /* glsl */ `
 attribute vec4 look;
 attribute vec3 shape;
+attribute float phase;
 uniform float uScale;
 varying vec4 vLook;
 varying float vStyle;
@@ -97,7 +103,7 @@ void main() {
   vFire = uFire > 0.0 ? fireLight(position, -viewMatrix[1].xyz) : vec3(0.0);
   vStyle = shape.y;
   vAge = shape.z;
-  vPhase = float(gl_VertexID)*2.4;
+  vPhase = phase;
   vec4 seen = modelViewMatrix * vec4(position, 1.0);
   vTilt = 0.0;
   if (shape.y == 2.0) {
