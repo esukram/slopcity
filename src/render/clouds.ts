@@ -72,7 +72,7 @@ reflectedLight.directDiffuse *= cloudShade((cameraPosition - vViewPosition * mat
       "#include <opaque_fragment>",
       /* glsl */ `if (uFire > 0.0) {
   vec3 at = cameraPosition - vViewPosition * mat3(viewMatrix);
-  outgoingLight += fireLight(at, normal * mat3(viewMatrix)) * diffuseColor.rgb;
+  outgoingLight += fireLight(at, normal) * diffuseColor.rgb;
 }
 #include <opaque_fragment>`,
     );

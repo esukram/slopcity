@@ -172,8 +172,8 @@ depth buffer, one directional light with a PCF shadow map, hemisphere fill light
   walls are always lit the same way.
 - **Day and night:** cosmetic and independent of the calendar (automatic slow cycle, or fixed).
 - **Fires** light the city around them without light sources of their own: a small texture with the strength, direction and
-  height of all fires is redrawn while something burns, and every lit material reads it once. The cost does not depend
-  on where they burn, and a city without a fire skips it.
+  height of all fires is redrawn while something burns, and every lit material reads it once. A city without a
+  fire skips it.
 - **Map edge:** the terrain is cut open to show soil layers and the water body, like a model on a table.
 - **Underground view:** terrain becomes a dark contour sheet, buildings become ghost footprints, roads stay
   as faint lines for orientation. Pipes and tunnels are coloured by state (supplied, dry, overloaded). Stations carry their monthly passengers, trains run where

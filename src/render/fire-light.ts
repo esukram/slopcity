@@ -6,7 +6,7 @@ import type { SharedUniforms } from "./uniforms.ts";
 export type Fire = { x: number; y: number; z: number; radius: number };
 
 /** Tiles that the light of a fire reaches. */
-const REACH = 4.5;
+const REACH = 4;
 
 /** Light of fires, a texel per tile: red and blue point to the source, green is its height, alpha the root of the strength. */
 export function createFireTexture(): DataTexture {
@@ -17,17 +17,19 @@ export function createFireTexture(): DataTexture {
   return t;
 }
 
-/** `fireLight` gives the light that fires cast on a point of the city. */
+/** `fireLight` gives the light that fires cast on a point of the city, with its normal as the camera sees it. */
 export const FIRE_LIGHT = /* glsl */ `
 uniform sampler2D tFire;
 uniform float uFire;
 vec3 fireLight(vec3 at, vec3 normal) {
   vec4 fire = texture2D(tFire, at.xz / ${SIZE}.0);
+  if (fire.a == 0.0) return vec3(0.0);
   float rise = fire.g * 25.5 - at.y;
-  // Walls that face the fire catch the most. Roofs above it and walls behind it only get what others throw back.
-  float facing = 0.35 + dot(normal, vec3(1.3 * fire.r - 0.65, clamp(rise, -0.4, 0.4), 1.3 * fire.b - 0.65));
-  float heat = fire.a * fire.a * max(0.1, facing) / (1.0 + 0.45 * rise * rise);
-  return uFire * heat * vec3(1.0, 0.26 + 0.09 * heat, 0.04);
+  // Walls that face the fire catch the most. The others only get what their surroundings throw back.
+  float facing = 0.35 + dot(normal * mat3(viewMatrix), vec3(1.3 * fire.r - 0.65, clamp(rise, -0.4, 0.4), 1.3 * fire.b - 0.65));
+  float near = fire.a * max(0.0, 1.0 - 0.2 * abs(rise));
+  float heat = near * near * clamp(facing, 0.16, 0.85);
+  return uFire * heat * vec3(1.0, 0.3, 0.03);
 }`;
 
 /** Lets the light of every fire grow, flicker and die down. */
@@ -41,15 +43,16 @@ export class FireLight {
   update(dt: number, fires: readonly Fire[]): void {
     const { uTime, uNight, uFlatten, uUnderground, uFire, tFire } = this.shared;
     const burning = new Map(fires.map((f) => [Math.round(f.x * 8) + Math.round(f.z * 8) * 1024, f]));
-    for (const [key, f] of burning) if (!this.glows.has(key)) this.glows.set(key, { ...f, level: 0 });
+    for (const [key, f] of burning) this.glows.set(key, { ...f, level: this.glows.get(key)?.level ?? 0 });
     for (const [key, g] of this.glows) {
       const on = burning.has(key);
-      g.level += ((on ? 1 : 0) - g.level) * (1 - Math.exp(-dt * (on ? 3 : 3.4)));
-      if (!on && g.level < 0.004) this.glows.delete(key);
+      // It aims a little below zero, so that the last of the light fades out as well.
+      g.level += ((on ? 1 : -0.02) - g.level) * (1 - Math.exp(-dt * (on ? 3 : 5)));
+      if (g.level < 0) this.glows.delete(key);
     }
     // Gone by the time the flames hide for an overlay or the underground view.
-    const shown = Math.max(0, 1 - 2 * Math.max(uFlatten.value, uUnderground.value));
-    uFire.value = this.glows.size && shown * (0.5 + 12 * uNight.value);
+    const shown = Math.min(1, Math.max(0, 3 - 6 * Math.max(uFlatten.value, uUnderground.value)));
+    uFire.value = this.glows.size && shown * (0.75 + 18.5 * uNight.value);
     if (uFire.value === 0) return;
     const sums = this.sums.fill(0);
     for (const [key, g] of this.glows) {
@@ -59,15 +62,15 @@ export class FireLight {
       // The flames dance, so the light comes from a slightly different place all the time.
       const x = g.x + 0.3 * (noise(3.1, 3) - 0.5);
       const z = g.z + 0.3 * (noise(3.7, 4) - 0.5);
-      for (let j = Math.max(0, Math.floor(z - REACH)); j < Math.min(SIZE, z + REACH); j++) {
-        for (let i = Math.max(0, Math.floor(x - REACH)); i < Math.min(SIZE, x + REACH); i++) {
+      for (let j = Math.max(0, Math.floor(z - REACH - 0.5)); j < Math.min(SIZE, z + REACH + 0.5); j++) {
+        for (let i = Math.max(0, Math.floor(x - REACH - 0.5)); i < Math.min(SIZE, x + REACH + 0.5); i++) {
           const dx = x - i - 0.5;
           const dz = z - j - 0.5;
           const far = dx * dx + dz * dz;
           // A trace even beyond the reach, so that the filter never blends in a direction or height of nothing.
-          const light = (power * Math.max(1e-4, 1 - far / (REACH * REACH)) ** 2) / (1 + 2.4 * far);
+          const light = (power * Math.max(1e-4, 1 - far / (REACH * REACH)) ** 2) / (1 + 3 * far);
           // A wide fire lights its own walls and what stands close to it from many sides.
-          const aim = light / Math.sqrt(far + 0.2 + 3 * g.radius * g.radius);
+          const aim = light / Math.sqrt(far + 0.2 + 4 * g.radius * g.radius);
           const p = (i + j * SIZE) * 4;
           sums[p] += dx * aim;
           sums[p + 1] += (g.y + 0.5) * light;
@@ -84,7 +87,7 @@ export class FireLight {
       data[p + 1] = (10 * sums[p + 1]) / heat;
       data[p + 2] = 127.5 + (127.5 * sums[p + 2]) / heat;
       // Many fires add up to one large light, but not to a white one.
-      data[p + 3] = 255 * Math.sqrt(heat / (1 + 1.5 * heat));
+      data[p + 3] = 255 * Math.sqrt(heat / (1 + 3.4 * heat));
     }
     tFire.value.needsUpdate = true;
   }

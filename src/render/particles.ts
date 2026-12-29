@@ -94,7 +94,7 @@ void main() {
   vLook = look;
   vSun = cloudShade(position.xz);
   // Smoke catches the light of a fire from below.
-  vFire = uFire > 0.0 ? fireLight(position, vec3(0.0, -1.0, 0.0)) : vec3(0.0);
+  vFire = uFire > 0.0 ? fireLight(position, -viewMatrix[1].xyz) : vec3(0.0);
   vStyle = shape.y;
   vAge = shape.z;
   vPhase = float(gl_VertexID)*2.4;
