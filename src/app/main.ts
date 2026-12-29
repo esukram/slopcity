@@ -331,6 +331,8 @@ const input = new MapInput(canvas, view, {
     if (!cmd) return;
     const result = session.run(cmd);
     if (!result.ok) sound.play("error");
+    // Show what the player did in this very frame.
+    else sinceSync = 1;
     preview(to, null);
     refreshUi();
   },

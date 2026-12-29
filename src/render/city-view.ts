@@ -1,4 +1,4 @@
-import { Color, PCFShadowMap, Scene, Vector3, WebGLRenderer } from "three";
+import { Color, MathUtils, PCFShadowMap, Scene, Vector3, WebGLRenderer } from "three";
 import { modelFor, shapeOf } from "../models/catalogue.ts";
 import { SCHEMES } from "../models/palette.ts";
 import { CAMBER, deckSag } from "../models/structures.ts";
@@ -8,7 +8,9 @@ import {
   activeBuildings,
   BRIDGE,
   type Building,
+  buildingAt,
   type City,
+  centreOf,
   HIGHWAY,
   kindOf,
   LINE,
@@ -53,6 +55,18 @@ const schemes = Object.values(SCHEMES).map((s) =>
   }),
 );
 
+/** A building on its way out of the ground. One that has `grown` by itself also has a scaffold. */
+interface Riser {
+  key: string;
+  instance: Instance;
+  size: number;
+  grown: boolean;
+  /** Start in uTime, and seconds until everything is done. */
+  born: number;
+  time: number;
+  rotor?: { y: number };
+}
+
 export interface Marks {
   tiles: readonly number[];
   refused: readonly number[];
@@ -77,6 +91,13 @@ export class CityView {
   private readonly buildings: Instances;
   /** Decks, ramps and piers. They keep their height in data overlays, like the traffic they carry. */
   private readonly works: Instances;
+  /** Buildings that rise, and the scaffolds around them. Refilled in every frame. */
+  private readonly fresh: Instances;
+  private risers: Riser[] = [];
+  /** Nothing rises, and the pool has been emptied since. */
+  private idle = true;
+  /** When a building was finished, in uTime. Infinity while it is a site or unknown. */
+  private readonly born = new WeakMap<Building, number>();
   private readonly trees: Forest;
   private readonly moving: Instances;
   private readonly below: Instances;
@@ -115,6 +136,13 @@ export class CityView {
     this.light = new Daylight(this.shared);
     this.buildings = new Instances(material, modelFor, undefined, shadow);
     this.works = new Instances(createBuildingMaterial(this.shared, true), modelFor, undefined, shadow);
+    const rising = createBuildingMaterial(this.shared, false, true);
+    this.fresh = new Instances(rising, modelFor, undefined, createBuildingShadow(this.shared, true));
+    this.buildings.group.add(this.fresh.group);
+    // A site too small to see gets the shaders ready now, or the first building would make the game stutter.
+    const nothing = { scale: 0, turn: 0, tint: WHITE, seed: 0, powered: 0, abandoned: 0, occupancy: 0 };
+    this.fresh.add("site:1", { ...nothing, x: 0, y: 0, z: 0 });
+    this.fresh.end();
     this.trees = new Forest(material, shadow, this.tiles.canopy);
     this.moving = new Instances(material, modelFor, undefined, shadow);
     this.moving.group.add(this.vehicles.lights.mesh);
@@ -166,6 +194,7 @@ export class CityView {
     this.particles.clear();
     this.fireLight.glows.clear();
     this.vehicles.update(this.maps);
+    for (const b of activeBuildings(city)) this.born.set(b, -Infinity);
     this.sync(true);
     this.camera.centreOn(SIZE / 2, SIZE / 2);
     this.camera.target.y = surfaceHeight(city.height, SIZE / 2, SIZE / 2) * STEP;
@@ -234,6 +263,45 @@ export class CityView {
     this.maps.loadHighway = c.loadHighway;
     this.maps.loadSubway = c.loadSubway;
     this.vehicles.update(this.maps);
+  }
+
+  /** Moves the buildings that rise, also in a pause. */
+  private raise(c: City, dt: number): void {
+    const idle = this.risers.length === 0;
+    if (idle && this.idle) return;
+    this.idle = idle;
+    const now = this.shared.uTime.value;
+    // A finished building wants its smoke and warnings, and in a pause no other sync would come.
+    if (this.risers.some((r) => now >= r.born + r.time)) this.syncBuildings(c);
+    this.fresh.begin();
+    for (const { key, instance, size, grown, born, time, rotor } of this.risers) {
+      const { x, y, z } = instance;
+      const reach = rotor ? 2.2 : modelFor(key).height + 0.1;
+      const t = Math.max(0, (now - born) / time);
+      // Rises with confidence, goes a touch too far and settles.
+      const left = 1 - t ** 1.6;
+      const up = 1 - 1.6 * left ** 3 + 0.6 * left ** 2;
+      // A tower at the edge of the map would show below it, so it goes less deep and starts a little squeezed.
+      const depth = y + 0.7 + 0.7 * (Math.min(x, z, SIZE - x, SIZE - z) - size / 2);
+      const sunk = MathUtils.clamp(reach * (1 - up), 0, depth);
+      const tall = up + sunk / reach;
+      this.fresh.add(key, { ...instance, sunk, tall });
+      if (rotor) rotor.y = y + 1.59 * tall - sunk;
+      if (grown) {
+        const site = `site:${size}`;
+        const gone = MathUtils.smoothstep(t, 0.55, 1) * (modelFor(site).height + 0.1);
+        // A hair lower, so that its soil never fights with the new lot.
+        this.fresh.add(site, { ...instance, y: y - 0.01 - gone });
+      }
+      // A little dust at the foot. Many births at once must not use up the slots of the flames.
+      const puffs = t > 0 && t < 0.6 ? dt * size * Math.min(16 / time, 400 / this.risers.length) : 0;
+      for (let i = Math.random(); i < puffs; i++) {
+        const angle = Math.random() * 2 * Math.PI;
+        const far = size * (0.2 + 0.3 * Math.random());
+        this.particles.emit("dust", x + far * Math.cos(angle), y, z + far * Math.sin(angle), 0.5);
+      }
+    }
+    this.fresh.end();
   }
 
   /** Smooths the distance to open water over three tiles. */
@@ -327,6 +395,7 @@ export class CityView {
     this.works.begin();
     this.chimneys = [];
     this.turbines = [];
+    this.risers = [];
     const icons: { x: number; y: number; z: number; kind: IconKind }[] = [];
     this.fires.length = 0;
     const burning = new Set<number>();
@@ -416,9 +485,23 @@ export class CityView {
       occupancy: type.zone || type.group === "arcology" ? 0.25 + 0.75 * (b.occupancy / capacity) : 0.8,
     };
     if (size === 1 && !waterfall && !isFlat(c.height, b.x, b.y)) out.add("plinth", { ...instance, turn: 0 });
-    const key = b.phase === Phase.construction ? `site:${size}` : modelKey(b);
-    if (type.key === "wind" && b.phase !== Phase.construction)
-      this.turbines.push({ x, y: y + 1.59, z, speed: 1.4 + instance.seed });
+    const site = b.phase === Phase.construction;
+    const key = site ? `site:${size}` : modelKey(b);
+    const rotor = type.key === "wind" && !site ? { x, y: y + 1.59, z, speed: 1.4 + instance.seed } : undefined;
+    if (rotor) this.turbines.push(rotor);
+    // What the player places had no site, and is there almost at once.
+    const grown = b.ready > b.built;
+    const now = this.shared.uTime.value;
+    let born = this.born.get(b) ?? Infinity;
+    if (site) born = Infinity;
+    else if (born === Infinity) born = now + (grown ? 0.45 * instance.seed : 0);
+    this.born.set(b, born);
+    const time = grown ? 0.95 + 0.2 * size : 0.5;
+    if (!site && now < born + time) {
+      // Smoke, flames and warnings wait for the roof.
+      this.risers.push({ key, instance, size, grown, born, time, rotor });
+      return;
+    }
     out.add(key, instance);
     if (burning) {
       // The simulation can ignite any corner of a building. Mark its roof just once.
@@ -614,9 +697,12 @@ export class CityView {
     this.moving.group.visible = surface;
     this.below.group.visible = !surface;
     this.particles.points.visible = surface && u.uFlatten.value < 0.5;
-    this.buildings.showProps(this.camera.zoom > 24 && u.uFlatten.value < 0.5);
+    const details = this.camera.zoom > 24 && u.uFlatten.value < 0.5;
+    this.buildings.showProps(details);
+    this.fresh.showProps(details);
     this.trees.showProps(this.camera.zoom > 34);
 
+    this.raise(c, dt);
     this.animate(c, running ? dt : 0);
     this.burn(dt);
     this.fireLight.update(dt, this.fires);
@@ -640,8 +726,11 @@ export class CityView {
     this.addPlane(c, out);
     this.tornado.group.visible = false;
     this.shared.uTornado.value.set(-1, -1);
-    if (this.ghost && inMap(Math.floor(this.ghost.x), Math.floor(this.ghost.y))) {
-      const g = this.ghost;
+    const g = this.ghost && inMap(Math.floor(this.ghost.x), Math.floor(this.ghost.y)) ? this.ghost : null;
+    const own = g && buildingAt(c, tileAt(Math.floor(g.x), Math.floor(g.y)));
+    // The building that was just placed there needs no preview any more.
+    const placed = own && kindOf(own).key === g.key && centreOf(own).x === g.x && centreOf(own).y === g.y;
+    if (g && !placed) {
       out.add(`${g.key}:0`, {
         ...plain,
         x: g.x,

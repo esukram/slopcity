@@ -1,5 +1,6 @@
-import { DoubleSide, MeshDepthMaterial, MeshLambertMaterial } from "three";
+import { Color, DoubleSide, MeshDepthMaterial, MeshLambertMaterial } from "three";
 import { Facade } from "../models/kit.ts";
+import { C } from "../models/palette.ts";
 import { underClouds } from "./clouds.ts";
 import { NOISE, STREET_LAMP } from "./glsl.ts";
 import type { SharedUniforms } from "./uniforms.ts";
@@ -40,16 +41,27 @@ vec4 windSway() {
   return vec4(transpose(turn) * vec3(bend.x, 0.0, bend.y), gust * show * min(wall.x, 1.0));
 }`;
 
+/** A rising building stands iTint.w deep in the ground, but its lot is there from the start, as bare soil at first. */
+const RISE = /* glsl */ `
+if (normal.y > 0.5 && position.y < 0.05) {
+#ifdef USE_COLOR
+  vColor.rgb = mix(vColor.rgb, vec3(${new Color(C.soil).toArray().join()}), min(1.0, iTint.w * 2.0));
+#endif
+} else transformed.y -= iTint.w;`;
+
 /** Depth pass for the shadows of the same models, so that the shadow of a tree sways with it. */
-export function createBuildingShadow(shared: SharedUniforms): MeshDepthMaterial {
+export function createBuildingShadow(shared: SharedUniforms, rising = false): MeshDepthMaterial {
   const material = new MeshDepthMaterial();
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, shared);
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", `#include <common>\n${SWAY}`)
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\ntransformed += windSway().xyz;");
+      .replace("#include <common>", `#include <common>\nattribute vec4 iTint;\n${SWAY}`)
+      .replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>\n${rising ? RISE : ""}\ntransformed += windSway().xyz;`,
+      );
   };
-  material.customProgramCacheKey = () => "slop-city-building-shadow";
+  material.customProgramCacheKey = () => `slop-city-building-shadow-${rising}`;
   return material;
 }
 
@@ -58,12 +70,13 @@ export function createBuildingShadow(shared: SharedUniforms): MeshDepthMaterial 
  * wall coordinates, so facades stay sharp at any zoom and cost no triangles.
  *
  * Instance attributes:
- *   iTint  colour scheme for tintable walls
+ *   iTint  colour scheme for tintable walls, w: depth in the ground while the building rises
  *   iState x: random seed, y: powered 0/1, z: abandoned 0/1, w: occupancy 0..1
  *
  * Data overlays press the city flat so the ground stays readable. `standing` works keep their height.
+ * `rising` is for the few buildings that are being born, so that all others are spared the work.
  */
-export function createBuildingMaterial(shared: SharedUniforms, standing = false): MeshLambertMaterial {
+export function createBuildingMaterial(shared: SharedUniforms, standing = false, rising = false): MeshLambertMaterial {
   const material = new MeshLambertMaterial({ vertexColors: true });
   // Open-bottomed roofs, canopies and tree branches can cast a shadow from either face.
   material.shadowSide = DoubleSide;
@@ -73,7 +86,7 @@ export function createBuildingMaterial(shared: SharedUniforms, standing = false)
       .replace(
         "#include <common>",
         /* glsl */ `#include <common>
-attribute vec3 iTint;
+attribute vec4 iTint;
 varying vec4 vWall;
 varying vec3 vLocal;
 varying vec3 vTint;
@@ -93,12 +106,13 @@ objectNormal += 2.0 / max(position.y - 0.01 * floor(wall.y), 0.2) * (sway.xyz * 
         /* glsl */ `#include <begin_vertex>
 vWall = wall;
 vLocal = position;
-vTint = iTint;
+vTint = iTint.rgb;
 vState = iState;
 // Numbers of the building and of the wall. A wall is known by its direction and plane, and by its top, where
 // both of its triangles end.
 vec2 face = vec2(dot(normal, 30.0 * position + vec3(110.0, 0.0, 230.0)), 37.0 * position.y);
 vKey = 997.0 * vec2(hash12(instanceMatrix[3].xz), hash12(floor(face + 0.5) + instanceMatrix[3].zx));
+${rising ? RISE : ""}
 ${standing ? "" : "transformed.y *= 1.0 - 0.9 * uFlatten;"}
 transformed += sway.xyz;
 // Leaves turn their pale side up in a gust.
@@ -241,6 +255,6 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(grey * 0.55 + 0.12), uFlatten * 0.
 totalEmissiveRadiance += glow;`,
       );
   };
-  material.customProgramCacheKey = () => `slop-city-building-${standing}`;
+  material.customProgramCacheKey = () => `slop-city-building-${standing}-${rising}`;
   return material;
 }

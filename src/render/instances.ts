@@ -28,6 +28,8 @@ export interface Instance {
   roll?: number;
   /** Leans the model along the ground slope: rise per unit in x and z. */
   tilt?: readonly [number, number];
+  /** How deep the building still stands in the ground while it rises. Its lot stays in place. */
+  sunk?: number;
   tint: readonly [number, number, number];
   seed: number;
   powered: number;
@@ -107,7 +109,7 @@ export class Instances {
       e[9] += i.tilt[0] * e[8] + i.tilt[1] * e[10];
     }
     this.m.toArray(pool.matrix, pool.count * 16);
-    pool.tint.setXYZ(pool.count, i.tint[0], i.tint[1], i.tint[2]);
+    pool.tint.setXYZW(pool.count, i.tint[0], i.tint[1], i.tint[2], i.sunk ?? 0);
     pool.state.setXYZW(pool.count, i.seed, i.powered, i.abandoned, i.occupancy);
     pool.count++;
   }
@@ -126,7 +128,7 @@ export class Instances {
 
   private allocate(model: Model, capacity: number): Pool {
     const matrix = new Float32Array(capacity * 16);
-    const tint = new InstancedBufferAttribute(new Float32Array(capacity * 3), 3).setUsage(DynamicDrawUsage);
+    const tint = new InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(DynamicDrawUsage);
     const state = new InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(DynamicDrawUsage);
     const meshes: InstancedMesh[] = [];
     const make = (source: BufferGeometry, isProp: boolean) => {
