@@ -337,7 +337,7 @@ export class CityView {
           const x = xOf(t) + 0.5;
           const z = yOf(t) + 0.5;
           const y = surfaceHeight(c.height, x, z) * STEP + 0.28;
-          this.fires.push({ x, y, z, radius: 0.36 });
+          this.fires.push({ x, y, z, radius: 0.36, tall: false });
           if (this.fires.length < 3 || (xOf(t) + yOf(t)) % 2 === 0) icons.push({ x, y: y + 1, z, kind: "fire" });
         }
       }
@@ -426,7 +426,8 @@ export class CityView {
       const cos = Math.cos(instance.turn),
         sin = Math.sin(instance.turn);
       const at = { x: x + roof.x * cos + roof.z * sin, z: z - roof.x * sin + roof.z * cos };
-      this.fires.push({ ...at, y: y + roof.y - 0.05, radius: Math.min(roof.radius, 0.32 * Math.sqrt(size)) });
+      const radius = Math.min(roof.radius, 0.32 * Math.sqrt(size));
+      this.fires.push({ ...at, y: y + roof.y - 0.05, radius, tall: roof.y > 1 });
       icons.push({ ...at, y: y + roof.y + 0.98, kind: "fire" });
       return;
     }

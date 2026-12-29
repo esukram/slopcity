@@ -3,14 +3,18 @@ import { SIZE, TILES } from "../sim/grid.ts";
 import { valueNoise } from "../sim/rng.ts";
 import type { SharedUniforms } from "./uniforms.ts";
 
-export type Fire = { x: number; y: number; z: number; radius: number };
+/** Fires of `tall` buildings burn too far up to light the ground like the others do. */
+export type Fire = { x: number; y: number; z: number; radius: number; tall: boolean };
 
 /** Tiles that the light of a fire reaches. */
 const REACH = 4;
 
-/** Light of fires, a texel per tile: red and blue point to the source, green is its height, alpha the root of the strength. */
+/**
+ * Light of fires, a texel per tile: red and blue point to the source, green is its height, alpha the root of the strength.
+ * Fires of tall buildings have the second half to themselves, so that neither kind moves the height of the other.
+ */
 export function createFireTexture(): DataTexture {
-  const t = new DataTexture(new Uint8ClampedArray(TILES * 4), SIZE, SIZE);
+  const t = new DataTexture(new Uint8ClampedArray(TILES * 8), SIZE, SIZE * 2);
   t.magFilter = LinearFilter;
   t.minFilter = LinearFilter;
   t.needsUpdate = true;
@@ -21,24 +25,28 @@ export function createFireTexture(): DataTexture {
 export const FIRE_LIGHT = /* glsl */ `
 uniform sampler2D tFire;
 uniform float uFire;
-vec3 fireLight(vec3 at, vec3 normal) {
-  vec4 fire = texture2D(tFire, at.xz / ${SIZE}.0);
-  if (fire.a == 0.0) return vec3(0.0);
+float fireHeat(vec3 at, vec3 side, float row) {
+  // The clamp keeps the filter from blending the two halves.
+  vec4 fire = texture2D(tFire, vec2(at.x, row + clamp(at.z, 0.5, ${SIZE - 0.5})) / vec2(${SIZE}.0, ${SIZE * 2}.0));
+  if (fire.a == 0.0) return 0.0;
   float rise = fire.g * 25.5 - at.y;
   // Walls that face the fire catch the most. The others only get what their surroundings throw back.
-  float facing = 0.25 + dot(normal * mat3(viewMatrix), vec3(1.6 * fire.r - 0.8, clamp(rise, -0.4, 0.3), 1.6 * fire.b - 0.8));
+  float facing = 0.25 + dot(side, vec3(1.6 * fire.r - 0.8, clamp(rise, -0.4, 0.3), 1.6 * fire.b - 0.8));
   // Higher than a house, a fire leaves the ground below it dark, most of all close by. Smoke above it glows further up.
   float high = max(rise - 0.9, -0.15 * rise);
   float heat = fire.a * fire.a;
-  heat *= max(0.08, facing) / (1.0 + 120.0 * heat * high * high);
-  return uFire * heat * vec3(1.0, 0.28, 0.03);
+  return heat * max(0.08, facing) / (1.0 + 120.0 * heat * high * high);
+}
+vec3 fireLight(vec3 at, vec3 normal) {
+  vec3 side = normal * mat3(viewMatrix);
+  return uFire * (fireHeat(at, side, 0.0) + fireHeat(at, side, ${SIZE}.0)) * vec3(1.0, 0.28, 0.03);
 }`;
 
 /** Lets the light of every fire grow, flicker and die down. */
 export class FireLight {
   readonly glows = new Map<number, Fire & { level: number }>();
   /** Per tile the sums of direction, height, strength and flicker. */
-  private readonly sums = new Float32Array(TILES * 5);
+  private readonly sums = new Float32Array(TILES * 10);
 
   constructor(private readonly shared: SharedUniforms) {}
 
@@ -67,8 +75,6 @@ export class FireLight {
       // The flames dance, so the light comes from a slightly different place all the time.
       const x = g.x + 0.3 * (noise(3.1, 3) - 0.5);
       const z = g.z + 0.3 * (noise(3.7, 4) - 0.5);
-      // The lowest fire counts most, or one on a roof would take the light of the others off the ground.
-      const low = 2 ** (-6 * (g.y + 0.5));
       for (let j = Math.max(0, Math.floor(z - REACH - 0.5)); j < Math.min(SIZE, z + REACH + 0.5); j++) {
         for (let i = Math.max(0, Math.floor(x - REACH - 0.5)); i < Math.min(SIZE, x + REACH + 0.5); i++) {
           const dx = x - i - 0.5;
@@ -78,9 +84,9 @@ export class FireLight {
           const light = (power * Math.max(1e-4, 1 - far / (REACH * REACH)) ** 2) / (1 + 6 * far);
           // A wide fire lights its own walls and what stands close to it from many sides.
           const aim = light / Math.sqrt(far + 0.2 + 4 * g.radius * g.radius);
-          const p = (i + j * SIZE) * 5;
+          const p = (i + (g.tall ? j + SIZE : j) * SIZE) * 5;
           sums[p] += dx * aim;
-          sums[p + 1] += light * low;
+          sums[p + 1] += light * g.y;
           sums[p + 2] += dz * aim;
           sums[p + 3] += light;
           sums[p + 4] += light * flicker;
@@ -92,7 +98,7 @@ export class FireLight {
       const heat = sums[p + 3];
       if (heat === 0) continue;
       data[t] = 127.5 + (127.5 * sums[p]) / heat;
-      data[t + 1] = (-10 / 6) * Math.log2(sums[p + 1] / heat);
+      data[t + 1] = (10 * sums[p + 1]) / heat + 5;
       data[t + 2] = 127.5 + (127.5 * sums[p + 2]) / heat;
       // Many fires add up to one large light, but not to a white one, and it flickers no less than a small one.
       data[t + 3] = 255 * Math.sqrt(sums[p + 4] / (1 + 6 * heat));
