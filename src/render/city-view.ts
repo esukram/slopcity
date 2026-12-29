@@ -593,6 +593,7 @@ export class CityView {
     const plan = this.overlay !== "none" || this.underground;
     const before = u.uSinceNoon.value;
     this.light.update(plan ? 12 : hour, this.camera, this.width, this.height);
+    this.trees.shade(this.light.casting);
     // Single windows switch only while no building lights up or goes dark. Both at once would make a lamp blink.
     // The hours are the calm ones of evening() in the building shader, less six seconds at either end.
     const now = u.uSinceNoon.value;

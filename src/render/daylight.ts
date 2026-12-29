@@ -1,4 +1,4 @@
-import { Color, DirectionalLight, Group, HemisphereLight, Vector3 } from "three";
+import { Color, DirectionalLight, type Frustum, Group, HemisphereLight, Vector3 } from "three";
 import type { CityCamera } from "./camera.ts";
 import { ELEVATION } from "./constants.ts";
 import type { SharedUniforms } from "./uniforms.ts";
@@ -98,6 +98,11 @@ export class Daylight {
     this.fitShadow(view, width, height, HIGHEST - (HIGHEST - LOWEST) * (evening + morning));
   }
 
+  /** The space in which a caster can reach the visible ground. */
+  get casting(): Frustum {
+    return this.sun.shadow.getFrustum();
+  }
+
   /**
    * Fits the shadow map to the visible ground, in fixed size steps. Its texels keep their place on the ground while the
    * view pans and the sun moves, or the edges of all shadows would crawl.
@@ -128,6 +133,8 @@ export class Daylight {
     camera.top = size * flat;
     camera.bottom = -size * flat;
     camera.updateProjectionMatrix();
+    this.group.updateMatrixWorld();
+    this.sun.shadow.updateMatrices(this.sun);
   }
 }
 
