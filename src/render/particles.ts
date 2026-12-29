@@ -176,7 +176,7 @@ void main() {
   float d = length(p);
   float a = vLook.a * (1.0 - smoothstep(0.25, 1.0, d));
   if (a < 0.01) discard;
-  vec3 color = vLook.rgb * (1.0 - uNight * 0.7) + vFire * vec3(0.16, 0.08, 0.06) * (1.0 + p.y) * (1.0 - vAge) * (1.0 - vAge);
+  vec3 color = vLook.rgb * (1.0 - uNight * 0.7) + vFire * vec3(0.2, 0.15, 0.1) * (1.0 + p.y) * (1.0 - vAge);
   if (vStyle > 0.5) {
     // Narrow, wavering tips, with the brightest part at the foot of a flame.
     float wave = sin(6.0*p.y + 11.0*uTime + vPhase);
