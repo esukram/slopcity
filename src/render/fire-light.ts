@@ -26,10 +26,11 @@ vec3 fireLight(vec3 at, vec3 normal) {
   if (fire.a == 0.0) return vec3(0.0);
   float rise = fire.g * 25.5 - at.y;
   // Walls that face the fire catch the most. The others only get what their surroundings throw back.
-  float facing = 0.35 + dot(normal * mat3(viewMatrix), vec3(1.3 * fire.r - 0.65, clamp(rise, -0.4, 0.25), 1.3 * fire.b - 0.65));
-  // Close to a fire height counts most, so a roof fire leaves the foot of its tower dark. Smoke above it glows further up.
+  float facing = 0.25 + dot(normal * mat3(viewMatrix), vec3(1.6 * fire.r - 0.8, clamp(rise, -0.4, 0.3), 1.6 * fire.b - 0.8));
+  // Higher than a house, a fire leaves the ground below it dark, most of all close by. Smoke above it glows further up.
+  float high = max(rise - 0.9, -0.15 * rise);
   float heat = fire.a * fire.a;
-  heat *= max(0.16, facing) / (1.0 + 10.0 * heat * pow(max(rise, -0.6 * rise), 5.0));
+  heat *= max(0.08, facing) / (1.0 + 120.0 * heat * high * high);
   return uFire * heat * vec3(1.0, 0.28, 0.03);
 }`;
 
@@ -55,7 +56,7 @@ export class FireLight {
     }
     // Overlays and the underground view hide the flames at the same moment.
     if (this.glows.size === 0 || Math.max(uFlatten.value, uUnderground.value) >= 0.5) return;
-    uFire.value = 1 + 34 * uNight.value ** 0.8;
+    uFire.value = 1.5 + 54 * uNight.value ** 0.8;
     const sums = this.sums.fill(0);
     for (const [key, g] of this.glows) {
       // Every fire has a row of its own in the noise, so neighbours never flicker in step.
@@ -72,12 +73,13 @@ export class FireLight {
           const dz = z - j - 0.5;
           const far = dx * dx + dz * dz;
           // A trace even beyond the reach, so that the filter never blends in a direction or height of nothing.
-          const light = (power * Math.max(1e-4, 1 - far / (REACH * REACH)) ** 2) / (1 + 3 * far);
+          const light = (power * Math.max(1e-4, 1 - far / (REACH * REACH)) ** 2) / (1 + 6 * far);
           // A wide fire lights its own walls and what stands close to it from many sides.
           const aim = light / Math.sqrt(far + 0.2 + 4 * g.radius * g.radius);
           const p = (i + j * SIZE) * 5;
           sums[p] += dx * aim;
-          sums[p + 1] += (g.y + 0.5) * light;
+          // The lowest fire counts most, or one on a roof would take the light of the others off the ground.
+          sums[p + 1] += light * 2 ** (-6 * (g.y + 0.5));
           sums[p + 2] += dz * aim;
           sums[p + 3] += light;
           sums[p + 4] += light * flicker;
@@ -89,7 +91,7 @@ export class FireLight {
       const heat = sums[p + 3];
       if (heat === 0) continue;
       data[t] = 127.5 + (127.5 * sums[p]) / heat;
-      data[t + 1] = (10 * sums[p + 1]) / heat;
+      data[t + 1] = (-10 / 6) * Math.log2(sums[p + 1] / heat);
       data[t + 2] = 127.5 + (127.5 * sums[p + 2]) / heat;
       // Many fires add up to one large light, but not to a white one, and it flickers no less than a small one.
       data[t + 3] = 255 * Math.sqrt(sums[p + 4] / (1 + 6 * heat));
