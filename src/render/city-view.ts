@@ -283,7 +283,8 @@ export class CityView {
       const t = MathUtils.clamp((now - born) / time, 0, 1);
       // Rises with confidence, goes a touch too far and settles.
       const left = 1 - t ** 1.35;
-      const up = 1 - 1.6 * left ** 3 + 0.6 * left ** 2;
+      // Never below 0, not even by a rounding error: the power further down would turn that into NaN.
+      const up = Math.max(0, 1 - 1.6 * left ** 3 + 0.6 * left ** 2);
       // A tower at the edge of the map would show below it, so it goes less deep and starts a little squeezed.
       const depth = y + 0.7 + 0.7 * (Math.min(x, z, SIZE - x, SIZE - z) - size / 2);
       const sunk = MathUtils.clamp(reach * (1 - up), 0, depth);
