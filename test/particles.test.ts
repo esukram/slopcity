@@ -6,6 +6,7 @@ import { createUniforms } from "../src/render/uniforms.ts";
 test("smoke and steam keep their own phase when the draw order reverses and older puffs expire", () => {
   const particles = new Particles(createUniforms());
   const { geometry, material } = particles.points;
+  expect(material.vertexShader).toContain("vPhase = phase;");
   expect(material.vertexShader).not.toContain("gl_VertexID");
   const away = new Vector3(1, 0, 0);
   const phases = () =>
