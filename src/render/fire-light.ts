@@ -67,6 +67,8 @@ export class FireLight {
       // The flames dance, so the light comes from a slightly different place all the time.
       const x = g.x + 0.3 * (noise(3.1, 3) - 0.5);
       const z = g.z + 0.3 * (noise(3.7, 4) - 0.5);
+      // The lowest fire counts most, or one on a roof would take the light of the others off the ground.
+      const low = 2 ** (-6 * (g.y + 0.5));
       for (let j = Math.max(0, Math.floor(z - REACH - 0.5)); j < Math.min(SIZE, z + REACH + 0.5); j++) {
         for (let i = Math.max(0, Math.floor(x - REACH - 0.5)); i < Math.min(SIZE, x + REACH + 0.5); i++) {
           const dx = x - i - 0.5;
@@ -78,8 +80,7 @@ export class FireLight {
           const aim = light / Math.sqrt(far + 0.2 + 4 * g.radius * g.radius);
           const p = (i + j * SIZE) * 5;
           sums[p] += dx * aim;
-          // The lowest fire counts most, or one on a roof would take the light of the others off the ground.
-          sums[p + 1] += light * 2 ** (-6 * (g.y + 0.5));
+          sums[p + 1] += light * low;
           sums[p + 2] += dz * aim;
           sums[p + 3] += light;
           sums[p + 4] += light * flicker;
