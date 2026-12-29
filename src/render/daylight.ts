@@ -98,7 +98,8 @@ export class Daylight {
     const morning = smooth(12.75, 17.5, sinceNoon) * (1 - smooth(17.5, 24, sinceNoon));
     // Fixed daylight and overlays use exact noon. Without a past, their pictures are always the same.
     if (sinceNoon === 0) this.sun.target.position.set(0, 0, 0);
-    const elevation = HIGHEST - (HIGHEST - LOWEST) * (evening + morning);
+    // The morning sun faces the steepest slopes, so it has to stay a little higher.
+    const elevation = HIGHEST - (HIGHEST - LOWEST) * (evening + 0.9 * morning);
     this.fitShadow(view, width, height, elevation, SWING * (morning - evening));
   }
 
