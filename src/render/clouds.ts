@@ -74,7 +74,7 @@ reflectedLight.directDiffuse *= cloudShade((cameraPosition - vViewPosition * mat
   vec3 at = cameraPosition - vViewPosition * mat3(viewMatrix);
   vec3 lit = fireLight(at, normal) * diffuseColor.rgb;
   // Bright colours keep their texture and never outshine the flames.
-  outgoingLight += lit / (1.0 + lit.r);
+  outgoingLight += lit / (1.0 + 1.3 * lit.r);
 }
 #include <opaque_fragment>`,
     );

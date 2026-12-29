@@ -27,8 +27,9 @@ vec3 fireLight(vec3 at, vec3 normal) {
   float rise = fire.g * 25.5 - at.y;
   // Walls that face the fire catch the most. The others only get what their surroundings throw back.
   float facing = 0.35 + dot(normal * mat3(viewMatrix), vec3(1.3 * fire.r - 0.65, clamp(rise, -0.4, 0.25), 1.3 * fire.b - 0.65));
-  float near = fire.a * max(0.0, 1.0 - 0.2 * abs(rise));
-  float heat = near * near * max(0.16, facing);
+  // Close to a fire height counts most, so a roof fire leaves the foot of its tower dark. Smoke above it glows further up.
+  float heat = fire.a * fire.a;
+  heat *= max(0.16, facing) / (1.0 + 10.0 * heat * pow(max(rise, -0.6 * rise), 5.0));
   return uFire * heat * vec3(1.0, 0.28, 0.03);
 }`;
 
@@ -54,7 +55,7 @@ export class FireLight {
     }
     // Overlays and the underground view hide the flames at the same moment.
     if (this.glows.size === 0 || Math.max(uFlatten.value, uUnderground.value) >= 0.5) return;
-    uFire.value = 1 + 31 * uNight.value ** 0.8;
+    uFire.value = 1 + 34 * uNight.value ** 0.8;
     const sums = this.sums.fill(0);
     for (const [key, g] of this.glows) {
       // Every fire has a row of its own in the noise, so neighbours never flicker in step.
@@ -91,7 +92,7 @@ export class FireLight {
       data[t + 1] = (10 * sums[p + 1]) / heat;
       data[t + 2] = 127.5 + (127.5 * sums[p + 2]) / heat;
       // Many fires add up to one large light, but not to a white one, and it flickers no less than a small one.
-      data[t + 3] = 255 * Math.sqrt(sums[p + 4] / (1 + 4 * heat));
+      data[t + 3] = 255 * Math.sqrt(sums[p + 4] / (1 + 6 * heat));
     }
     tFire.value.needsUpdate = true;
   }
