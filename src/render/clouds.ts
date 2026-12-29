@@ -67,6 +67,7 @@ export function underClouds(shader: WebGLProgramParametersWithUniforms, shared: 
 // The sun is the only direct light. Its shadows are in here already, so a cloud can't darken them again.
 reflectedLight.directDiffuse *= cloudShade((cameraPosition - vViewPosition * mat3(viewMatrix)).xz);`,
     )
+    // Added after all other light, so that a city without a fire keeps every colour to the last bit.
     .replace(
       "#include <opaque_fragment>",
       /* glsl */ `if (uFire > 0.0) {
