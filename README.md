@@ -36,6 +36,8 @@ bun scripts/profile.ts 60         # slowest simulation days in a 60-year-old cit
 The smoke test looks for Chrome at `/usr/bin/google-chrome`; set `CHROME` to use another path. It renders on the
 GPU; set `ANGLE=swiftshader` on a machine without one.
 
+CI runs the checks, the build and the smoke test on every pull request; `main` only accepts pull requests that pass.
+
 ## Structure
 
 | Folder | Content |
