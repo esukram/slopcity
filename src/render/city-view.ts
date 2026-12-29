@@ -30,6 +30,7 @@ import { createBuildingMaterial, createBuildingShadow } from "./building-materia
 import { CityCamera } from "./camera.ts";
 import { STEP, WATER_Y } from "./constants.ts";
 import { Daylight } from "./daylight.ts";
+import { type Fire, FireLight } from "./fire-light.ts";
 import { Forest } from "./forest.ts";
 import { Ground } from "./ground.ts";
 import { type Instance, Instances } from "./instances.ts";
@@ -87,7 +88,8 @@ export class CityView {
   private city: City | null = null;
   private chimneys: { x: number; y: number; z: number; kind: "smoke" | "steam"; size: number }[] = [];
   private turbines: { x: number; y: number; z: number; speed: number }[] = [];
-  private readonly fires: { x: number; y: number; z: number; radius: number }[] = [];
+  private readonly fires: Fire[] = [];
+  private readonly fireLight = new FireLight(this.shared);
   private marks: Marks = { tiles: [], refused: [] };
   private overlay: OverlayKey = "none";
   private power: PowerSurvey | null = null;
@@ -162,6 +164,7 @@ export class CityView {
   open(city: City): void {
     this.city = city;
     this.particles.clear();
+    this.fireLight.glows.clear();
     this.vehicles.update(this.maps);
     this.sync(true);
     this.camera.centreOn(SIZE / 2, SIZE / 2);
@@ -334,7 +337,7 @@ export class CityView {
           const x = xOf(t) + 0.5;
           const z = yOf(t) + 0.5;
           const y = surfaceHeight(c.height, x, z) * STEP + 0.28;
-          this.fires.push({ x, y, z, radius: 0.36 });
+          this.fires.push({ x, y, z, radius: 0.36, tall: false });
           if (this.fires.length < 3 || (xOf(t) + yOf(t)) % 2 === 0) icons.push({ x, y: y + 1, z, kind: "fire" });
         }
       }
@@ -423,7 +426,8 @@ export class CityView {
       const cos = Math.cos(instance.turn),
         sin = Math.sin(instance.turn);
       const at = { x: x + roof.x * cos + roof.z * sin, z: z - roof.x * sin + roof.z * cos };
-      this.fires.push({ ...at, y: y + roof.y - 0.05, radius: Math.min(roof.radius, 0.32 * Math.sqrt(size)) });
+      const radius = Math.min(roof.radius, 0.32 * Math.sqrt(size));
+      this.fires.push({ ...at, y: y + roof.y - 0.05, radius, tall: roof.y > 1 });
       icons.push({ ...at, y: y + roof.y + 0.98, kind: "fire" });
       return;
     }
@@ -615,6 +619,7 @@ export class CityView {
 
     this.animate(c, running ? dt : 0);
     this.burn(dt);
+    this.fireLight.update(dt, this.fires);
     this.camera.camera.getWorldDirection(this.away);
     this.particles.update(dt, running ? dt : 0, this.camera.zoom * this.renderer.getPixelRatio(), this.away);
     this.icons.update(this.camera.zoom, this.renderer.getPixelRatio());

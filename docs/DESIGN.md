@@ -171,6 +171,9 @@ depth buffer, one directional light with a PCF shadow map, hemisphere fill light
 - **Rotation:** the camera turns 90 degrees with a short animation. The light turns with it, so the visible
   walls are always lit the same way.
 - **Day and night:** cosmetic and independent of the calendar (automatic slow cycle, or fixed).
+- **Fires** light the city around them without light sources of their own: a small texture with the strength, direction and
+  height of all fires is redrawn while something burns, and every lit material reads it twice: for low fires and for
+  those of tall buildings, whose light hardly reaches the ground. A city without a fire skips it.
 - **Map edge:** the terrain is cut open to show soil layers and the water body, like a model on a table.
 - **Underground view:** terrain becomes a dark contour sheet, buildings become ghost footprints, roads stay
   as faint lines for orientation. Pipes and tunnels are coloured by state (supplied, dry, overloaded). Stations carry their monthly passengers, trains run where

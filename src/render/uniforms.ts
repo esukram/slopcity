@@ -1,5 +1,6 @@
 import { Color, type DataTexture, type IUniform, Vector2 } from "three";
 import { createCloudTexture } from "./clouds.ts";
+import { createFireTexture } from "./fire-light.ts";
 
 /** Uniforms shared by all materials. */
 export interface SharedUniforms {
@@ -24,6 +25,9 @@ export interface SharedUniforms {
   /** Strength of the cloud shadows, 0 to 1. */
   uClouds: IUniform<number>;
   tClouds: IUniform<DataTexture>;
+  /** Strength of the light of fires. 0 while nothing burns. */
+  uFire: IUniform<number>;
+  tFire: IUniform<DataTexture>;
   uSky: IUniform<Color>;
   /** Touchdown point for the soft shadow. Negative when the storm is hidden. */
   uTornado: IUniform<Vector2>;
@@ -42,6 +46,8 @@ export function createUniforms(): SharedUniforms {
     uPixel: { value: 0.02 },
     uClouds: { value: 0 },
     tClouds: { value: createCloudTexture() },
+    uFire: { value: 0 },
+    tFire: { value: createFireTexture() },
     uSky: { value: new Color(0x9fc4dd) },
     uTornado: { value: new Vector2(-1, -1) },
   };
