@@ -93,12 +93,15 @@ export class FireLight {
         }
       }
     }
-    const data = (tFire.value.image.data as Uint8ClampedArray).fill(0);
+    const data = tFire.value.image.data as Uint8ClampedArray;
     for (let t = 0, p = 0; t < data.length; t += 4, p += 5) {
       const heat = sums[p + 3];
+      data[t + 3] = 0;
       if (heat === 0) continue;
       data[t] = 127.5 + (127.5 * sums[p]) / heat;
-      data[t + 1] = (10 * sums[p + 1]) / heat + 5;
+      // Kept until it is clearly another one, or the light would jump back and forth between two steps.
+      const height = (10 * sums[p + 1]) / heat + 5;
+      if (Math.abs(height - data[t + 1]) > 1) data[t + 1] = height;
       data[t + 2] = 127.5 + (127.5 * sums[p + 2]) / heat;
       // Many fires add up to one large light, but not to a white one, and it flickers no less than a small one.
       data[t + 3] = 255 * Math.sqrt(sums[p + 4] / (1 + 6 * heat));
