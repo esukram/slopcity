@@ -283,20 +283,17 @@ export class CityView {
       const t = MathUtils.clamp((now - born) / time, 0, 1);
       // Rises with confidence, goes a touch too far and settles.
       const left = 1 - t ** 1.35;
-      // Never below 0, not even by a rounding error: the power further down would turn that into NaN.
-      const up = Math.max(0, 1 - 1.6 * left ** 3 + 0.6 * left ** 2);
+      const up = 1 - 1.6 * left ** 3 + 0.6 * left ** 2;
       // A tower at the edge of the map would show below it, so it goes less deep and starts a little squeezed.
       const depth = y + 0.7 + 0.7 * (Math.min(x, z, SIZE - x, SIZE - z) - size / 2);
       const sunk = MathUtils.clamp(reach * (1 - up), 0, depth);
       const tall = up + sunk / reach;
-      // The scaffold sinks and the soil turns green as the building comes out. With high chimneys the main roof is late.
-      const done = Math.min(1, up) ** (0.6 + reach / modelFor(key).roof.y);
-      this.fresh.add(key, { ...instance, sunk: sunk / tall, tall, soil: grown ? 1 - done * done : 0 });
+      this.fresh.add(key, { ...instance, sunk: sunk / tall, tall, soil: grown ? 1 - Math.min(1, up) ** 4 : 0 });
       for (const { it, height, least } of tops) it.y = y + Math.max(least, height * tall - sunk);
       if (grown) {
         const site = `site:${size}`;
-        // A hair lower, so that its soil never fights with the new lot.
-        const gone = done * (modelFor(site).height + 0.1);
+        // It sinks at a steady pace, so that a low roof is soon free. A hair lower, or its soil would fight with the new lot.
+        const gone = t * (modelFor(site).height + 0.1);
         this.fresh.add(site, { ...instance, abandoned: 0, y: y - 0.01, sunk: gone, soil: 1 });
       }
       // A little dust at the foot. Many births at once must not use up the slots of the flames.
