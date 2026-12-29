@@ -26,39 +26,42 @@ vec3 fireLight(vec3 at, vec3 normal) {
   if (fire.a == 0.0) return vec3(0.0);
   float rise = fire.g * 25.5 - at.y;
   // Walls that face the fire catch the most. The others only get what their surroundings throw back.
-  float facing = 0.35 + dot(normal * mat3(viewMatrix), vec3(1.3 * fire.r - 0.65, clamp(rise, -0.4, 0.4), 1.3 * fire.b - 0.65));
+  float facing = 0.35 + dot(normal * mat3(viewMatrix), vec3(1.3 * fire.r - 0.65, clamp(rise, -0.4, 0.25), 1.3 * fire.b - 0.65));
   float near = fire.a * max(0.0, 1.0 - 0.2 * abs(rise));
-  float heat = near * near * clamp(facing, 0.16, 0.85);
-  return uFire * heat * vec3(1.0, 0.3, 0.03);
+  float heat = near * near * max(0.16, facing);
+  return uFire * heat * vec3(1.0, 0.28, 0.03);
 }`;
 
 /** Lets the light of every fire grow, flicker and die down. */
 export class FireLight {
   readonly glows = new Map<number, Fire & { level: number }>();
-  /** Per tile the sums of direction, height and strength. */
-  private readonly sums = new Float32Array(TILES * 4);
+  /** Per tile the sums of direction, height, strength and flicker. */
+  private readonly sums = new Float32Array(TILES * 5);
 
   constructor(private readonly shared: SharedUniforms) {}
 
   update(dt: number, fires: readonly Fire[]): void {
     const { uTime, uNight, uFlatten, uUnderground, uFire, tFire } = this.shared;
+    uFire.value = 0;
+    if (fires.length + this.glows.size === 0) return;
     const burning = new Map(fires.map((f) => [Math.round(f.x * 8) + Math.round(f.z * 8) * 1024, f]));
     for (const [key, f] of burning) this.glows.set(key, { ...f, level: this.glows.get(key)?.level ?? 0 });
     for (const [key, g] of this.glows) {
       const on = burning.has(key);
       // It aims a little below zero, so that the last of the light fades out as well.
-      g.level += ((on ? 1 : -0.02) - g.level) * (1 - Math.exp(-dt * (on ? 3 : 5)));
+      g.level += ((on ? 1 : -0.02) - g.level) * (1 - Math.exp(-dt * (on ? 4 : 3.2)));
       if (g.level < 0) this.glows.delete(key);
     }
-    // Gone by the time the flames hide for an overlay or the underground view.
-    const shown = Math.min(1, Math.max(0, 3 - 6 * Math.max(uFlatten.value, uUnderground.value)));
-    uFire.value = this.glows.size && shown * (0.75 + 18.5 * uNight.value);
-    if (uFire.value === 0) return;
+    // Overlays and the underground view hide the flames at the same moment.
+    if (this.glows.size === 0 || Math.max(uFlatten.value, uUnderground.value) >= 0.5) return;
+    uFire.value = 1 + 31 * uNight.value ** 0.8;
     const sums = this.sums.fill(0);
     for (const [key, g] of this.glows) {
       // Every fire has a row of its own in the noise, so neighbours never flicker in step.
       const noise = (pace: number, kind: number) => valueNoise(uTime.value * pace, key, kind);
-      const power = g.level * (0.4 + 1.8 * g.radius) * (0.3 + 0.6 * noise(0.9, 1) + 0.8 * noise(6.7, 2));
+      const flicker = 0.2 + 0.8 * noise(0.9, 1) + 0.8 * noise(6.7, 2);
+      // Squared, because the eye would see a linear start as a jump.
+      const power = g.level * g.level * (0.4 + 1.8 * g.radius);
       // The flames dance, so the light comes from a slightly different place all the time.
       const x = g.x + 0.3 * (noise(3.1, 3) - 0.5);
       const z = g.z + 0.3 * (noise(3.7, 4) - 0.5);
@@ -71,23 +74,24 @@ export class FireLight {
           const light = (power * Math.max(1e-4, 1 - far / (REACH * REACH)) ** 2) / (1 + 3 * far);
           // A wide fire lights its own walls and what stands close to it from many sides.
           const aim = light / Math.sqrt(far + 0.2 + 4 * g.radius * g.radius);
-          const p = (i + j * SIZE) * 4;
+          const p = (i + j * SIZE) * 5;
           sums[p] += dx * aim;
           sums[p + 1] += (g.y + 0.5) * light;
           sums[p + 2] += dz * aim;
           sums[p + 3] += light;
+          sums[p + 4] += light * flicker;
         }
       }
     }
     const data = (tFire.value.image.data as Uint8ClampedArray).fill(0);
-    for (let p = 0; p < data.length; p += 4) {
+    for (let t = 0, p = 0; t < data.length; t += 4, p += 5) {
       const heat = sums[p + 3];
       if (heat === 0) continue;
-      data[p] = 127.5 + (127.5 * sums[p]) / heat;
-      data[p + 1] = (10 * sums[p + 1]) / heat;
-      data[p + 2] = 127.5 + (127.5 * sums[p + 2]) / heat;
-      // Many fires add up to one large light, but not to a white one.
-      data[p + 3] = 255 * Math.sqrt(heat / (1 + 3.4 * heat));
+      data[t] = 127.5 + (127.5 * sums[p]) / heat;
+      data[t + 1] = (10 * sums[p + 1]) / heat;
+      data[t + 2] = 127.5 + (127.5 * sums[p + 2]) / heat;
+      // Many fires add up to one large light, but not to a white one, and it flickers no less than a small one.
+      data[t + 3] = 255 * Math.sqrt(sums[p + 4] / (1 + 4 * heat));
     }
     tFire.value.needsUpdate = true;
   }
