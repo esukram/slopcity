@@ -9,10 +9,8 @@ run() {
 }
 run types bunx tsc --noEmit
 run lint bunx biome check --diagnostic-level=error .
-# The test script allows a minute per test. Bun cannot stop these tests at a limit, it only fails them on a busy computer.
-run fast bun run test test/terrain.test.ts test/supply.test.ts test/traffic.test.ts test/models.test.ts test/particles.test.ts test/streams.test.ts test/disasters.test.ts test/ships.test.ts
-run commands bun run test test/commands.test.ts test/state.test.ts
-run balance bun run test test/balance.test.ts
+# Bun cannot stop a test that hangs without a pause, so this limit ends the whole run. Bun then names the file.
+run tests timeout 300 bun run test
 wait
 grep -hE "^ *[0-9]+ (pass|fail)$" "$tmp"/*.log | awk '{n[$2] += $1} END {print n["pass"] + 0 " tests passed, " n["fail"] + 0 " failed"}'
 if [ -f "$tmp/failed" ]; then

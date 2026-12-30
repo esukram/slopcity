@@ -108,8 +108,10 @@ export class Toolbar {
       );
       return b;
     });
+    const focused = this.flyout.contains(document.activeElement);
     this.flyout.replaceChildren(el("h2", {}, group.name), ...items);
     this.flyout.hidden = false;
+    if (focused) this.flyout.querySelector<HTMLElement>(".chosen")?.focus();
     this.mark();
   }
 

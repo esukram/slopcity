@@ -6,7 +6,6 @@ import { launch, serve } from "./browser.ts";
  * dragging, town, save, reload. Then the same map on a phone, with fingers. Fails if the reloaded city differs
  * in any byte.
  */
-const PATIENCE = { timeout: 60_000 };
 const { url, server } = await serve(process.env.DIST ?? "dist");
 const browser = await launch();
 const problems: string[] = [];
@@ -25,7 +24,7 @@ async function press(page: Page, label: string): Promise<void> {
     b?.click();
     return b !== undefined;
   };
-  await page.waitForFunction(click, PATIENCE, label);
+  await page.waitForFunction(click, {}, label);
 }
 
 async function cameraAtRest(page: Page): Promise<void> {
@@ -35,7 +34,7 @@ async function cameraAtRest(page: Page): Promise<void> {
     return new Promise<boolean>((done) => {
       requestAnimationFrame(() => requestAnimationFrame(() => done(Math.abs(camera.zoom - before) < 0.01)));
     });
-  }, PATIENCE);
+  });
 }
 
 /** A flat, dry map makes the mouse positions independent of the landscape. */
@@ -62,12 +61,14 @@ async function chooseLand(page: Page): Promise<void> {
 
 try {
   const page = await browser.newPage();
+  // One limit for every step. It only stops what hangs, so it is far above the normal time.
+  page.setDefaultTimeout(60_000);
   // Small and without high pixel density, so it stays quick when the CPU renders.
   await page.setViewport({ width: 960, height: 640 });
   page.on("pageerror", (e) => problems.push(String(e)));
   page.on("console", (m) => m.type() === "error" && !m.text().includes("404") && problems.push(m.text().slice(0, 400)));
   await page.goto(url);
-  await page.waitForFunction(() => "slopCity" in window && document.querySelector(".panel:not([hidden])"), PATIENCE);
+  await page.waitForFunction(() => "slopCity" in window && document.querySelector(".panel:not([hidden])"));
 
   await chooseLand(page);
   await press(page, "Shape the land");
@@ -80,6 +81,52 @@ try {
   );
   await page.keyboard.press("Space");
   check(await page.evaluate(() => window.slopCity.session.speed === 0), "space pauses the game");
+
+  // The same keys while a button or a field has the focus.
+  const budgetState = () =>
+    page.evaluate(() => {
+      const menu = [...document.querySelectorAll(".menu-button")].find((b) => b.textContent === "Budget");
+      return {
+        open: menu?.getAttribute("aria-expanded") === "true",
+        focused: document.activeElement === menu,
+        speed: window.slopCity.session.speed,
+      };
+    });
+  await page.focus(".menu-button");
+  await page.keyboard.press("Space");
+  const pressed = await budgetState();
+  check(pressed.open && pressed.speed === 0, "space presses the focused button and leaves the game alone");
+  for (const [inside, key] of [
+    [".panel-head button", "Space"],
+    [".panel-body .switch", "Escape"],
+  ] as const) {
+    if (!(await budgetState()).open) await page.keyboard.press("Enter");
+    await page.focus(`.panel:not([hidden]) ${inside}`);
+    await page.keyboard.press(key);
+    const closed = await budgetState();
+    check(!closed.open && closed.focused, `${key} on ${inside} closes the panel and returns the focus`);
+  }
+  // Places that rebuild their buttons keep the focus.
+  const focusedText = () => page.evaluate(() => document.activeElement?.textContent ?? "");
+  await page.keyboard.press("Enter");
+  await page.focus(".borrow button");
+  await page.keyboard.press("Space");
+  check((await focusedText()).startsWith("Borrow"), "the focus stays on Borrow");
+  await page.keyboard.press("Escape");
+  await page.focus('.rail-button[aria-label="Roads"]');
+  await page.keyboard.press("Space");
+  await page.focus(".flyout .tool");
+  const tool = await focusedText();
+  await page.keyboard.press("Space");
+  check(tool !== "" && (await focusedText()) === tool, "the focus stays on the chosen tool");
+  await page.keyboard.press("Escape");
+
+  await page.click(".menu-button");
+  await page.click(".panel:not([hidden]) .panel-head button");
+  await page.keyboard.press("Space");
+  const resumed = await budgetState();
+  check(!resumed.open && resumed.speed > 0, "space still controls the time after mouse clicks");
+  await page.keyboard.press("Space");
 
   await page.keyboard.press("r");
   await page.mouse.move(470, 330);
@@ -109,7 +156,7 @@ try {
   });
   check(refused.length === 0, `the starter town is accepted ${refused.join("; ")}`);
   await page.keyboard.press("4");
-  await page.waitForFunction(() => window.slopCity.session.city.stats.people > 60, PATIENCE);
+  await page.waitForFunction(() => window.slopCity.session.city.stats.people > 60);
   await page.keyboard.press("Space");
   check(true, "people move in");
 
@@ -128,7 +175,7 @@ try {
   await cameraAtRest(page);
   const place = await page.evaluate(() => window.slopCity.view.project(60.5, 60.5));
   await page.mouse.click(place.x, place.y);
-  const close = await page.waitForSelector('.card:not([hidden]) button[aria-label="Close"]', PATIENCE);
+  const close = await page.waitForSelector('.card:not([hidden]) button[aria-label="Close"]');
   const box = await close?.boundingBox();
   if (!box) throw new Error("the details card has no close button");
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -136,7 +183,7 @@ try {
   await page.evaluate(() => {
     window.slopCity.session.run({ type: "line", net: "road", ax: 60, ay: 60, bx: 61, by: 60 });
   });
-  await page.waitForFunction(() => document.querySelector(".card h2")?.textContent === "Road", PATIENCE);
+  await page.waitForFunction(() => document.querySelector(".card h2")?.textContent === "Road");
   await page.mouse.up();
   check(
     await page.evaluate(() => document.querySelector<HTMLElement>(".card")?.hidden === true),
@@ -159,7 +206,7 @@ try {
     );
     b?.click();
     return b !== undefined;
-  }, PATIENCE);
+  });
   await cameraAtRest(page);
   const spot = await page.evaluate((at) => window.slopCity.view.project(at.x, at.y), fire);
   await page.mouse.click(spot.x, spot.y);
@@ -168,32 +215,31 @@ try {
     "clicking a fire sends a crew there",
   );
   await page.keyboard.press("Space");
-  await page.waitForFunction(() => !window.slopCity.session.city.emergency, PATIENCE);
+  await page.waitForFunction(() => !window.slopCity.session.city.emergency);
   await page.keyboard.press("Space");
 
   await press(page, "City");
   await press(page, "Save");
-  await page.waitForFunction(
-    () => [...document.querySelectorAll(".panel .note")].some((n) => n.textContent === "Saved."),
-    PATIENCE,
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll(".panel .note")].some((n) => n.textContent === "Saved."),
   );
   const before = await page.evaluate(() => window.slopCity.hash());
   await page.goto("about:blank");
   await page.goto(url);
-  await page.waitForFunction(() => "slopCity" in window && window.slopCity.session.city.founded, PATIENCE);
+  await page.waitForFunction(() => "slopCity" in window && window.slopCity.session.city.founded);
   const after = await page.evaluate(() => window.slopCity.hash());
   check(before === after, "the reloaded city is identical");
 
   // A second city with the same settings must not touch the saves of the first.
   await press(page, "City");
   await press(page, "New city");
-  await page.waitForFunction(() => document.querySelector('input[aria-label="Map number"]'), PATIENCE);
+  await page.waitForFunction(() => document.querySelector('input[aria-label="Map number"]'));
   await chooseLand(page);
   await press(page, "Shape the land");
   await press(page, "Found the city");
   await press(page, "City");
   await press(page, "Save");
-  await page.waitForFunction(() => document.querySelectorAll(".slots li button").length >= 6, PATIENCE);
+  await page.waitForFunction(() => document.querySelectorAll(".slots li button").length >= 6);
   const manual = await page.evaluate(() => document.querySelectorAll(".slots li:not(:has(.automatic))").length);
   const twins = await page.evaluate(
     () => new Set([...document.querySelectorAll(".slots li strong")].map((n) => n.textContent)).size,
@@ -227,7 +273,7 @@ try {
   // On a phone one finger draws, and two fingers move and zoom without building anything.
   await page.setViewport({ width: 390, height: 760, isMobile: true, hasTouch: true });
   // Turning touch on reloads the page.
-  await page.waitForFunction(() => "slopCity" in window && window.slopCity.session.city.founded, PATIENCE);
+  await page.waitForFunction(() => "slopCity" in window && window.slopCity.session.city.founded);
   const drawn = () =>
     page.evaluate(() => ({
       roads: window.slopCity.session.city.surface.reduce((n, s) => n + (s & 1), 0),
@@ -279,14 +325,10 @@ try {
   const above = await ghost();
   await aiming.end();
   const waiting = await parks();
-  await page.waitForFunction(() => document.querySelector<HTMLElement>(".offer .primary")?.offsetParent, PATIENCE);
+  await page.waitForFunction(() => document.querySelector<HTMLElement>(".offer .primary")?.offsetParent);
   await page.tap(".offer .primary");
   // The browser sends the click a moment after the tap.
-  await page.waitForFunction(
-    (n) => window.slopCity.session.city.building.filter((b) => b > 0).length > n,
-    { timeout: 5000 },
-    built,
-  );
+  await page.waitForFunction((n) => window.slopCity.session.city.building.filter((b) => b > 0).length > n, {}, built);
   check(waiting === built, "a building waits for the confirmation");
   const near = (y: number | undefined, wanted: number) => y !== undefined && Math.abs(y - wanted) < 25;
   check(near(under?.y, 480), `a building starts under the finger (${under?.y.toFixed(0)})`);

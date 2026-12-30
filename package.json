@@ -9,7 +9,7 @@
     "build": "bun build ./index.html --outdir dist --minify --sourcemap=linked",
     "typecheck": "tsc --noEmit",
     "lint": "biome check .",
-    "test": "bun test --timeout 60000",
+    "test": "bun test --parallel=2 --timeout 60000",
     "check": "sh scripts/check.sh",
     "smoke": "node scripts/smoke.ts"
   },

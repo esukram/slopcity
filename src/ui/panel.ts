@@ -10,6 +10,8 @@ export abstract class Panel {
   readonly root: HTMLElement;
   protected readonly body = el("div", { class: "panel-body" });
   private built = false;
+  /** Had the focus when the panel opened, and gets it back. */
+  private opener: Element | null = null;
   /** Tells the button that opens this panel. */
   onToggle: (open: boolean) => void = () => {};
 
@@ -35,6 +37,7 @@ export abstract class Panel {
   open(): void {
     if (Panel.current !== this) Panel.current?.close();
     Panel.current = this;
+    if (!this.isOpen) this.opener = document.activeElement;
     if (!this.built) {
       this.build();
       this.built = true;
@@ -46,8 +49,10 @@ export abstract class Panel {
 
   close(): void {
     if (Panel.current === this) Panel.current = null;
+    const focused = this.root.contains(document.activeElement);
     this.root.hidden = true;
     this.onToggle(false);
+    if (focused && this.opener instanceof HTMLElement) this.opener.focus();
   }
 
   toggle(): void {

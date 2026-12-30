@@ -17,7 +17,7 @@ describe("balance", () => {
     expect(p[2]).toBeWithin(1500, 2500);
     expect(p[9]).toBeWithin(3000, 6000);
     for (let y = 3; y < p.length; y++) expect(p[y]).toBeGreaterThan(p[y - 1] * 0.9);
-  }, 60_000);
+  });
 
   test("empty buildings do not drag whole districts down", () => {
     const m = new Mayor(9, { natural: true });
@@ -25,7 +25,7 @@ describe("balance", () => {
     const zoned = m.city.buildings.filter((b) => b && kindOf(b).zone);
     const empty = zoned.filter((b) => b?.phase === Phase.abandoned);
     expect(empty.length).toBeLessThan(zoned.length * 0.1);
-  }, 60_000);
+  });
 
   test("high taxes hold a city back", () => {
     expect(people(12, 8)[7]).toBeLessThan(people(7, 8)[7] * 0.6);
