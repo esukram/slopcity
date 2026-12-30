@@ -115,7 +115,7 @@ export class CityView {
   private readonly fresh: Instances;
   private risers: Riser[] = [];
   /** Every building of the last sync, to notice the ones that have left the city since. */
-  private standing = new Map<Building, Riser>();
+  private readonly standing = new Map<Building, Riser>();
   private signs: { x: number; y: number; z: number; kind: IconKind }[] = [];
   /** Nothing rises or falls, and the pool has been emptied since. */
   private idle = true;
@@ -358,7 +358,8 @@ export class CityView {
   private fell(c: City): void {
     const now = this.shared.uTime.value;
     this.risers = this.risers.filter((r) => r.fall && now < endOf(r));
-    const quake = c.emergency?.kind === "earthquake" ? c.emergency : null;
+    // Only the shock itself. What burns down later goes at once.
+    const quake = c.emergency?.kind === "earthquake" && c.emergency.tick < 3 ? c.emergency : null;
     let first: { x: number; z: number } | null = quake && { x: quake.x, z: quake.y };
     for (const [b, r] of this.standing) {
       if (c.buildings[b.id] === b) continue;
