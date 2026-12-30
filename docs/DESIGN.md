@@ -157,6 +157,8 @@ depth buffer, one directional light with a PCF shadow map, hemisphere fill light
 - **Slopes:** quads are split along the corners of equal height, so single-corner slopes look alike in every rotation.
 - **Buildings and vehicles** share instanced meshes for each model and its close-up details. Each instance
   carries a colour scheme, a seed, power and abandonment flags, and occupancy.
+- **New buildings** rise out of the ground through their scaffold. Until they stand they live in a pool of their own that is
+  refilled every frame. The simulation knows nothing about it.
 - **Forest** instances are grouped by species in 32×32 tile chunks so the camera can skip distant stands.
   A single-channel texture stores canopy shade at four samples per tile along each axis. Branch details
   appear above 34 pixels per tile.

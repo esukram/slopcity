@@ -35,7 +35,7 @@ export function renderThumbnails(
     const used = [];
     for (const source of model.props ? [model.main, model.props] : [model.main]) {
       const g = source.clone();
-      g.setAttribute("iTint", new InstancedBufferAttribute(new Float32Array([1, 1, 1]), 3));
+      g.setAttribute("iTint", new InstancedBufferAttribute(new Float32Array([1, 1, 1, 0]), 4));
       g.setAttribute("iState", new InstancedBufferAttribute(new Float32Array([0.4, 1, 0, 0.8]), 4));
       const mesh = new InstancedMesh(g, material, 1);
       mesh.setMatrixAt(0, new Matrix4());
