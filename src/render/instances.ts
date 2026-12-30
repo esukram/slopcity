@@ -28,9 +28,11 @@ export interface Instance {
   roll?: number;
   /** Leans the model along the ground slope: rise per unit in x and z. */
   tilt?: readonly [number, number];
-  /** How deep a rising building still stands in the ground, before scaling. */
+  /** Pushes the top sideways: shift per unit of height in x and z. The foot stays where it is. */
+  lean?: readonly [number, number];
+  /** How deep a rising or falling building stands in the ground, before scaling. */
   sunk?: number;
-  /** How much of its lot is still bare soil, 0 to 1. */
+  /** How much of its lot is bare soil, 0 to 1. From there to 2 the soil breaks up and leaves the ground free. */
   soil?: number;
   tint: readonly [number, number, number];
   seed: number;
@@ -109,6 +111,11 @@ export class Instances {
       const e = this.m.elements;
       e[1] += i.tilt[0] * e[0] + i.tilt[1] * e[2];
       e[9] += i.tilt[0] * e[8] + i.tilt[1] * e[10];
+    }
+    if (i.lean) {
+      const e = this.m.elements;
+      e[4] += i.lean[0] * e[5];
+      e[6] += i.lean[1] * e[5];
     }
     this.m.toArray(pool.matrix, pool.count * 16);
     const rise = (i.sunk ?? 0) + 16 * Math.floor(64 * (i.soil ?? 0));

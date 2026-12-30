@@ -41,16 +41,23 @@ vec4 windSway() {
   return vec4(transpose(turn) * vec3(bend.x, 0.0, bend.y), gust * show * min(wall.x, 1.0));
 }`;
 
-/** A rising building stands deep in the ground, but its lot is there from the start, first as soil. See Instances.add. */
+/**
+ * A rising building stands deep in the ground, but its lot is there from the start, first as soil. A falling one goes
+ * the other way, and in the end its lot breaks up. See Instances.add.
+ */
 const RISE = /* glsl */ `
 float depth = mod(iTint.w, 16.0);
 float soil = floor(iTint.w / 16.0) / 64.0;
+float gone = max(soil - 1.0, 0.0);
+soil = min(soil, 1.0);
 if (normal.y < 0.99 || abs(position.y - 0.031) > 0.008) {
   transformed.y -= depth;
+  gone = 0.0;
   // A flat roof or deck passes the ground in a single frame, so it looks like the soil around it by then.
   soil *= normal.y > 0.99 ? 1.0 - clamp(transformed.y / min(0.15, depth + 1e-4), 0.0, 1.0) : 0.0;
 }
 #ifdef USE_COLOR
+vGone = gone;
 vColor.rgb = mix(vColor.rgb, vec3(${new Color(C.soil).toArray().join()}), soil);
 #endif`;
 
@@ -79,7 +86,7 @@ export function createBuildingShadow(shared: SharedUniforms, rising = false): Me
  *   iState x: random seed, y: powered 0/1, z: abandoned 0/1, w: occupancy 0..1
  *
  * Data overlays press the city flat so the ground stays readable. `standing` works keep their height.
- * `rising` is for the few buildings that are being born, so that all others are spared the work.
+ * `rising` is for the few buildings that rise or fall, so that all others are spared the work.
  */
 export function createBuildingMaterial(shared: SharedUniforms, standing = false, rising = false): MeshLambertMaterial {
   const material = new MeshLambertMaterial({ vertexColors: true });
@@ -97,6 +104,7 @@ varying vec3 vLocal;
 varying vec3 vTint;
 varying vec4 vState;
 flat varying vec2 vKey;
+${rising ? "varying float vGone;" : ""}
 ${SWAY}`,
       )
       .replace(
@@ -137,6 +145,7 @@ varying vec3 vLocal;
 varying vec3 vTint;
 varying vec4 vState;
 flat varying vec2 vKey;
+${rising ? "varying float vGone;" : ""}
 ${NOISE}
 ${STREET_LAMP}
 float band(float lo, float hi, float x, float w) {
@@ -155,6 +164,7 @@ float evening(float seed, float late) {
       .replace(
         "#include <color_fragment>",
         /* glsl */ `#include <color_fragment>
+${rising ? "if (vGone > 0.6 * vnoise(vLocal.xz * 5.0) + 0.4 * hash12(gl_FragCoord.xy)) discard;" : ""}
 diffuseColor.rgb *= mix(vec3(1.0), vTint, vWall.w);
 vec3 glow = vec3(0.0);
 int style = int(vWall.z + 0.5);
