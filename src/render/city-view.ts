@@ -32,6 +32,7 @@ import { nearestRoad } from "../sim/traffic.ts";
 import { createBuildingMaterial, createBuildingShadow } from "./building-material.ts";
 import { CityCamera } from "./camera.ts";
 import { STEP, WATER_Y } from "./constants.ts";
+import { CrewLight } from "./crew-light.ts";
 import { Daylight, DRY, mistAt } from "./daylight.ts";
 import { type Fire, FireLight } from "./fire-light.ts";
 import { Forest } from "./forest.ts";
@@ -163,6 +164,7 @@ export class CityView {
   private turbines: { x: number; y: number; z: number; speed: number }[] = [];
   private readonly fires: Fire[] = [];
   private readonly fireLight = new FireLight(this.shared);
+  private readonly crewLight = new CrewLight(this.shared);
   private readonly lampGlow = new LampGlow(this.shared);
   private marks: Marks = { tiles: [], refused: [] };
   private overlay: OverlayKey = "none";
@@ -220,6 +222,7 @@ export class CityView {
       this.tornado.group,
       this.below.group,
       this.particles.points,
+      this.crewLight.glow,
       createRain(this.shared, this.tiles),
       this.icons.points,
     );
@@ -252,6 +255,7 @@ export class CityView {
     this.particles.clear();
     this.pieces.live = [];
     this.fireLight.glows.clear();
+    this.crewLight.clear();
     this.standing.clear();
     this.risers = [];
     this.ships.fleet.clear();
@@ -586,11 +590,19 @@ export class CityView {
     this.flood.update(c.flooded, c.height);
     out.end();
     this.works.end();
-    for (const a of c.emergency?.actors ?? []) {
-      if (a.kind !== "fireCrew" && a.kind !== "policeCrew") continue;
-      const { x, y, z } = this.crewPost(c, a);
-      icons.push({ x, y: y + 0.88, z, kind: "crew" });
-    }
+    const crews = (c.emergency?.actors ?? []).filter((a) => a.kind === "fireCrew" || a.kind === "policeCrew");
+    const posts = crews.map((a) => this.crewPost(c, a));
+    for (const { x, y, z } of posts) icons.push({ x, y: y + 0.88, z, kind: "crew" });
+    // The light bar sits at the front of a fire engine, see crewVehicle.
+    const bars = posts.map(({ x, y, z, turn, tilt = [0, 0] }, i) => {
+      const ahead = crews[i].kind === "fireCrew" ? 0.269 : -0.02;
+      const [dx, dz] = [ahead * Math.cos(turn), -ahead * Math.sin(turn)];
+      return { x: x + dx, y: y + 0.37 + tilt[0] * dx + tilt[1] * dz, z: z + dz };
+    });
+    this.crewLight.place(bars, (tile) => {
+      const b = buildingAt(c, tile);
+      return b ? highest(c.height, b.x, b.y) * STEP + modelFor(modelKey(b)).height : 0;
+    });
     this.signs = icons;
     this.icons.set(icons);
   }
@@ -892,6 +904,7 @@ export class CityView {
     this.ships.update(c, dt, running, this.particles);
     this.burn(dt);
     this.fireLight.update(dt, this.fires);
+    this.crewLight.update(dt, this.camera.azimuth, this.camera.zoom * this.renderer.getPixelRatio());
     this.lampGlow.update(this.camera, this.width, this.height, this.renderer.getPixelRatio(), show);
     this.camera.camera.getWorldDirection(this.away);
     this.particles.update(dt, running ? dt : 0, this.camera.zoom * this.renderer.getPixelRatio(), this.away);
@@ -928,7 +941,8 @@ export class CityView {
     }
     for (const a of c.emergency?.actors ?? []) {
       if (a.kind === "fireCrew" || a.kind === "policeCrew") {
-        out.add(a.kind, { ...plain, ...this.crewPost(c, a) });
+        const post = this.crewPost(c, a);
+        out.add(a.kind, { ...plain, ...post, seed: this.crewLight.turnOf(post, this.camera.azimuth) });
         continue;
       }
       // Emergency ticks are only seven frames per second. Ease between positions while running.

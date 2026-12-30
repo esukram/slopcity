@@ -224,7 +224,8 @@ if (style == ${Facade.tiles}) {
   glow = streetLamp(vState.x) * vState.y * mix(1.15, 0.3, smoothstep(0.04, 0.1, uPixel));
 } else if (style == ${Facade.beacon}) {
   float phase = diffuseColor.r > diffuseColor.b ? 1.0 : -1.0;
-  float pulse = smoothstep(-0.2, 0.95, phase * sin(uTime * 10.0));
+  // The lamps turn with the light of crewLight. Its blue side faces the viewer when the seed is 0, the red one half a turn later.
+  float pulse = smoothstep(-0.2, 0.95, -phase * cos(6.2832 * vState.x));
   glow = diffuseColor.rgb * (0.32 + 1.5 * pulse) + 0.12 * pulse;
 } else if (style > 0) {
   vec4 box = vec4(0.27, 0.73, 0.28, 0.76);

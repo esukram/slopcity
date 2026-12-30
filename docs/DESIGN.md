@@ -178,6 +178,9 @@ depth buffer, one directional light with a PCF shadow map, hemisphere fill light
 - **Fires** light the city around them without light sources of their own: a small texture with the strength, direction and
   height of all fires is redrawn while something burns, and every lit material reads it twice: for low fires and for
   those of tall buildings, whose light hardly reaches the ground. A city without a fire skips it.
+- **Beacons** of fire engines and patrol cars sweep blue light over their surroundings in the same way (`CrewLight`): a
+  small texture holds all beams on half tiles, and buildings stop them. Every crew turns less than once a second, at its
+  own pace, and its light bar follows the beam. One draw adds the glow around the bars. Without a crew, all of it is skipped.
 - **Morning mist** gathers from 4:30 over water and low ground and is gone by 9:00. It is no layer of its own: every lit
   material mixes it in by the height above the ground, in closed form. Its banks are looked up where the view crosses a
   smooth layer above the land, so they pass in front of walls. Overlays hide it, and clouds wait until it thins.

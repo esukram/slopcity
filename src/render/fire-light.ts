@@ -13,8 +13,8 @@ const REACH = 4;
  * Light of fires, a texel per tile: red and blue point to the source, green is its height, alpha the root of the strength.
  * Fires of tall buildings have the second half to themselves, so that neither kind moves the height of the other.
  */
-export function createFireTexture(): DataTexture {
-  const t = new DataTexture(new Uint8ClampedArray(TILES * 8), SIZE, SIZE * 2);
+export function createFireTexture(width = SIZE, height = SIZE * 2): DataTexture {
+  const t = new DataTexture(new Uint8ClampedArray(width * height * 4), width, height);
   t.magFilter = LinearFilter;
   t.minFilter = LinearFilter;
   t.needsUpdate = true;
