@@ -247,6 +247,8 @@ try {
   const under = await ghost();
   await aiming.move(200, 480);
   const above = await ghost();
+  // Without a rest the jump is a flick, and Chrome sends no click for the first tap after a flick.
+  await new Promise((done) => setTimeout(done, 300));
   await aiming.end();
   const waiting = await parks();
   await page.waitForFunction(() => document.querySelector<HTMLElement>(".offer .primary")?.offsetParent, PATIENCE);
