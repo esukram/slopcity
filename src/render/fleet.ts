@@ -7,6 +7,8 @@ import { BOAT, FREIGHTER, fits, type Hull, openWater, type Pose, wayFrom } from 
 /** Most ships under way at once, and most of one port. */
 export const MOST = 12;
 const MOST_OF_ONE = 2;
+/** Height of the sand below which a ship floats. The water stands at 7.7. */
+const DEEP = 7.65;
 /** Speed of a freighter, a motor boat and a sailing boat, in tiles per second. */
 export const CRUISE = [0.5, 0.85, 0.6];
 
@@ -63,6 +65,13 @@ const isAhead = (p: Pose, i: number, way: readonly Pose[]): boolean =>
 /** Whether a ship is on the map and not beyond its edge. */
 const isHere = ({ pose }: Ship): boolean => inMap(Math.floor(pose[0]), Math.floor(pose[1]));
 
+/** The water with the tiles that a ship may use at its own port. */
+function openFor(s: Ship, water: Uint8Array): Uint8Array {
+  const open = water.slice();
+  for (const t of s.own) open[t] ||= 1;
+  return open;
+}
+
 /** Ships and boats that come and go. Decoration only: the city never knows, and nothing is saved. */
 export class Fleet {
   ships: Ship[] = [];
@@ -78,9 +87,10 @@ export class Fleet {
   /** New ports get ships, and those under way look whether their course is still free. */
   sync(c: City): void {
     if (c.revision === this.revision) return;
+    const shown = this.revision < 0 ? 1 : 0;
     this.revision = c.revision;
     const known = new Set(this.ships.map((s) => s.home));
-    for (const b of c.buildings) if (b && kindOf(b).siting === "shore" && !known.has(b)) this.moor(c, b);
+    for (const b of c.buildings) if (b && kindOf(b).siting === "shore" && !known.has(b)) this.moor(c, b, shown);
     if (this.ships.length === 0) return;
     const before = this.water;
     this.water = openWater(c);
@@ -88,37 +98,37 @@ export class Fleet {
     for (const s of this.ships) {
       s.plan = null;
       // Only what is new can close a way.
+      const [old, now] = [before, this.water].map((water) => openFor(s, water));
       const isClosed = (p: Pose, i: number) =>
-        i > s.at && i % 4 === 0 && fits(before, s.hull, ...p) && !fits(this.water, s.hull, ...p);
+        i > s.at && i % 4 === 0 && fits(old, s.hull, ...p) && !fits(now, s.hull, ...p);
       s.lost ||= s.way?.some(isClosed) ?? false;
     }
   }
 
-  private waterFor(s: Ship): Uint8Array {
-    const water = this.water.slice();
-    for (const t of s.own) water[t] ||= 1;
-    return water;
-  }
-
-  /** Gives a new port its ships. */
-  private moor(c: City, b: Building): void {
+  /** Gives a port its ships. Those of a new one appear with it. */
+  private moor(c: City, b: Building, shown: number): void {
     const half = kindOf(b).size / 2;
     // As in the model, the water is in the north before turning.
     const [cos, sin] = [[-1, 0], [0, 1], [1, 0], [0, -1]][b.turn]; // biome-ignore format: a table
     const place = (x: number, z: number) => [b.x + half + x * cos + z * sin, b.y + half - x * sin + z * cos] as const;
-    const row = Array.from({ length: 2 * half }, (_, i) => place(i + 0.5 - half, 0.5 - half));
-    const isAfloat = (x: number, z: number, dx: number, dz: number) =>
-      [-1, 0, 1].every((u) => surfaceHeight(c.height, ...place(x + u * dx, z + 0.2 + u * dz)) < 7.5);
+    const row = Array.from({ length: 2 * half }, (_, i) => i + 0.5 - half);
+    /** Whether there is water over the sand from the quay side of a hull at `z` to the outer end of the port. */
+    const isDeep = (x: number, z: number, reach = 0.5) =>
+      [-1, -0.5, 0, 0.5, 1].every((u) =>
+        [z + 0.2, -half].every((v) => surfaceHeight(c.height, ...place(x + u * reach, v)) < DEEP),
+      );
     const add = (kind: number, x: number, z: number, dx: number, dz: number) => {
       const [hull, seed] = [kind ? BOAT : FREIGHTER, hash2(b.x + 9 * x, b.y + 99 * z, 7)];
-      const sails = z < -0.8 && isAfloat(x, z, (dx * hull.length) / 2, (dz * hull.length) / 2);
       const berth: Pose = [...place(x, z), dx * cos + dz * sin, dz * cos - dx * sin];
-      const own = sails ? row.map(([u, v]) => tileAt(Math.floor(u), Math.floor(v))) : [];
-      const still = { pose: berth, way: null, cusp: 0, plan: null, at: 0, speed: 0, shown: 0, lost: false };
+      // A boat keeps to the tile of its berth.
+      const deep =
+        z > -0.8 ? [] : row.filter((u) => (kind ? Math.abs(u - x) < 0.5 && isDeep(x, z, 0.1) : isDeep(u, z)));
+      const own = deep.map((u) => place(u, 0.5 - half)).map((p) => tileAt(Math.floor(p[0]), Math.floor(p[1])));
+      const still = { pose: berth, way: null, cusp: 0, plan: null, at: 0, speed: 0, shown, lost: false };
       this.ships.push({ hull, home: b, kind, seed, berth, own, wait: 6 + (kind ? 90 : 8) * seed, ...still });
     };
     // In shallow water the freighter lies a little further out, still in reach of the cranes.
-    if (half === 2) add(0, -0.3, isAfloat(-0.3, -1.4, 1.25, 0) ? -1.4 : -1.7, 1, 0);
+    if (half === 2) add(0, -0.3, [-1.5, -0.5, 0.5].every((x) => isDeep(x, -1.4)) ? -1.4 : -1.7, 1, 0);
     for (let i = 0; half < 2 && i < 18; i++) {
       const [x, z] = [Math.floor(i / 6) - 1 + (i % 2 ? 0.155 : -0.155), 0.43 * (Math.floor(i / 2) % 3) - 0.85];
       // Those that go out lie with the bow to the shore, as they will when they are back.
@@ -153,19 +163,21 @@ export class Fleet {
     if (out.length >= MOST || out.filter((o) => o.home === s.home).length >= MOST_OF_ONE) return;
     const back = !isHere(s);
     const seed = s.plan ? 0 : this.trips++;
-    const way = s.plan ?? wayFrom(this.waterFor(s), s.hull, back ? s.berth : s.pose, seed, back);
+    const way = s.plan ?? wayFrom(openFor(s, this.water), s.hull, back ? s.berth : s.pose, seed, back);
     // If the way in is closed, a ship is just there one day.
     if (!way) Object.assign(s, { wait: 60, lost: back });
     // It waits as long as its way comes near that of another one.
     const isNear = (o: Ship) => {
       const room = 0.5 * (s.hull.length + o.hull.length) + 0.5;
-      const rest = o.way!.filter((_, i) => i % 5 === 0 && i > o.at - 5);
+      const rest = (o.way ?? o.plan!).filter((_, i) => i % 5 === 0 && (!o.way || i > o.at - 5));
       return way?.some((p, i) => i % 5 === 0 && rest.some((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < room));
     };
     s.plan = way;
-    if (!way || out.some(isNear)) return;
-    const first = way.findIndex(isAhead);
-    const cusp = first > 1 ? first - 1 : -reachOf(s);
+    // Boats also keep out of the way of a freighter that waits, or it might wait forever.
+    const first = s.kind ? this.ships.filter((o) => !o.kind && o.plan) : [];
+    if (!way || [...out, ...first].some(isNear)) return;
+    const ahead = way.findIndex(isAhead);
+    const cusp = ahead > 1 ? ahead - 1 : -reachOf(s);
     Object.assign(s, { way, cusp, plan: null, at: -reachOf(s), seed: back ? hash2(this.trips, 0, 4) : s.seed });
   }
 }

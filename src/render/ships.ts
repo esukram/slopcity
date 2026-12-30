@@ -23,7 +23,7 @@ import type { Particles } from "./particles.ts";
 import type { SharedUniforms } from "./uniforms.ts";
 
 /** Paint of freighters, then of boats. */
-const PAINT = [0x2f4f78, 0x7d3a30, 0x2c5f58, 0x3d434d, 0xf3eee2, 0x2f5f8f, 0xc9503f, 0x3d8a86].map((hex) => {
+const PAINT = [0x2f4f78, 0x8d979d, 0x2c5f58, 0x3d434d, 0xf3eee2, 0x2f5f8f, 0xc9503f, 0x3d8a86].map((hex) => {
   const { r, g, b } = new Color(hex);
   return [r, g, b] as const;
 });
@@ -39,6 +39,7 @@ export class Ships {
   private readonly place = new BufferAttribute(new Float32Array(MOST * PAIRS * 6), 3);
   private readonly foam = new BufferAttribute(new Float32Array(MOST * PAIRS * 8), 4);
   private time = 0;
+  private ready = false;
 
   constructor(shared: SharedUniforms) {
     const material = forShips(createBuildingMaterial(shared));
@@ -48,7 +49,7 @@ export class Ships {
       polygonOffsetFactor: 6,
     });
     this.hulls = new Instances(material, modelFor, undefined, shadow);
-    // Hulls too small to see get the shaders ready now, or the first port would make the game stutter.
+    // A hull and wakes too small to see get the shaders ready now, or the first port would make the game stutter.
     const state = { turn: 0, scale: 0, tint: [1, 1, 1] as const, seed: 0, powered: 0, abandoned: 0, occupancy: 0 };
     this.hulls.add("fleet", { x: 0, y: 0, z: 0, ...state });
     this.hulls.end();
@@ -65,6 +66,11 @@ export class Ships {
 
   /** Moves the ships on by `dt` seconds, unless the game is paused, and draws them. */
   update(c: City, dt: number, running: boolean, particles: Particles): void {
+    // The first picture is for the shaders. See the constructor.
+    if (!this.ready) {
+      this.ready = true;
+      return;
+    }
     this.fleet.advance(c, running ? dt : 0, dt);
     this.time += running ? dt : 0;
     this.hulls.begin();
@@ -104,7 +110,7 @@ export class Ships {
     });
     const [px, pz] = [x - 1.02 * dx, z - 1.02 * dz];
     // None near the edge of the map, where it would stay behind over nothing.
-    if (!isFreighter || !s.way || s.shown < 1 || Math.min(px, pz, SIZE - px, SIZE - pz) < 3) return;
+    if (!isFreighter || !s.way || s.shown < 1 || Math.min(px, pz, SIZE - px, SIZE - pz) < 2) return;
     if (Math.floor(4 * this.time) > Math.floor(4 * (this.time - dt)))
       particles.emit("smoke", px, WATER_Y + 0.78, pz, 0.3 + 0.2 * go);
   }
@@ -120,7 +126,9 @@ export class Ships {
       const wide = 0.35 * width + 0.28 * far;
       // It is thin at the bow, and ends where the ship set off.
       const ends = Math.min(1, 0.25 + (1.5 * far) / length) * Math.min(1, Math.max(0, come - far));
-      const power = ((s.shown * s.speed) / CRUISE[s.kind]) * (1 - far / long) ** 1.3 * ends;
+      // It dies down while the ship changes from astern to ahead.
+      const calm = Math.min(1, Math.abs(s.at - s.cusp) / 10);
+      const power = ((s.shown * s.speed) / CRUISE[s.kind]) * (1 - far / long) ** 1.3 * ends * calm;
       for (const side of [0, 1]) {
         // Going astern, the wake runs the other way.
         const across = (s.at < s.cusp ? 1 - 2 * side : 2 * side - 1) * wide;
@@ -138,6 +146,8 @@ function forShips<T extends Material>(material: T): T {
   material.side = DoubleSide;
   material.onBeforeCompile = (shader, renderer) => {
     onBeforeCompile.call(material, shader, renderer);
+    // Its windows are known by its seed, because its place changes.
+    shader.vertexShader = shader.vertexShader.replaceAll("instanceMatrix[3].", "iState.");
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vShip;")
       .replace(
@@ -185,7 +195,7 @@ float aside = abs(vFoam.x), wide = vFoam.y, power = vFoam.z, beam = vFoam.w;
 vec2 grain = vPlace * 3.2 / sqrt(beam);
 float froth = 0.6 * vnoise(grain + 0.25 * uWind) + 0.4 * vnoise(grain * 2.3 - 0.35 * uWind);
 float churn = 1.0 - smoothstep(0.3 * beam, 0.95 * beam, aside + 0.5 * beam * (froth - 0.5));
-churn *= smoothstep(0.75, 0.3, froth * (1.7 - power));
+churn *= 1.0 - smoothstep(0.3, 0.75, froth * (1.7 - power));
 float crest = (aside - 0.86 * wide) / (0.09 * beam + 0.06 * wide);
 crest = exp(-crest * crest) * smoothstep(0.2, 0.6, froth);
 float cover = min(0.92, power * (1.1 * churn + 0.75 * crest)) * (1.0 - uFlatten);

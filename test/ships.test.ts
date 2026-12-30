@@ -129,8 +129,36 @@ test("building elsewhere leaves ships alone", () => {
   for (let t = 0; t < 75; t += 0.1) fleet.advance(c, 0.1);
   expect(fleet.ships[0].way).not.toBeNull();
   must(c, line("road", 2, 3, 6, 3));
+  c.buildings[1]!.powered = true;
   fleet.sync(c);
+  fleet.advance(c, 0.1);
   expect(fleet.ships[0].lost).toBe(false);
+});
+
+test("a bridge beside the quay stops a ship that comes home", () => {
+  const { c, fleet } = sailing();
+  const [ship] = fleet.ships;
+  while (ship.at < ship.way!.length - 40) fleet.advance(c, 0.1);
+  const side = ship.pose[0] < ship.berth[0] ? 53 : 58;
+  must(c, line("road", side, 39, side, 66));
+  c.buildings[1]!.powered = true;
+  fleet.sync(c);
+  expect(ship.lost).toBe(true);
+});
+
+test("a ship does not cross a dry ridge at its berth", () => {
+  const c = flatCity(8, (x, y) =>
+    Math.max(
+      8 - Math.max(0, Math.min(4, x - 40, 59 - x, y - 40, 66 - y)),
+      8 - Math.max(Math.abs(x - 55), 63 - y, y - 65),
+    ),
+  );
+  must(c, { type: "place", key: "seaport", x: 54, y: 63 });
+  c.buildings[1]!.powered = true;
+  const fleet = new Fleet();
+  fleet.sync(c);
+  for (let t = 0; t < 60; t += 0.1) fleet.advance(c, 0.1);
+  expect(fleet.ships[0].way).toBeNull();
 });
 
 test("boats of a marina go out and come back past the piers, and never more than two at once", () => {
