@@ -113,6 +113,16 @@ try {
   await page.keyboard.press("Space");
   check(true, "people move in");
 
+  // This window is too narrow for the widest panel beside the details card.
+  await press(page, "Budget");
+  await page.mouse.click(300, 610);
+  const details = await page.evaluate(() => {
+    const card = document.querySelector<HTMLElement>(".card");
+    return { shown: card?.hidden === false, covered: document.querySelector(".panel:not([hidden])") !== null };
+  });
+  check(details.shown && !details.covered, "selecting a tile closes the panel that would cover its details");
+  await page.keyboard.press("Escape");
+
   // Fight a fire with the mouse.
   const fire = await page.evaluate(() => {
     const { session, view } = window.slopCity;
