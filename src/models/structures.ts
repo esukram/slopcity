@@ -7,6 +7,65 @@ import { C } from "./palette.ts";
 
 const plain = (color: number) => ({ color });
 
+export const SHIP_GAP = 10;
+const SHIP_LAMP = { color: 0xffd9a0, facade: Facade.lamp };
+
+/** A hull with a red bottom, a rail and a pointed bow in the south. The waterline is at 0. */
+function hull(b: Builder, x: number, length: number, beam: number, high: number): void {
+  // From stern to bow: place, half beam, sheer.
+  const ribs = [[-0.5, 0.38, 1.1], [-0.4, 0.5, 1], [0.2, 0.5, 1], [0.38, 0.33, 1.2], [0.5, 0, 1.55]]; // biome-ignore format: a table
+  const at = (i: number, side: number, y: number): [number, number, number] => {
+    const [z, wide, sheer] = ribs[Math.max(0, i)];
+    return [x + (i < 0 ? -side : side) * wide * beam * (y > 0.5 ? 1 : 0.88), y * high * sheer, z * length];
+  };
+  for (let i = -1; i < 4; i++)
+    for (const side of i < 0 ? [-1] : [-1, 1]) {
+      const [p, q] = side > 0 ? [i + 1, i] : [i, i + 1];
+      b.quad(at(p, side, -0.6), at(q, side, -0.6), at(q, side, 0.2), at(p, side, 0.2), plain(C.brickDark));
+      const paint = { color: C.tintable, tint: true };
+      b.quad(at(p, side, 0.2), at(q, side, 0.2), at(q, side, 1), at(p, side, 1), paint);
+      if (side > 0) b.quad(at(i, -1, 0.85), at(i + 1, -1, 0.85), at(i + 1, 1, 0.85), at(i, 1, 0.85), plain(C.timber));
+    }
+}
+
+function freighter(b: Builder): void {
+  hull(b, 0, 2.5, 0.5, 0.2);
+  const white = { color: C.white, facade: Facade.ribbon };
+  b.box({ y: 0.17, z: -0.93, w: 0.4, d: 0.34, h: 0.42, wall: white, roof: C.cream });
+  b.box({ y: 0.59, z: -0.85, w: 0.52, d: 0.15, h: 0.1, wall: white, roof: C.white });
+  b.cylinder({ y: 0.59, z: -1.02, r: 0.075, h: 0.17, sides: 10, wall: plain(C.red), cap: C.dark });
+  // Two masts with lamps.
+  for (const z of [-0.85, 0.98]) {
+    const y = z < 0 ? 0.69 : 0.2;
+    b.box({ y, z, w: 0.02, d: 0.02, h: 0.2, wall: plain(C.steelDark) });
+    b.box({ y: y + 0.2, z, w: 0.035, d: 0.035, h: 0.035, wall: SHIP_LAMP });
+  }
+  const paint = [C.rust, C.blue, C.teal, C.orange, C.red, C.white, C.steel];
+  for (let i = 0; i < 15; i++)
+    for (let k = 0; k <= (i * 5 + Math.floor(i / 3)) % 3; k++) {
+      const at = { x: 0.145 * (i % 3) - 0.145, y: 0.17 + 0.105 * k, z: 0.31 * Math.floor(i / 3) - 0.56 };
+      b.box({ ...at, w: 0.135, d: 0.28, h: 0.1, wall: plain(paint[(i * 3 + k * 5) % 7]) });
+    }
+}
+
+function boat(b: Builder, x: number, sails: boolean): void {
+  hull(b, x, 0.29, sails ? 0.09 : 0.115, 0.05);
+  const mast = sails ? 0.51 : 0.13;
+  b.box({ x, y: 0.04, w: 0.06, d: 0.1, h: sails ? 0.025 : 0.05, wall: plain(sails ? C.white : C.dark), roof: C.white });
+  b.box({ x, y: 0.04, z: 0.02, w: 0.011, d: 0.011, h: mast - 0.04, wall: plain(C.timber) });
+  b.box({ x, y: mast, z: 0.02, w: 0.014, d: 0.014, h: 0.014, wall: SHIP_LAMP });
+  // Main sail and jib, each with two sides.
+  for (const [z, end, top] of sails
+    ? [
+        [0.012, -0.135, 0.49],
+        [-0.135, 0.012, 0.49],
+        [0.138, 0.032, 0.41],
+        [0.032, 0.138, 0.41],
+      ]
+    : [])
+    b.tri([x, 0.08, z], [x, 0.08, end], [x, top, 0.02], plain(C.white));
+}
+
 function scaffold(size: number): Builder {
   const b = new ModelBuilder();
   b.lot(size, size, C.soil, 0.04);
@@ -454,10 +513,11 @@ export const structures: Record<string, (v: number) => Builder> = {
     airliner(b, 0, 0, 0, C.red, 1.5);
     return b;
   },
-  boat: () => {
+  /** All ships, SHIP_GAP apart, so that one draw call is enough. The shader picks a freighter, motor or sailing boat. */
+  fleet: () => {
     const b = new ModelBuilder();
-    b.box({ y: -0.03, w: 0.5, d: 0.16, h: 0.1, wall: plain(C.white), roof: C.timber });
-    b.box({ x: -0.06, y: 0.07, w: 0.18, d: 0.12, h: 0.09, wall: plain(C.blue), roof: C.white });
+    freighter(b);
+    for (const sails of [0, 1]) boat(b, SHIP_GAP * (1 + sails), sails === 1);
     return b;
   },
   fireCrew: () => crewVehicle("engine"),

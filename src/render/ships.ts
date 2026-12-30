@@ -1,0 +1,177 @@
+import { BufferAttribute, BufferGeometry, Color, Group, type Material, Mesh, MeshLambertMaterial } from "three";
+import { modelFor } from "../models/catalogue.ts";
+import { SHIP_GAP } from "../models/structures.ts";
+import type { City } from "../sim/city.ts";
+import { SIZE } from "../sim/grid.ts";
+import { surfaceHeight } from "../sim/terrain.ts";
+import { createBuildingMaterial, createBuildingShadow } from "./building-material.ts";
+import { underClouds } from "./clouds.ts";
+import { STEP, WATER_Y } from "./constants.ts";
+import { CRUISE, Fleet, poseOf, type Ship, startOf } from "./fleet.ts";
+import { NOISE } from "./glsl.ts";
+import { Instances } from "./instances.ts";
+import type { Particles } from "./particles.ts";
+import type { SharedUniforms } from "./uniforms.ts";
+
+/** Paint of freighters, then of boats. */
+const PAINT = [0x2f4f78, 0x7d3a30, 0x2c5f58, 0x3d434d, 0xf3eee2, 0x2f5f8f, 0xc9503f, 0x3d8a86].map((hex) => {
+  const { r, g, b } = new Color(hex);
+  return [r, g, b] as const;
+});
+/** Wakes at once, and pairs of points along each. */
+const WAKES = 12;
+const PAIRS = 32;
+
+/** Draws the fleet: one draw for all hulls, one for their shadows and one for their wakes. */
+export class Ships {
+  readonly group = new Group();
+  readonly fleet = new Fleet();
+  private readonly hulls: Instances;
+  private readonly wakes: Mesh<BufferGeometry>;
+  private readonly place = new BufferAttribute(new Float32Array(WAKES * PAIRS * 6), 3);
+  private readonly foam = new BufferAttribute(new Float32Array(WAKES * PAIRS * 8), 4);
+  private time = 0;
+
+  constructor(shared: SharedUniforms) {
+    const material = forShips(createBuildingMaterial(shared));
+    this.hulls = new Instances(material, modelFor, undefined, forShips(createBuildingShadow(shared)));
+    // Hulls too small to see get the shaders ready now, or the first port would make the game stutter.
+    const state = { turn: 0, scale: 0, tint: [1, 1, 1] as const, seed: 0, powered: 0, abandoned: 0, occupancy: 0 };
+    this.hulls.add("fleet", { x: 0, y: 0, z: 0, ...state });
+    this.hulls.end();
+    const g = new BufferGeometry().setAttribute("position", this.place).setAttribute("foam", this.foam);
+    const strip = Array.from({ length: WAKES * PAIRS }, (_, i) =>
+      (i + 1) % PAIRS ? [0, 2, 1, 1, 2, 3].map((k) => 2 * i + k) : [],
+    );
+    g.setIndex(strip.flat());
+    this.wakes = new Mesh(g, wakeMaterial(shared));
+    this.wakes.frustumCulled = false;
+    this.wakes.renderOrder = 2;
+    this.group.add(this.hulls.group, this.wakes);
+  }
+
+  /** Moves the ships on by `dt` seconds and draws them. */
+  update(c: City, dt: number, particles: Particles): void {
+    this.fleet.advance(c, dt);
+    this.time += dt;
+    this.hulls.begin();
+    for (const s of this.fleet.ships) this.addHull(c, s, dt, particles);
+    this.hulls.end();
+    const moving = this.fleet.ships.filter((s) => s.way);
+    for (const [i, s] of moving.entries()) this.addWake(s, i);
+    this.wakes.visible = moving.length > 0;
+    this.wakes.geometry.setDrawRange(0, moving.length * (PAIRS - 1) * 6);
+    this.place.needsUpdate = this.foam.needsUpdate = moving.length > 0;
+  }
+
+  private addHull(c: City, s: Ship, dt: number, particles: Particles): void {
+    const [x, z, dx, dz] = s.pose;
+    const go = s.speed / CRUISE[s.kind];
+    const isFreighter = s.kind === 0;
+    // Everyone has a rhythm of their own. One that lies on a beach keeps still.
+    const t = this.time * (isFreighter ? 0.55 : 1.5 + 0.6 * s.seed) + 40 * s.seed;
+    const beach = s.way ? 0 : surfaceHeight(c.height, x, z) * STEP + 0.06;
+    const swing = beach > WATER_Y + 0.06 ? 0 : isFreighter ? 0.008 : 0.055;
+    // Sails lean away from the wind of trees and smoke.
+    const heel = s.kind === 2 ? (0.94 * dz - 0.34 * dx) * (0.05 + 0.17 * go) : 0;
+    const pitch = 0.5 * swing * Math.sin(0.83 * t + 2) + (s.kind === 1 ? 0.09 * go : 0);
+    this.hulls.add("fleet", {
+      x,
+      y: Math.max(WATER_Y + 0.007 * Math.sin(1.3 * t + 1), beach),
+      z,
+      turn: Math.atan2(dx, dz),
+      roll: swing * (Math.sin(t) + 0.4 * Math.sin(2.3 * t)) - heel,
+      tilt: [dx * pitch, dz * pitch],
+      tint: PAINT[(Math.floor(97 * s.seed) % 4) + (isFreighter ? 0 : 4)],
+      // The shader finds the hull in the whole part.
+      seed: s.kind + 0.98 * s.seed,
+      powered: 1,
+      abandoned: 0,
+      occupancy: s.shown,
+    });
+    const puffs = isFreighter && s.shown === 1 ? Math.floor(4 * this.time) - Math.floor(4 * (this.time - dt)) : 0;
+    if (puffs && s.way) particles.emit("smoke", x - 1.02 * dx, WATER_Y + 0.78, z - 1.02 * dz, 0.3 + 0.2 * go);
+  }
+
+  /** A strip from the bow back along the way. It widens and fades. */
+  private addWake(s: Ship, slot: number): void {
+    const { length, width, fine } = s.hull;
+    const long = 2.7 * length + 1.5;
+    const come = (s.at - startOf(s)) / 10 / fine + length / 2;
+    for (let i = 0; i < PAIRS; i++) {
+      const far = (i / (PAIRS - 1)) * long;
+      const [x, z, dx, dz] = poseOf({ ...s, at: s.at + (length / 2 - far) * 10 * fine });
+      const wide = 0.35 * width + 0.28 * far;
+      const power =
+        ((s.shown * s.speed) / CRUISE[s.kind]) * (1 - far / long) ** 1.3 * Math.min(1, Math.max(0, come - far));
+      for (const side of [0, 1]) {
+        const across = (2 * side - 1) * wide;
+        this.place.setXYZ((slot * PAIRS + i) * 2 + side, x - dz * across, WATER_Y + 0.012, z + dx * across);
+        this.foam.setXYZW((slot * PAIRS + i) * 2 + side, across, wide, power, width);
+      }
+    }
+  }
+}
+
+/** Lets a material for buildings pick one hull of the fleet, and cut it off at the edge of the map like the land. */
+function forShips<T extends Material>(material: T): T {
+  const { onBeforeCompile } = material;
+  material.onBeforeCompile = (shader, renderer) => {
+    onBeforeCompile.call(material, shader, renderer);
+    shader.vertexShader = shader.vertexShader.replace(
+      "#include <project_vertex>",
+      /* glsl */ `transformed.x -= ${SHIP_GAP}.0 * floor(iState.x);
+if (abs(transformed.x) > 1.0) transformed = vec3(0.0);
+vec4 mvPosition = instanceMatrix * vec4(transformed, 1.0);
+// What is beyond the edge lies flat against it.
+mvPosition.xz = mix(clamp(mvPosition.xz, 0.0, ${SIZE}.0), mvPosition.xz, 0.004);
+mvPosition = modelViewMatrix * mvPosition;
+gl_Position = projectionMatrix * mvPosition;`,
+    );
+    // It appears and vanishes grain by grain.
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "#include <color_fragment>",
+      /* glsl */ `if (fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(0.0671, 0.00584)))) >= vState.w) discard;
+#include <color_fragment>`,
+    );
+  };
+  const key = material.customProgramCacheKey();
+  material.customProgramCacheKey = () => `${key}-ship`;
+  return material;
+}
+
+/** Foam: a churned strip behind the stern and two crests that run out from the bow. */
+function wakeMaterial(shared: SharedUniforms): MeshLambertMaterial {
+  const material = new MeshLambertMaterial({ transparent: true, depthWrite: false });
+  material.onBeforeCompile = (shader) => {
+    underClouds(shader, shared);
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        "#include <common>",
+        "#include <common>\nattribute vec4 foam;\nvarying vec4 vFoam;\nvarying vec2 vPlace;",
+      )
+      .replace("#include <beginnormal_vertex>", "vec3 objectNormal = vec3(0.0, 1.0, 0.0);")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvFoam = foam;\nvPlace = position.xz;");
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>\nuniform float uFlatten, uTime;\nvarying vec4 vFoam;\nvarying vec2 vPlace;\n${NOISE}`,
+      )
+      .replace(
+        "#include <color_fragment>",
+        /* glsl */ `// Aside of the way, half as wide as here, strength, beam of the hull.
+float aside = abs(vFoam.x), wide = vFoam.y, power = vFoam.z, beam = vFoam.w;
+vec2 grain = vPlace * 3.2 / sqrt(beam);
+float froth = 0.6 * vnoise(grain + 0.25 * uTime) + 0.4 * vnoise(grain * 2.3 - 0.35 * uTime);
+float churn = 1.0 - smoothstep(0.3 * beam, 0.95 * beam, aside + 0.5 * beam * (froth - 0.5));
+churn *= smoothstep(0.75, 0.3, froth * (1.7 - power));
+float crest = (aside - 0.86 * wide) / (0.09 * beam + 0.06 * wide);
+crest = exp(-crest * crest) * smoothstep(0.2, 0.6, froth);
+float cover = min(0.92, power * (1.1 * churn + 0.75 * crest)) * (1.0 - uFlatten);
+if (cover < 0.01 || clamp(vPlace, 0.0, ${SIZE}.0) != vPlace) discard;
+diffuseColor = vec4(0.86, 0.95, 0.94, cover);`,
+      );
+  };
+  material.customProgramCacheKey = () => "slop-city-wake";
+  return material;
+}

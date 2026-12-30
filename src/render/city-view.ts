@@ -41,6 +41,7 @@ import { LampGlow } from "./lamp-glow.ts";
 import { type OverlayKey, paintOverlay } from "./overlays.ts";
 import { type IconKind, Icons, Particles } from "./particles.ts";
 import { createRain } from "./rain.ts";
+import { Ships } from "./ships.ts";
 import { Streams } from "./streams.ts";
 import { bytesOf, createTileTextures, GroundFlag, IN_USE, PRESENT, paintMist } from "./tile-textures.ts";
 import { Tornado } from "./tornado.ts";
@@ -142,6 +143,7 @@ export class CityView {
   private readonly particles: Particles;
   private readonly icons: Icons;
   private readonly vehicles = new Vehicles(this.shared);
+  private readonly ships = new Ships(this.shared);
   private readonly maps: NetworkMaps;
   private readonly deck = new Float32Array(TILES);
   private city: City | null = null;
@@ -188,7 +190,7 @@ export class CityView {
     this.fresh.end();
     this.trees = new Forest(material, shadow, this.tiles.canopy);
     this.moving = new Instances(material, modelFor, undefined, shadow);
-    this.moving.group.add(this.vehicles.lights.mesh);
+    this.moving.group.add(this.vehicles.lights.mesh, this.ships.group);
     this.below = new Instances(material, modelFor);
     this.particles = new Particles(this.shared);
     this.icons = new Icons(this.shared);
@@ -239,6 +241,7 @@ export class CityView {
     this.fireLight.glows.clear();
     this.standing.clear();
     this.risers = [];
+    this.ships.fleet.clear();
     this.vehicles.update(this.maps);
     for (const b of activeBuildings(city)) this.born.set(b, { at: -Infinity, ready: b.ready });
     this.sync(true);
@@ -302,6 +305,7 @@ export class CityView {
     this.syncNetworks(c);
     this.power = surveyPower(c);
     this.syncBuildings(c);
+    this.ships.fleet.sync(c);
     this.syncGround();
     if (withTrees) this.trees.update(c, this.streams.stones);
     this.maps.loadRoad = c.loadRoad;
@@ -878,6 +882,7 @@ export class CityView {
     for (const w of this.turbines)
       out.add("rotor", { ...plain, x: w.x, y: w.y, z: w.z + 0.12, seed: 0, turn: 0, roll: this.spin * w.speed });
     this.addPlane(c, out);
+    this.ships.update(c, dt, this.particles);
     this.tornado.group.visible = false;
     this.shared.uTornado.value.set(-1, -1);
     const g = this.ghost && inMap(Math.floor(this.ghost.x), Math.floor(this.ghost.y)) ? this.ghost : null;
@@ -1003,7 +1008,8 @@ export class CityView {
 
 function modelKey(b: Building): string {
   const type = kindOf(b);
-  return `${type.key}:${type.zone ? shapeOf(type.key, b.variant) : b.variant % 2}`;
+  // Ports without their ships, which move.
+  return `${type.key}:${type.zone ? shapeOf(type.key, b.variant) : type.siting === "shore" ? 2 : b.variant % 2}`;
 }
 
 function slopeTilt(slope: number): [number, number] {

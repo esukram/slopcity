@@ -946,12 +946,14 @@ export const civic: Record<string, (v: number) => ModelBuilder> = {
     }
     return b;
   },
-  marina: () => {
+  marina: (v) => {
     const b = new ModelBuilder();
     // Land side is south before turning; piers reach out to the north.
     b.slab(0, 1.15, 2.9, 0.65, -0.35, 0.4, C.concrete);
     for (const x of [-1, 0, 1]) {
       b.slab(x, -0.1, 0.16, 2, -0.12, 0.1, C.timber);
+      // In the city the boats move, so there the pier is empty. See Fleet.
+      if (v > 1) continue;
       for (const [z, c] of [
         [-0.8, C.white],
         [-0.3, C.blue],
@@ -975,7 +977,7 @@ export const civic: Record<string, (v: number) => ModelBuilder> = {
     b.tree(1.1, 1.15, 0.44);
     return b;
   },
-  seaport: () => {
+  seaport: (v) => {
     const b = new ModelBuilder();
     b.slab(0, 0.95, 3.9, 2.05, -0.5, 0.54, C.concrete);
     b.slab(0, -0.45, 3.9, 0.8, -0.5, 0.54, C.concreteDark);
@@ -1024,7 +1026,8 @@ export const civic: Record<string, (v: number) => ModelBuilder> = {
       alongZ: true,
     });
     b.box({ x: -1.2, y: 0.04, z: 1.5, w: 1.1, d: 0.45, h: 0.42, wall: windows(C.cream), roof: C.roofRed });
-    // A freighter at the quay.
+    if (v > 1) return b;
+    // A freighter at the quay. In the city it is one that sails.
     b.box({ x: -0.3, y: -0.3, z: -1.35, w: 2.5, d: 0.5, h: 0.42, wall: plain(0x2f4f78), roof: C.brickDark });
     b.box({
       x: -1.2,

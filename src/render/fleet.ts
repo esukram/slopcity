@@ -1,0 +1,158 @@
+import { type Building, type City, kindOf } from "../sim/city.ts";
+import { clamp, inMap, tileAt } from "../sim/grid.ts";
+import { hash2 } from "../sim/rng.ts";
+import { surfaceHeight } from "../sim/terrain.ts";
+import { BOAT, FREIGHTER, fits, type Hull, openWater, type Pose, wayFrom } from "./seaways.ts";
+
+/** Most ships under way at once, and most of one port. */
+const MOST = 12;
+const MOST_OF_ONE = 2;
+/** Speed of a freighter, a motor boat and a sailing boat, in tiles per second. */
+export const CRUISE = [0.5, 0.85, 0.6];
+
+export interface Ship {
+  hull: Hull;
+  home: Building;
+  /** Its place in `CRUISE`. */
+  kind: number;
+  seed: number;
+  berth: Pose;
+  /** Tiles of its port that it may use. None if it never sails. */
+  own: number[];
+  pose: Pose;
+  /** The way it is on, where that changes from astern to ahead, and how far it has come, counted in poses. */
+  way: Pose[] | null;
+  cusp: number;
+  at: number;
+  speed: number;
+  /** Seconds until the next voyage. */
+  wait: number;
+  /** 0 to 1, while it appears or vanishes. */
+  shown: number;
+  /** Something is in its way or its port is gone, so it halts and vanishes. */
+  lost: boolean;
+}
+
+/** A ship has mass. Its pose is the mean of those around it on its way, so it eases into curves, starts and stops. */
+const reachOf = ({ hull }: Ship): number => Math.round(3 * hull.length * hull.fine);
+
+export function poseOf(s: Ship): Pose {
+  const [way, reach, sum] = [s.way!, reachOf(s), [0, 0, 0, 0]];
+  for (let k = -reach; k <= reach; k++) {
+    const i = Math.floor(s.at) + k;
+    const [a, b] = [way[clamp(i, 0, way.length - 1)], way[clamp(i + 1, 0, way.length - 1)]];
+    for (let n = 0; n < 4; n++) sum[n] += a[n] + (b[n] - a[n]) * (s.at - Math.floor(s.at));
+  }
+  const far = Math.hypot(sum[2], sum[3]);
+  return [sum[0] / (2 * reach + 1), sum[1] / (2 * reach + 1), sum[2] / far, sum[3] / far];
+}
+
+/** Slow near every stop. A freighter takes long to gather speed. */
+function paceOf(s: Ship): number {
+  const left = Math.min(s.at + reachOf(s), Math.abs(s.at - s.cusp), s.way!.length + reachOf(s) - s.at);
+  return Math.min(CRUISE[s.kind], Math.sqrt(((s.kind ? 0.05 : 0.0055) * Math.max(0, left)) / s.hull.fine) + 0.02);
+}
+
+/** Where its wake begins. */
+export const startOf = (s: Ship): number => (s.at > s.cusp ? s.cusp : -reachOf(s));
+
+const isAhead = (p: Pose, i: number, way: readonly Pose[]): boolean =>
+  i > 0 && (p[0] - way[i - 1][0]) * p[2] + (p[1] - way[i - 1][1]) * p[3] > 0;
+/** Whether a ship is on the map and not beyond its edge. */
+const isHere = ({ pose }: Ship): boolean => inMap(Math.floor(pose[0]), Math.floor(pose[1]));
+
+/** Ships and boats that come and go. Decoration only: the city never knows, and nothing is saved. */
+export class Fleet {
+  ships: Ship[] = [];
+  private water: Uint8Array = new Uint8Array();
+  private revision = -1;
+  private trips = 0;
+
+  clear(): void {
+    this.ships = [];
+    this.revision = -1;
+  }
+
+  /** New ports get ships, and those under way look whether their course is still free. */
+  sync(c: City): void {
+    if (c.revision === this.revision) return;
+    this.revision = c.revision;
+    const known = new Set(this.ships.map((s) => s.home));
+    for (const b of c.buildings) if (b && kindOf(b).siting === "shore" && !known.has(b)) this.moor(c, b);
+    if (this.ships.length) this.water = openWater(c);
+    for (const s of this.ships) {
+      const water = this.waterFor(s);
+      s.lost ||= s.way?.some((p, i) => i > s.at && i % 4 === 0 && !fits(water, s.hull, ...p)) ?? false;
+    }
+  }
+
+  private waterFor(s: Ship): Uint8Array {
+    const water = this.water.slice();
+    for (const t of s.own) water[t] ||= 1;
+    return water;
+  }
+
+  /** Gives a new port its ships. */
+  private moor(c: City, b: Building): void {
+    const half = kindOf(b).size / 2;
+    // As in the model, the water is in the north before turning.
+    const [cos, sin] = [[-1, 0], [0, 1], [1, 0], [0, -1]][b.turn]; // biome-ignore format: a table
+    const place = (x: number, z: number) => [b.x + half + x * cos + z * sin, b.y + half - x * sin + z * cos] as const;
+    const row = Array.from({ length: 2 * half }, (_, i) => place(i + 0.5 - half, 0.5 - half));
+    const add = (kind: number, x: number, z: number, dx: number, dz: number) => {
+      const [hull, seed] = [kind ? BOAT : FREIGHTER, hash2(b.x + 9 * x, b.y + 99 * z, 7)];
+      const ends = [-0.5, 0, 0.5].map((u) => place(x + u * hull.length * dx, z + 0.2 + u * hull.length * dz));
+      const sails = z < -0.8 && ends.every((p) => surfaceHeight(c.height, ...p) < 7.5);
+      const berth: Pose = [...place(x, z), dx * cos + dz * sin, dz * cos - dx * sin];
+      const own = sails ? row.map(([u, v]) => tileAt(Math.floor(u), Math.floor(v))) : [];
+      const still = { pose: berth, way: null, cusp: 0, at: 0, speed: 0, shown: 0, lost: false };
+      this.ships.push({ hull, home: b, kind, seed, berth, own, wait: 6 + (kind ? 90 : 8) * seed, ...still });
+    };
+    if (half === 2) add(0, -0.3, -1.4, 1, 0);
+    for (let i = 0; half < 2 && i < 18; i++) {
+      const [x, z] = [Math.floor(i / 6) - 1 + (i % 2 ? 0.155 : -0.155), 0.43 * (Math.floor(i / 2) % 3) - 0.85];
+      // Those that go out lie with the bow to the shore, as they will when they are back.
+      add(hash2(b.x + i, b.y, 1) < 0.4 ? 1 : 2, x, z, 0, z < -0.8 || i % 4 === 1 ? 1 : -1);
+    }
+  }
+
+  /** Moves everything on by `dt` seconds. */
+  advance(c: City, dt: number): void {
+    const isGone = (s: Ship) => c.buildings[s.home.id] !== s.home;
+    for (const s of this.ships) {
+      s.lost ||= isGone(s) || (s.way !== null && !s.home.powered);
+      s.shown = clamp(s.shown + (s.lost ? -dt / 1.5 : dt), 0, 1);
+      if (s.lost && s.shown === 0) Object.assign(s, { lost: false, way: null, pose: s.berth, speed: 0, wait: 30 });
+      if (s.way) {
+        s.speed += ((s.lost ? 0 : paceOf(s)) - s.speed) * Math.min(1, 3 * dt);
+        s.at += s.speed * dt * 10 * s.hull.fine;
+        s.pose = poseOf(s);
+        if (s.at < s.way.length + reachOf(s)) continue;
+        const rest = (s.kind ? 60 : 22) * (1 + hash2(this.trips, s.kind, 1));
+        Object.assign(s, { way: null, speed: 0, wait: isHere(s) ? rest : 0.4 * rest });
+      }
+      s.wait -= dt;
+      if (s.wait < 0 && s.own.length && s.home.powered) this.start(s);
+    }
+    this.ships = this.ships.filter((s) => s.shown > 0 || !isGone(s));
+  }
+
+  private start(s: Ship): void {
+    s.wait = 8;
+    const out = this.ships.filter((o) => o.way);
+    if (out.length >= MOST || out.filter((o) => o.home === s.home).length >= MOST_OF_ONE) return;
+    const [seed, back] = [this.trips++, !isHere(s)];
+    const way = wayFrom(this.waterFor(s), s.hull, back ? s.berth : s.pose, seed, back);
+    // If the way in is closed, a ship is just there one day.
+    if (!way) Object.assign(s, { wait: 60, lost: back });
+    // It waits as long as its way comes near that of another one.
+    const isNear = (o: Ship) => {
+      const room = 0.5 * (s.hull.length + o.hull.length) + 0.5;
+      const rest = o.way!.filter((_, i) => i % 5 === 0 && i > o.at - 5);
+      return way?.some((p, i) => i % 5 === 0 && rest.some((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < room));
+    };
+    if (!way || out.some(isNear)) return;
+    const cusp = way.findIndex(isAhead) - 1 || -reachOf(s);
+    Object.assign(s, { way, cusp, at: -reachOf(s), seed: back ? hash2(seed, 0, 4) : s.seed });
+  }
+}
