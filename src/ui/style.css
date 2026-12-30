@@ -216,9 +216,11 @@ button.plain .icon {
   cursor: pointer;
 }
 
+/* A dark line between two light ones, so that it shows on the panels, on blue buttons and over the map. */
 :focus-visible {
-  outline: 3px solid var(--lamp);
+  outline: 2px solid var(--ink);
   outline-offset: 2px;
+  box-shadow: 0 0 0 5px #fff;
 }
 
 input[type="text"],
@@ -1029,8 +1031,11 @@ input[type="number"] {
   forced-color-adjust: none;
 }
 
-.rates button:focus-visible {
-  outline-offset: -3px;
+/* Inside, because the box around them cuts off what lies outside. */
+.rates button:focus-visible,
+.map-toggle:focus-visible {
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 4px #fff;
 }
 
 /* Padding would leave a gap next to the sticky rows. */
