@@ -221,20 +221,19 @@ button.plain .icon {
   outline-offset: 2px;
 }
 
-/* A long switch: full is on, empty is off. The clear border only makes it easier to hit. */
+/* A line with a knob. The fill ends in the middle of the knob, which never leaves the line. */
 input[type="range"] {
-  --track: 14px;
-  --knob: 10px;
+  --knob: 16px;
+  --line: linear-gradient(var(--enamel), var(--enamel));
+  --rest: linear-gradient(var(--off), var(--off));
   width: 100%;
-  height: calc(var(--track) + 8px);
-  margin: 0;
-  padding: 0 2px;
-  border: solid transparent;
-  border-width: 4px 0;
-  border-radius: 7px / 11px;
+  height: 24px;
+  margin: -1px 0;
+  padding: 0;
+  border-radius: 4px;
   background:
-    linear-gradient(var(--enamel), var(--enamel)) 0 / var(--fill) 100% no-repeat padding-box,
-    var(--off) padding-box;
+    var(--line) left / calc(var(--knob) / 2 + (100% - var(--knob)) * var(--fill)) 4px no-repeat,
+    var(--rest) left / 100% 2px no-repeat;
   appearance: none;
   forced-color-adjust: none;
   cursor: pointer;
@@ -242,9 +241,10 @@ input[type="range"] {
 
 /* Browsers drop a rule with a selector they do not know, so each has its own. */
 input[type="range"]::-webkit-slider-thumb {
+  box-sizing: border-box;
   width: var(--knob);
   height: var(--knob);
-  border: 0;
+  border: 2px solid var(--enamel);
   border-radius: 50%;
   background: #fff;
   box-shadow: none;
@@ -252,9 +252,10 @@ input[type="range"]::-webkit-slider-thumb {
 }
 
 input[type="range"]::-moz-range-thumb {
+  box-sizing: border-box;
   width: var(--knob);
   height: var(--knob);
-  border: 0;
+  border: 2px solid var(--enamel);
   border-radius: 50%;
   background: #fff;
 }
@@ -885,6 +886,11 @@ input[type="number"] {
   margin-top: -6px;
 }
 
+.panel-body > .switch-row {
+  padding-top: 10px;
+  border-top: 1px solid var(--kerb);
+}
+
 .panel-body > .quiet {
   justify-self: start;
   padding-left: 0;
@@ -983,6 +989,17 @@ input[type="number"] {
   background: var(--chalk);
   font-size: 17px;
   font-weight: 600;
+}
+
+/* Room above the line, so that it does not cross out the row that scrolls away below it. */
+.ledger tfoot > tr > ::before {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 2px);
+  left: 0;
+  height: 6px;
+  background: var(--chalk);
 }
 
 .rows {
@@ -1381,10 +1398,10 @@ input[type="number"] {
   }
 
   input[type="range"] {
-    --track: 20px;
-    --knob: 14px;
-    padding-inline: 3px;
-    border-radius: 10px / 14px;
+    --knob: 20px;
+    height: 28px;
+    margin-block: 0;
+    outline-offset: 0;
   }
 
   /* Safari on phones zooms into fields with smaller text. */

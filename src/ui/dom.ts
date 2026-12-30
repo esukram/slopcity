@@ -81,7 +81,7 @@ export function slider(
   const show = () => {
     value.textContent = `${input.value}${o.unit ?? ""}`;
     // Not every browser can style the part before the knob, so the stylesheet draws it.
-    input.style.setProperty("--fill", `${((Number(input.value) - o.min) / (o.max - o.min)) * 100}%`);
+    input.style.setProperty("--fill", String((Number(input.value) - o.min) / (o.max - o.min)));
   };
   show();
   input.addEventListener("input", () => {
