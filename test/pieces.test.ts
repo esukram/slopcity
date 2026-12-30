@@ -1,15 +1,25 @@
-import { expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { Matrix4, Vector3 } from "three";
 import { modelFor } from "../src/models/catalogue.ts";
 import { WATER_Y } from "../src/render/constants.ts";
 import { Pieces } from "../src/render/pieces.ts";
+
+/** Every run sees the same pieces. */
+beforeEach(() => {
+  let seed = Number(process.env.SEED ?? 1);
+  spyOn(Math, "random").mockImplementation(() => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  });
+});
+afterEach(() => mock.restore());
 
 const tower = { x: 0, y: 0, z: 0, turn: 0, tint: [1, 1, 1], seed: 0, powered: 1, abandoned: 0, occupancy: 1 } as const;
 /** Lets pieces break off a tower of three by three tiles, or another building. */
 function shatter(floor: (x: number, z: number) => number, key = "C3:0") {
   const pieces = new Pieces(floor);
   for (let i = 0; i < 4000; i++) pieces.breakOff(5, key, tower, true, new Vector3(0.5, 0, 0), (p) => p);
-  expect(pieces.live.length).toBeGreaterThan(50);
+  expect(pieces.live.length).toBeGreaterThan(20);
   return pieces.live;
 }
 

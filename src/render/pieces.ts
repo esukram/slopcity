@@ -60,7 +60,7 @@ export class Pieces {
     const chance = Math.max(0.15, 1 + 0.8 * out.dot(tips) - 0.5 * out.y) / (0.6 + high);
     if (!(high > 0.03 && Math.random() < chance)) return false;
     // Not from inside, like a ceiling below its roof: from there, the way out passes more surfaces from behind.
-    const hits = new Raycaster(spot, face, 0.002).intersectObject(new Mesh(main, SOLID));
+    const hits = new Raycaster(spot, face, 0.0001).intersectObject(new Mesh(main, SOLID));
     if (hits.reduce((sum, hit) => sum + Math.sign(hit.face!.normal.dot(face)), 0) > 0) return false;
     const big = heavy && Math.random() < 0.3;
     const [slow, fast, up, least, most] = KINDS[big ? "slab" : heavy ? "bit" : "calm"];
