@@ -1,4 +1,4 @@
-import type { Page } from "puppeteer-core";
+import type { ElementHandle, Page } from "puppeteer-core";
 import { launch, serve } from "./browser.ts";
 
 /**
@@ -230,6 +230,103 @@ try {
   const after = await page.evaluate(() => window.slopCity.hash());
   check(before === after, "the reloaded city is identical");
 
+  // Panels that change their list keep the focus on the same button, or hand it to the Close button.
+  const openPanel = ".panel:not([hidden])";
+  /** Puts the focus on a button and returns it. */
+  const focusOn = async (selector: string) => {
+    const button = await page.waitForSelector(selector);
+    if (!button) throw new Error(`no button ${selector}`);
+    await button.focus();
+    return button;
+  };
+  const hasFocus = (button: ElementHandle) => button.evaluate((b) => b === document.activeElement);
+  const closeFocused = () =>
+    page
+      .waitForFunction(() => document.activeElement?.matches(".panel-head button"))
+      .then(
+        () => true,
+        () => false,
+      );
+  /** Prints a story with a place and returns that place. */
+  const strike = (kind: "fire" | "tornado") =>
+    page.evaluate((kind) => {
+      const { session, view } = window.slopCity;
+      session.city.emergency = null;
+      session.run({ type: "disaster", kind });
+      session.city.emergency = null;
+      session.speed = 0;
+      return { x: view.camera.target.x, y: view.camera.target.z };
+    }, kind);
+  const storiesShown = (n: number) =>
+    page.waitForFunction((n) => document.querySelectorAll(".story").length === n, {}, n);
+
+  const scene = await strike("fire");
+  await press(page, "Newspaper");
+  await storiesShown(1);
+  const goThere = await focusOn(".story button");
+  await strike("tornado");
+  await storiesShown(2);
+  check(
+    (await hasFocus(goThere)) && (await goThere.evaluate((b) => b.closest(".story:last-child") !== null)),
+    "the focus stays on a story that moves down",
+  );
+  const link = await (await page.$(".story:last-child button"))?.boundingBox();
+  if (!link) throw new Error("the story has no button");
+  await page.mouse.move(link.x + link.width / 2, link.y + link.height / 2);
+  await page.mouse.down();
+  await strike("tornado");
+  // Long enough for two refreshes.
+  await new Promise((done) => setTimeout(done, 600));
+  await page.mouse.up();
+  const seen = await page.evaluate(() => {
+    const { x, z } = window.slopCity.view.camera.target;
+    return { x, y: z };
+  });
+  check(seen.x === scene.x && seen.y === scene.y, "a story that arrives during a click does not disturb it");
+  await storiesShown(3);
+  await focusOn(".story:last-child button");
+  for (let i = 0; i < 14; i++) await strike("tornado");
+  check(await closeFocused(), "the focus goes to Close when the story leaves the newspaper");
+
+  await press(page, "Advisors");
+  const safety = await focusOn("::-p-xpath(//article[contains(., 'Konrad Wacht')]//button)");
+  await page.evaluate(() => {
+    window.slopCity.session.city.stats.crime = 0.5;
+  });
+  await page.waitForFunction((b) => b.closest(".advice")?.classList.contains("level-2"), {}, safety);
+  check(await hasFocus(safety), "the focus stays on an advisor who gets worried");
+  await page.evaluate(() => {
+    window.slopCity.session.run({ type: "disaster", kind: "tornado" });
+    window.slopCity.session.speed = 0;
+  });
+  check(await closeFocused(), "the focus goes to Close when an advisor has nothing to show any more");
+  await page.evaluate(() => {
+    window.slopCity.session.city.emergency = null;
+  });
+
+  await press(page, "Power");
+  const grid = await focusOn(`${openPanel} .power-grid button`);
+  const refusedPlants = await page.evaluate(() => {
+    const { session } = window.slopCity;
+    session.city.funds = 1e6;
+    // Zones carry the current from one plant to the other.
+    const plans = [80, 90].map((x) => session.run({ type: "place", key: "coal", x, y: 80 }));
+    plans.push(session.run({ type: "zone", zone: 1, ax: 80, ay: 84, bx: 93, by: 84 }));
+    for (const b of session.city.buildings) if (b && b.y === 80) b.phase = 1;
+    return plans.filter((p) => !p.ok).map((p) => p.reason);
+  });
+  check(refusedPlants.length === 0, `a second grid is built ${refusedPlants.join("; ")}`);
+  await page.waitForFunction(() => document.querySelectorAll(".power-grid").length === 2);
+  check(
+    (await hasFocus(grid)) &&
+      (await grid.evaluate((b) => b.closest("header")?.textContent?.includes("Grid 2") === true)),
+    "the focus stays on a power grid that moves down",
+  );
+  await page.evaluate(() => {
+    window.slopCity.session.run({ type: "bulldoze", ax: 20, ay: 20, bx: 20, by: 20 });
+  });
+  check(await closeFocused(), "the focus goes to Close when the power grid is gone");
+
   // A second city with the same settings must not touch the saves of the first.
   await press(page, "City");
   await press(page, "New city");
@@ -246,6 +343,25 @@ try {
   );
   check(twins === 1, "the second city really has the same name");
   check(manual === 2, `both cities keep their own save (${manual})`);
+
+  // Two saves of the same name, and the list arrives some time after the key press.
+  page.on("dialog", (d) => void d.accept());
+  const saves = await page.evaluate(() => document.querySelectorAll(".slots li").length);
+  const savesLeft = (n: number) =>
+    page.waitForFunction((n) => document.querySelectorAll(".slots li").length === n, {}, n);
+  await focusOn(".slots li:last-child button:last-child");
+  await page.keyboard.press("Space");
+  await savesLeft(saves - 1);
+  check(await closeFocused(), "deleting a save gives the focus to Close and not to another save");
+  await page.evaluate(() => {
+    const remove = document.querySelector<HTMLButtonElement>(".slots li:last-child button:last-child");
+    remove?.focus();
+    remove?.click();
+    document.querySelector<HTMLButtonElement>(".actions button")?.focus();
+  });
+  await savesLeft(saves - 2);
+  check((await focusedText()) === "Save", "a late list of saves leaves the focus alone");
+
   const vortex = await page.evaluate(() => {
     const { session, view, hash } = window.slopCity;
     // The empty city has no buildings, so the storm starts in the centre.
@@ -319,11 +435,20 @@ try {
     });
   const parks = () => page.evaluate(() => window.slopCity.session.city.building.filter((b) => b > 0).length);
   const built = await parks();
-  const aiming = await page.touchscreen.touchStart(150, 480);
+  const cdp = await page.createCDPSession();
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", x?: number, timestamp = Date.now() / 1000) =>
+    cdp.send("Input.dispatchTouchEvent", { type, touchPoints: x === undefined ? [] : [{ x, y: 480 }], timestamp });
+  await touch("touchStart", 150);
   const under = await ghost();
-  await aiming.move(200, 480);
+  await touch("touchMove", 200);
   const above = await ghost();
-  await aiming.end();
+  // The finger lifts from a quick slide, and the next tap still has to click. Fixed times keep it quick on a busy computer.
+  const now = Date.now() / 1000;
+  await Promise.all([
+    touch("touchMove", 150, now),
+    touch("touchMove", 200, now + 0.016),
+    touch("touchEnd", undefined, now + 0.02),
+  ]);
   const waiting = await parks();
   await page.waitForFunction(() => document.querySelector<HTMLElement>(".offer .primary")?.offsetParent);
   await page.tap(".offer .primary");

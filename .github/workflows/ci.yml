@@ -12,7 +12,7 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
-# The ruleset of the main branch requires both jobs by name. Rename them there as well.
+# The ruleset of the main branch requires both checks by name. Rename them there as well.
 jobs:
   check:
     runs-on: ubuntu-24.04
@@ -25,7 +25,8 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run check
 
-  build:
+  build-and-smoke:
+    name: build and smoke
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

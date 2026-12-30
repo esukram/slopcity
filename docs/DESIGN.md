@@ -331,7 +331,8 @@ police crews.
 ### 4.8 UI
 
 Plain TypeScript and DOM. One `Panel` base with `build()` and `refresh()`; open panels refresh 4 times
-per second. A tool rail with flyouts, a top bar with date, funds, population and demand, a minimap that doubles
+per second. A list that changes keeps the buttons of every item that stays, so they keep the focus, and it waits while
+a button is pressed. If the focused button goes away, the panel's Close button gets the focus. A tool rail with flyouts, a top bar with date, funds, population and demand, a minimap that doubles
 as the overlay selector, and a query card that says *why* ("No power", "No free jobs within reach").
 Only one panel is open at a time, and selecting a tile closes it if it would cover the query card. The minimap folds down to a row of icons (key M) and the browser remembers it. An active overlay keeps its list and legend.
 
