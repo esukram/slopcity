@@ -179,5 +179,6 @@ export function* wayFrom(water: Uint8Array, hull: Hull, berth: Pose, seed: numbe
   }
   if (far < 0) return null;
   const back = home.trace(far ^ 4).reverse();
-  return [...out.trace(far), ...back.map(turned)];
+  // Both halves have the pose at the far end.
+  return [...out.trace(far), ...back.slice(1).map(turned)];
 }

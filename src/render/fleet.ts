@@ -201,7 +201,7 @@ export class Fleet {
     };
     if ([...out, ...first].some(isNear)) return;
     const ahead = goesAhead(way[0], way[1]);
-    const change = way.findIndex((p, i) => i > 1 && p !== way[i - 1] && goesAhead(way[i - 1], p) !== ahead);
+    const change = way.findIndex((p, i) => i > 1 && goesAhead(way[i - 1], p) !== ahead);
     const cusp = change < 0 ? Infinity : change - 1;
     const seed = isHere(s) ? s.seed : hash2(this.trips, 0, 4);
     Object.assign(s, { way, cusp, ahead, seed, plan: null, at: -reachOf(s) });

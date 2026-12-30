@@ -39,6 +39,8 @@ test("a round trip on a lake stays on the water, turns in curves and ends at the
       way.slice(1).forEach((p, i) => {
         const [x, z, dx, dz] = way[i];
         expect(p[2] * dx + p[3] * dz).toBeGreaterThan(0.99);
+        // A step without length would count as a change of direction.
+        expect(Math.hypot(p[0] - x, p[1] - z)).toBeGreaterThan(0.01);
         // It moves the way it points, ahead or astern, and never sideways.
         expect(Math.abs((p[0] - x) * dz - (p[1] - z) * dx)).toBeLessThan(0.02);
       });
