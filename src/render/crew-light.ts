@@ -29,9 +29,10 @@ vec3 crewLight(vec3 seen, vec3 lamps, vec3 at, vec3 normal, vec3 paint) {
   float far = length(to);
   // Walls that face the vehicle catch the most, those that face away nothing. Squared, so that no crest of the land shows as an edge.
   float facing = max(0.0, 0.43 + 0.57 * dot(vec2(dot(normal, viewMatrix[0].xyz), dot(normal, viewMatrix[2].xyz)), to) / (far + 0.3));
-  // The beam is flat: it climbs walls only further away, and the water below a bridge stays dark.
-  float high = max(0.0, abs(at.y - 25.5 * beam.b + 0.15) - 0.35 - 0.3 * far);
-  float power = uCrew * beam.a * beam.a * facing * facing;
+  // The beam is flat: it climbs walls only further away, and it stays off the water below a bridge and the cut edge of the map.
+  float rise = at.y - 25.5 * beam.b + 0.15;
+  float high = max(0.0, abs(rise) - 0.35 - 0.3 * far);
+  float power = uCrew * beam.a * beam.a * facing * facing * clamp(1.25 + 0.5 * rise, 0.0, 1.0);
   vec3 light = power * vec3(0.05, 0.23, 1.0) * (0.5 * paint + dot(paint, vec3(0.17)));
   light /= 1.0 + 5.0 * high + light.b;
   // Blue outshines the warm light of dusk and fire on the same wall, or both would add up to pink. Lit windows stay as they are.
@@ -139,24 +140,24 @@ void main() {
       geometry.getAttribute("position").setXYZ(n % MOST, b.x, b.y, b.z);
       geometry.getAttribute("light").setXY(n++ % MOST, lamp(1), 0.35 * lamp(-1));
     }
-    // Overlays and the underground view hide it at the same moment as the light of fires.
-    if (Math.max(uFlatten.value, uUnderground.value) >= 0.5) return;
-    uCrew.value = 0.6 + 24 * night;
-    material.uniforms.uScale.value = scale;
-    geometry.setDrawRange(0, Math.min(n, MOST));
-    geometry.getAttribute("position").needsUpdate = geometry.getAttribute("light").needsUpdate = true;
     for (const [key, { level, spots }] of beacons) {
       for (const { at } of spots) {
         const light = sums[at + 3] || 1e-9;
         data[at] = 127.5 * (1 + sums[at] / light / REACH);
         data[at + 1] = 127.5 * (1 + sums[at + 1] / light / REACH);
-        data[at + 2] = (10 * sums[at + 2]) / light;
+        // Kept until it is clearly another one, or it would jump back and forth between two steps.
+        const height = (10 * sums[at + 2]) / light;
+        if (Math.abs(height - data[at + 2]) > 0.7) data[at + 2] = height;
         data[at + 3] = 255 * Math.sqrt(light / (1 + 0.3 * light));
       }
-      // It has just left the map.
       if (level < 0) beacons.delete(key);
     }
-    tCrew.value.needsUpdate = true;
+    // Overlays and the underground view hide it at the same moment as the light of fires.
+    if (Math.max(uFlatten.value, uUnderground.value) >= 0.5) return;
+    uCrew.value = 0.6 + 24 * night;
+    material.uniforms.uScale.value = scale;
+    geometry.setDrawRange(0, Math.min(n, MOST));
+    for (const kept of [tCrew.value, ...Object.values(geometry.attributes)]) kept.needsUpdate = true;
   }
 }
 

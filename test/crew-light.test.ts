@@ -38,7 +38,7 @@ test("the beam of a crew reaches all sides, but not what lies behind the first b
 
 test("the light eases in and out, and leaves nothing behind", () => {
   const { shared, light, run } = setUp();
-  light.place([bar(50, 50), bar(50, 50)], () => 0);
+  light.place([bar(50, 50)], () => 0);
   const first = run(1 / 30)(49.2, 50.5);
   expect(first).toBeLessThan(0.4 * run(3)(49.2, 50.5));
   light.place([], () => 0);
@@ -59,4 +59,23 @@ test("data overlays hide the light at once and bring it back", () => {
   shared.uFlatten.value = 0;
   run(1 / 30);
   expect(shared.uCrew.value).toBeGreaterThan(0);
+  // A crew that leaves meanwhile is forgotten.
+  shared.uFlatten.value = 1;
+  light.place([], () => 0);
+  run(4);
+  shared.uFlatten.value = 0;
+  run(1 / 30);
+  expect(shared.uCrew.value).toBe(0);
+});
+
+test("the height of a parked crew stays the same while its beam turns", () => {
+  const { shared, light, run } = setUp();
+  light.place([{ x: 50.769, y: 9 * 0.42 + 0.37, z: 50.5 }], () => 0);
+  const data = shared.tCrew.value.image.data as Uint8ClampedArray;
+  const seen = new Set<number>();
+  for (let i = 0; i < 180; i++) {
+    run(1 / 30);
+    seen.add(data[(103 + 101 * SIZE * 2) * 4 + 2]);
+  }
+  expect(seen.size).toBe(1);
 });
