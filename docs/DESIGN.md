@@ -178,6 +178,9 @@ depth buffer, one directional light with a PCF shadow map, hemisphere fill light
 - **Fires** light the city around them without light sources of their own: a small texture with the strength, direction and
   height of all fires is redrawn while something burns, and every lit material reads it twice: for low fires and for
   those of tall buildings, whose light hardly reaches the ground. A city without a fire skips it.
+- **Morning mist** gathers from 4:30 over water and low ground and is gone by 9:00. It is no layer of its own: every lit
+  material mixes it in by the height above the ground, in closed form. Its banks are looked up where the view crosses a
+  smooth layer above the land, so they pass in front of walls. Overlays hide it, and clouds wait until it thins.
 - **Map edge:** the terrain is cut open to show soil layers and the water body, like a model on a table.
 - **Underground view:** terrain becomes a dark contour sheet, buildings become ghost footprints, roads stay
   as faint lines for orientation. Pipes and tunnels are coloured by state (supplied, dry, overloaded). Stations carry their monthly passengers, trains run where

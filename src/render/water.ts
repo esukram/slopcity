@@ -201,6 +201,7 @@ export class Flood {
 
 function createFloodMaterial(shared: SharedUniforms, tiles: TileTextures): MeshLambertMaterial {
   const material = new MeshLambertMaterial({ transparent: true, depthWrite: false });
+  material.defines = { FLOOD: "" };
   material.onBeforeCompile = (shader) => {
     underClouds(shader, shared);
     Object.assign(shader.uniforms, { tGround: { value: tiles.ground }, tHeight: { value: tiles.height } });

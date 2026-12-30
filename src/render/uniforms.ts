@@ -1,6 +1,7 @@
 import { Color, type DataTexture, type IUniform, Vector2 } from "three";
 import { createCloudTexture } from "./clouds.ts";
 import { createFireTexture } from "./fire-light.ts";
+import { createMistTexture } from "./tile-textures.ts";
 
 /** Uniforms shared by all materials. */
 export interface SharedUniforms {
@@ -28,6 +29,9 @@ export interface SharedUniforms {
   /** Strength of the light of fires. 0 while nothing burns. */
   uFire: IUniform<number>;
   tFire: IUniform<DataTexture>;
+  /** Strength of the morning mist, 0 to 1. 0 for most of the day. */
+  uMist: IUniform<number>;
+  tMist: IUniform<DataTexture>;
   uSky: IUniform<Color>;
   /** Touchdown point for the soft shadow. Negative when the storm is hidden. */
   uTornado: IUniform<Vector2>;
@@ -48,6 +52,8 @@ export function createUniforms(): SharedUniforms {
     tClouds: { value: createCloudTexture() },
     uFire: { value: 0 },
     tFire: { value: createFireTexture() },
+    uMist: { value: 0 },
+    tMist: { value: createMistTexture() },
     uSky: { value: new Color(0x9fc4dd) },
     uTornado: { value: new Vector2(-1, -1) },
   };

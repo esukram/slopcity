@@ -36,6 +36,14 @@ const DUSK: Mood = {
   fill: 1.2,
   background: new Color(0xd9b3a0),
 };
+const DAWN: Mood = {
+  sun: new Color(0xffd4b2),
+  sunPower: 2.85,
+  sky: new Color(0x98bcf4),
+  bounce: new Color(0x6c8a80),
+  fill: 1.28,
+  background: new Color(0xdccdd2),
+};
 const NIGHT: Mood = {
   sun: new Color(0x8fb0ea),
   sunPower: 0.55,
@@ -70,24 +78,28 @@ export class Daylight {
   /** `hour` is 0..24 and purely cosmetic. */
   update(hour: number, view: CityCamera, width: number, height: number): void {
     const day = smooth(5.5, 8, hour) * (1 - smooth(17.5, 20, hour));
-    const dusk = Math.max(0, 1 - Math.abs(hour - 18.6) / 1.5) + Math.max(0, 1 - Math.abs(hour - 6.4) / 1.2);
-    const blend = (pick: (m: Mood) => Color, out: Color) =>
+    const dusk = Math.max(0, 1 - Math.abs(hour - 18.6) / 1.5);
+    // The colours of the morning come before its light does.
+    const dawn = (from: number, to: number) => smooth(from, to, hour) * (1 - smooth(6.4, 8.3, hour));
+    const blend = (pick: (m: Mood) => Color, out: Color, morning = dawn(4.6, 5.8)) =>
       out
         .copy(pick(NIGHT))
         .lerp(pick(DAY), day)
-        .lerp(pick(DUSK), Math.min(1, dusk) * 0.8);
+        .lerp(pick(DUSK), dusk * 0.8)
+        .lerp(pick(DAWN), morning);
     const value = (pick: (m: Mood) => number) => {
       const base = pick(NIGHT) + (pick(DAY) - pick(NIGHT)) * day;
-      return base + (pick(DUSK) - base) * Math.min(1, dusk) * 0.6;
+      const lit = base + (pick(DUSK) - base) * dusk * 0.6;
+      return lit + (pick(DAWN) - lit) * dawn(4.8, 6.6);
     };
     blend((m) => m.sun, this.sun.color);
     blend((m) => m.sky, this.sky.color);
     blend((m) => m.bounce, this.sky.groundColor);
-    blend((m) => m.background, this.background);
+    blend((m) => m.background, this.background, dawn(4.8, 6.6));
     this.sun.intensity = value((m) => m.sunPower);
     this.sky.intensity = value((m) => m.fill);
     this.shared.uNight.value = 1 - smooth(5.8, 7.2, hour) * (1 - smooth(17.8, 19.4, hour));
-    this.shared.uDusk.value = dusk;
+    this.shared.uDusk.value = dusk + Math.max(0, 1 - Math.abs(hour - 6.4) / 1.2);
     this.shared.uSinceNoon.value = (hour + 12) % 24;
     this.shared.uSky.value.copy(this.sky.color);
     // Overlays press the city flat; its shadows would stay long.
@@ -147,6 +159,9 @@ export class Daylight {
     this.sun.shadow.updateMatrices(this.sun);
   }
 }
+
+/** Strength of the morning mist. It gathers before sunrise and burns off from seven to half past eight. */
+export const mistAt = (hour: number): number => smooth(4.5, 6, hour) * (1 - smooth(6.8, 8.8, hour));
 
 function smooth(a: number, b: number, x: number): number {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));

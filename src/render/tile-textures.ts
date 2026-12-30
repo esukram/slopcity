@@ -1,5 +1,5 @@
 import { DataTexture, LinearFilter, NearestFilter, RedFormat, RGBAFormat, UnsignedByteType } from "three";
-import { SIZE, TILES, VSIZE } from "../sim/grid.ts";
+import { clamp, SEA_LEVEL, SIZE, TILES, tileAt, VSIZE } from "../sim/grid.ts";
 
 /**
  * City state for the ground shader. Uploading these small textures replaces rebuilding meshes when
@@ -76,4 +76,46 @@ export function shadeCanopy(texture: DataTexture, x: number, z: number, scale: n
       data[p] += (255 - data[p]) * falloff * falloff;
     }
   }
+}
+
+export function createMistTexture(): DataTexture {
+  const t = new DataTexture(new Uint8Array(VSIZE * VSIZE * 4), VSIZE, VSIZE);
+  t.magFilter = LinearFilter;
+  t.minFilter = LinearFilter;
+  return t;
+}
+
+/** Smooth copy of a map of vertices: twice the mean of everything up to `reach` away in x and y. */
+function smoothed(map: Float32Array, reach: number): Float32Array {
+  let a = map;
+  for (const step of [1, VSIZE, 1, VSIZE]) {
+    a = a.map((_, v, from) => {
+      const place = Math.floor(v / step) % VSIZE;
+      const [first, last] = [Math.max(-reach, -place), Math.min(reach, SIZE - place)];
+      let sum = 0;
+      for (let k = first; k <= last; k++) sum += from[v + k * step];
+      return sum / (last - first + 1);
+    });
+  }
+  return a;
+}
+
+/** Red: height of the ground or water. Green: the same without bumps. Blue: how readily morning mist gathers there. */
+export function paintMist(texture: DataTexture, height: Uint8Array, stream: Uint8Array): void {
+  const land = Float32Array.from(height, (h) => Math.max(SEA_LEVEL - 0.3, h));
+  const wet = land.map((h, v) => {
+    const tile = tileAt(Math.min(v % VSIZE, SIZE - 1), Math.min(Math.floor(v / VSIZE), SIZE - 1));
+    return h < SEA_LEVEL ? 1 : stream[tile] ? 2.5 : 0;
+  });
+  const [level, wide, damp] = [smoothed(land, 4), smoothed(land, 9), smoothed(wet, 3)];
+  const data = bytesOf(texture);
+  for (let v = 0; v < land.length; v++) {
+    const [x, y] = [v % VSIZE, Math.floor(v / VSIZE)];
+    // It loves water and avoids what rises above its surroundings. It ends at the edge of the map.
+    const ready = 0.33 + 0.47 * Math.min(1, damp[v]) - 0.05 * (level[v] - wide[v]);
+    data[v * 4] = 8 * land[v];
+    data[v * 4 + 1] = 8 * level[v];
+    data[v * 4 + 2] = 255 * clamp(ready, 0, 1) * Math.min(1, Math.min(x, y, SIZE - x, SIZE - y) / 1.5);
+  }
+  texture.needsUpdate = true;
 }
