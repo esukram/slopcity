@@ -99,16 +99,18 @@ export class Fleet {
     const [cos, sin] = [[-1, 0], [0, 1], [1, 0], [0, -1]][b.turn]; // biome-ignore format: a table
     const place = (x: number, z: number) => [b.x + half + x * cos + z * sin, b.y + half - x * sin + z * cos] as const;
     const row = Array.from({ length: 2 * half }, (_, i) => place(i + 0.5 - half, 0.5 - half));
+    const isAfloat = (x: number, z: number, dx: number, dz: number) =>
+      [-1, 0, 1].every((u) => surfaceHeight(c.height, ...place(x + u * dx, z + 0.2 + u * dz)) < 7.5);
     const add = (kind: number, x: number, z: number, dx: number, dz: number) => {
       const [hull, seed] = [kind ? BOAT : FREIGHTER, hash2(b.x + 9 * x, b.y + 99 * z, 7)];
-      const ends = [-0.5, 0, 0.5].map((u) => place(x + u * hull.length * dx, z + 0.2 + u * hull.length * dz));
-      const sails = z < -0.8 && ends.every((p) => surfaceHeight(c.height, ...p) < 7.5);
+      const sails = z < -0.8 && isAfloat(x, z, (dx * hull.length) / 2, (dz * hull.length) / 2);
       const berth: Pose = [...place(x, z), dx * cos + dz * sin, dz * cos - dx * sin];
       const own = sails ? row.map(([u, v]) => tileAt(Math.floor(u), Math.floor(v))) : [];
       const still = { pose: berth, way: null, cusp: 0, at: 0, speed: 0, shown: 0, lost: false };
       this.ships.push({ hull, home: b, kind, seed, berth, own, wait: 6 + (kind ? 90 : 8) * seed, ...still });
     };
-    if (half === 2) add(0, -0.3, -1.4, 1, 0);
+    // In shallow water the freighter lies a little further out, still in reach of the cranes.
+    if (half === 2) add(0, -0.3, isAfloat(-0.3, -1.4, 1.25, 0) ? -1.4 : -1.7, 1, 0);
     for (let i = 0; half < 2 && i < 18; i++) {
       const [x, z] = [Math.floor(i / 6) - 1 + (i % 2 ? 0.155 : -0.155), 0.43 * (Math.floor(i / 2) % 3) - 0.85];
       // Those that go out lie with the bow to the shore, as they will when they are back.

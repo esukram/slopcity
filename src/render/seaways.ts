@@ -144,7 +144,8 @@ export function wayFrom(water: Uint8Array, hull: Hull, berth: Pose, seed: number
   if (out.exits.length > 0) {
     const way = out.trace(out.exits[Math.floor(hash2(seed, 5, 3) * out.exits.length)]);
     const [x, z, dx, dz] = way[way.length - 1];
-    for (let i = 1; i <= 40; i++) way.push([x + (i * dx) / 10, z + (i * dz) / 10, dx, dz]);
+    // Far enough to sail out of sight at full speed.
+    for (let i = 1; i <= 90; i++) way.push([x + (i * dx) / 10, z + (i * dz) / 10, dx, dz]);
     return inward ? way.reverse().map(turned) : way;
   }
   if (inward) return null;

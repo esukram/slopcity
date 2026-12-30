@@ -54,16 +54,9 @@ function boat(b: Builder, x: number, sails: boolean): void {
   b.box({ x, y: 0.04, w: 0.06, d: 0.1, h: sails ? 0.025 : 0.05, wall: plain(sails ? C.white : C.dark), roof: C.white });
   b.box({ x, y: 0.04, z: 0.02, w: 0.011, d: 0.011, h: mast - 0.04, wall: plain(C.timber) });
   b.box({ x, y: mast, z: 0.02, w: 0.014, d: 0.014, h: 0.014, wall: SHIP_LAMP });
-  // Main sail and jib, each with two sides.
-  for (const [z, end, top] of sails
-    ? [
-        [0.012, -0.135, 0.49],
-        [-0.135, 0.012, 0.49],
-        [0.138, 0.032, 0.41],
-        [0.032, 0.138, 0.41],
-      ]
-    : [])
-    b.tri([x, 0.08, z], [x, 0.08, end], [x, top, 0.02], plain(C.white));
+  if (!sails) return;
+  b.tri([x, 0.08, 0.012], [x + 0.02, 0.08, -0.135], [x, 0.49, 0.015], plain(C.white));
+  b.tri([x, 0.07, 0.138], [x + 0.012, 0.08, 0.032], [x, 0.41, 0.026], plain(C.white));
 }
 
 function scaffold(size: number): Builder {

@@ -1,8 +1,17 @@
-import { BufferAttribute, BufferGeometry, Color, Group, type Material, Mesh, MeshLambertMaterial } from "three";
+import {
+  BufferAttribute,
+  BufferGeometry,
+  Color,
+  DoubleSide,
+  Group,
+  type Material,
+  Mesh,
+  MeshLambertMaterial,
+} from "three";
 import { modelFor } from "../models/catalogue.ts";
 import { SHIP_GAP } from "../models/structures.ts";
 import type { City } from "../sim/city.ts";
-import { SIZE } from "../sim/grid.ts";
+import { inMap, SIZE } from "../sim/grid.ts";
 import { surfaceHeight } from "../sim/terrain.ts";
 import { createBuildingMaterial, createBuildingShadow } from "./building-material.ts";
 import { underClouds } from "./clouds.ts";
@@ -89,8 +98,10 @@ export class Ships {
       abandoned: 0,
       occupancy: s.shown,
     });
-    const puffs = isFreighter && s.shown === 1 ? Math.floor(4 * this.time) - Math.floor(4 * (this.time - dt)) : 0;
-    if (puffs && s.way) particles.emit("smoke", x - 1.02 * dx, WATER_Y + 0.78, z - 1.02 * dz, 0.3 + 0.2 * go);
+    const [px, pz] = [x - 1.02 * dx, z - 1.02 * dz];
+    if (!isFreighter || !s.way || s.shown < 1 || !inMap(Math.floor(px), Math.floor(pz))) return;
+    if (Math.floor(4 * this.time) > Math.floor(4 * (this.time - dt)))
+      particles.emit("smoke", px, WATER_Y + 0.78, pz, 0.3 + 0.2 * go);
   }
 
   /** A strip from the bow back along the way. It widens and fades. */
@@ -116,24 +127,27 @@ export class Ships {
 /** Lets a material for buildings pick one hull of the fleet, and cut it off at the edge of the map like the land. */
 function forShips<T extends Material>(material: T): T {
   const { onBeforeCompile } = material;
+  // Where the edge cuts a ship, the inside of its far wall shows.
+  material.side = DoubleSide;
   material.onBeforeCompile = (shader, renderer) => {
     onBeforeCompile.call(material, shader, renderer);
-    shader.vertexShader = shader.vertexShader.replace(
-      "#include <project_vertex>",
-      /* glsl */ `transformed.x -= ${SHIP_GAP}.0 * floor(iState.x);
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vShip;")
+      .replace(
+        "#include <project_vertex>",
+        /* glsl */ `transformed.x -= ${SHIP_GAP}.0 * floor(iState.x);
 if (abs(transformed.x) > 1.0) transformed = vec3(0.0);
-vec4 mvPosition = instanceMatrix * vec4(transformed, 1.0);
-// What is beyond the edge lies flat against it.
-mvPosition.xz = mix(clamp(mvPosition.xz, 0.0, ${SIZE}.0), mvPosition.xz, 0.004);
-mvPosition = modelViewMatrix * mvPosition;
-gl_Position = projectionMatrix * mvPosition;`,
-    );
+vShip = vec3((instanceMatrix * vec4(transformed, 1.0)).xz, iState.w);
+#include <project_vertex>`,
+      );
     // It appears and vanishes grain by grain.
-    shader.fragmentShader = shader.fragmentShader.replace(
-      "#include <color_fragment>",
-      /* glsl */ `if (fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(0.0671, 0.00584)))) >= vState.w) discard;
-#include <color_fragment>`,
-    );
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vShip;")
+      .replace(
+        "#include <clipping_planes_fragment>",
+        /* glsl */ `if (clamp(vShip.xy, 0.0, ${SIZE}.0) != vShip.xy) discard;
+if (fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(0.0671, 0.00584)))) >= vShip.z) discard;`,
+      );
   };
   const key = material.customProgramCacheKey();
   material.customProgramCacheKey = () => `${key}-ship`;

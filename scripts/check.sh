@@ -10,7 +10,7 @@ run() {
 run types bunx tsc --noEmit
 run lint bunx biome check --diagnostic-level=error .
 # The test script allows a minute per test. Bun cannot stop these tests at a limit, it only fails them on a busy computer.
-run fast bun run test test/terrain.test.ts test/supply.test.ts test/traffic.test.ts test/models.test.ts test/particles.test.ts test/streams.test.ts test/disasters.test.ts
+run fast bun run test test/terrain.test.ts test/supply.test.ts test/traffic.test.ts test/models.test.ts test/particles.test.ts test/streams.test.ts test/disasters.test.ts test/ships.test.ts
 run commands bun run test test/commands.test.ts test/state.test.ts
 run balance bun run test test/balance.test.ts
 wait

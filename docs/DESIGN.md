@@ -188,6 +188,9 @@ depth buffer, one directional light with a PCF shadow map, hemisphere fill light
 - **Showers** depend on nothing but the time played (`showerAt`) and only fall in the automatic daylight. Every drop has a box
   of its own that repeats through the world and grows with the view, so rain looks alike at every zoom and never sticks to the
   screen. A single value, `uWet`, darkens all lit materials and lets the light of lamps smear on roads.
+- **Ships** belong to the view alone (`Fleet`) and are never saved. A search over places, headings and going astern
+  (`wayFrom`) checks every step with the whole hull, so a way has only wide curves and never touches land. A ship whose way
+  is closed or whose port is gone halts and fades out. Hulls share one instanced model, and the map edge cuts them off.
 - **Map edge:** the terrain is cut open to show soil layers and the water body, like a model on a table.
 - **Underground view:** terrain becomes a dark contour sheet, buildings become ghost footprints, roads stay
   as faint lines for orientation. Pipes and tunnels are coloured by state (supplied, dry, overloaded). Stations carry their monthly passengers, trains run where
