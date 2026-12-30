@@ -363,6 +363,11 @@ input[type="number"] {
   margin-left: -1px;
 }
 
+/* The buttons overlap, so the next one would cover a side of the outline. */
+.speeds button:focus-visible {
+  z-index: 1;
+}
+
 .speeds .icon {
   width: 16px;
   height: 16px;
