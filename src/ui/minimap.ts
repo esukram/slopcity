@@ -5,7 +5,8 @@ import { HIGHWAY, NETWORKS, RAIL, zoneKind } from "../sim/city.ts";
 import { SEA_LEVEL, SIZE, TILES, xOf, yOf } from "../sim/grid.ts";
 import { surveyPower } from "../sim/supply.ts";
 import { highest, isWet } from "../sim/terrain.ts";
-import { button, el } from "./dom.ts";
+import { button, el, iconButton, isCompact } from "./dom.ts";
+import type { IconName } from "./icons.ts";
 
 type Rgb = readonly [number, number, number];
 const RAMPS: Record<1 | 2 | 3, readonly [Rgb, Rgb, Rgb]> = {
@@ -36,7 +37,10 @@ const ramp = (kind: 1 | 2 | 3, v: number): Rgb => {
 };
 const css = (c: Rgb): string => `rgb(${c.map(Math.round).join(" ")})`;
 
-/** Overview map. Clicking it moves the camera; the list below chooses the data overlay. */
+/**
+ * Overview map. Clicking it moves the camera; the list below chooses the data overlay. Folded, only the row of icons is
+ * left, and the list while an overlay is on. Phones have a "Map" button instead, which always starts folded.
+ */
 export class Minimap {
   readonly root = el("aside", { class: "map", attrs: { "aria-label": "Map" } });
   overlay: OverlayKey = "none";
@@ -46,17 +50,30 @@ export class Minimap {
   private readonly legend = el("div", { class: "legend" });
   private readonly select: HTMLSelectElement;
   private readonly under: HTMLButtonElement;
-  /** Only visible on phones, where the map is folded away. */
-  private readonly toggle = button("Map", () => this.fold(!this.root.classList.contains("open")), {
+  /** Only visible on phones. */
+  private readonly toggle = button("Map", () => this.flip(), {
     class: "map-toggle",
+    attrs: { "aria-expanded": "false" },
   });
+  /** Only visible on larger screens. */
+  private readonly folder = iconButton("map", "Overview map (M)", () => this.flip());
 
   constructor(
     private readonly session: Session,
     private readonly view: CityView,
-    private readonly onMode: () => void,
-    onHelp: () => void,
+    private readonly o: {
+      folded: boolean;
+      onFold: (folded: boolean) => void;
+      onMode: () => void;
+      onHelp: () => void;
+    },
   ) {
+    const control = (name: IconName, label: string, key: string, run: () => void) => {
+      const title = key ? `${label} (${key})` : label;
+      const b = iconButton(name, title, run, { attrs: { "aria-label": label } });
+      b.append(el("span", {}, label));
+      return b;
+    };
     this.select = el(
       "select",
       { attrs: { "aria-label": "Data overlay" } },
@@ -64,9 +81,9 @@ export class Minimap {
       ...OVERLAYS.map((o) => el("option", { attrs: { value: o.key } }, o.name)),
     );
     this.select.addEventListener("change", () => this.show(this.select.value as OverlayKey));
-    this.under = button("Underground", () => {
+    this.under = control("below", "Underground", "", () => {
       this.underground = !this.underground;
-      this.onMode();
+      this.o.onMode();
     });
     const sheet = el("div", { class: "map-sheet" }, this.canvas, this.frame);
     const jump = (e: PointerEvent) => {
@@ -79,7 +96,8 @@ export class Minimap {
     };
     sheet.addEventListener("pointerdown", jump);
     sheet.addEventListener("pointermove", jump);
-    this.fold(false);
+    this.mark(false);
+    this.fold(o.folded);
     this.root.append(
       this.toggle,
       sheet,
@@ -88,29 +106,43 @@ export class Minimap {
       el(
         "div",
         { class: "map-controls" },
-        button("Turn left", () => this.view.camera.rotate(-1), { title: "Q" }),
-        button("Turn right", () => this.view.camera.rotate(1), { title: "E" }),
+        this.folder,
+        control("left", "Turn left", "Q", () => this.view.camera.rotate(-1)),
+        control("right", "Turn right", "E", () => this.view.camera.rotate(1)),
         this.under,
-        button("Help", onHelp),
+        control("help", "Help", "", o.onHelp),
       ),
     );
   }
 
-  private fold(open: boolean): void {
-    this.root.classList.toggle("open", open);
-    this.toggle.setAttribute("aria-expanded", String(open));
+  /** Folds or unfolds the map. Phones forget it, larger screens remember it. */
+  flip(): void {
+    if (isCompact()) {
+      const open = this.root.classList.toggle("open");
+      this.toggle.setAttribute("aria-expanded", String(open));
+    } else {
+      const folded = !this.root.classList.contains("folded");
+      this.fold(folded);
+      this.o.onFold(folded);
+    }
+  }
+
+  private fold(folded: boolean): void {
+    this.root.classList.toggle("folded", folded);
+    this.folder.setAttribute("aria-expanded", String(!folded));
   }
 
   show(key: OverlayKey): void {
     this.overlay = key;
     this.select.value = key;
-    this.onMode();
+    this.o.onMode();
     this.refresh();
   }
 
   mark(underground: boolean): void {
     this.under.classList.toggle("active", underground);
     this.under.setAttribute("aria-pressed", String(underground));
+    this.root.classList.toggle("overlaid", this.overlay !== "none");
     this.toggle.classList.toggle("active", underground || this.overlay !== "none");
   }
 

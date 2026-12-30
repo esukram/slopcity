@@ -3,7 +3,7 @@ import type { OverlayKey } from "../../render/overlays.ts";
 import { type Yearly, yearOf } from "../../sim/city.ts";
 import { ORDINANCES, type Ordinance, ordinanceCost } from "../../sim/ordinances.ts";
 import { type Advice, advise } from "../advisors.ts";
-import { button, count, el, money, percent, setText } from "../dom.ts";
+import { button, count, el, money, percent, setText, switchBox } from "../dom.ts";
 import type { Newsroom, Story } from "../news.ts";
 import { Panel } from "../panel.ts";
 
@@ -11,28 +11,33 @@ export class OrdinancePanel extends Panel {
   private readonly rows: { ordinance: Ordinance; box: HTMLInputElement; price: HTMLElement }[] = [];
 
   constructor(private readonly session: Session) {
-    super("Ordinances");
+    super("Ordinances", "rules");
   }
 
   protected build(): void {
     this.rows.length = 0;
     for (const ordinance of ORDINANCES) {
-      const box = el("input", { attrs: { type: "checkbox" } });
-      box.addEventListener("change", () =>
-        this.session.run({ type: "ordinance", key: ordinance.key, on: box.checked }),
-      );
+      const box = switchBox(false, (on) => this.session.run({ type: "ordinance", key: ordinance.key, on }));
       const price = el("small");
       this.rows.push({ ordinance, box, price });
       this.body.append(
         el(
           "label",
           { class: "ordinance" },
+          el("strong", {}, ordinance.name),
+          price,
           box,
-          el("span", {}, el("strong", {}, ordinance.name), el("span", {}, ordinance.text), price),
+          el("span", {}, ordinance.text),
         ),
       );
     }
-    this.body.append(el("p", { class: "note" }, "Changes apply from the start of the next month."));
+    this.body.append(
+      el(
+        "p",
+        { class: "note" },
+        "Amounts are for the current population. Changes apply from the start of the next month.",
+      ),
+    );
   }
 
   override refresh(): void {
@@ -40,10 +45,13 @@ export class OrdinancePanel extends Panel {
     for (const { ordinance, box, price } of this.rows) {
       box.checked = c.planned.ordinances.includes(ordinance.key);
       const cost = ordinanceCost(c, ordinance);
-      setText(price, `${cost < 0 ? "Earns" : "Costs"} ${money(Math.abs(cost))} a year at the current population`);
+      setText(price, `${cost < 0 ? "Earns" : "Costs"} ${money(Math.abs(cost))} a year`);
     }
   }
 }
+
+/** How much an advisor worries. The colour beside the word is in the stylesheet. */
+const LEVELS: Record<Advice["level"], string> = { 0: "Fine", 1: "Watch", 2: "Urgent" };
 
 export class AdvisorPanel extends Panel {
   private shown = "";
@@ -52,7 +60,7 @@ export class AdvisorPanel extends Panel {
     private readonly session: Session,
     private readonly showOverlay: (key: OverlayKey) => void,
   ) {
-    super("Advisors");
+    super("Advisors", "people");
   }
 
   protected build(): void {
@@ -80,7 +88,12 @@ export class AdvisorPanel extends Panel {
         return el(
           "article",
           { class: `advice level-${a.level}` },
-          el("h3", {}, a.who, el("small", {}, a.role)),
+          el(
+            "header",
+            {},
+            el("h3", {}, a.who, el("small", {}, a.role)),
+            el("span", { class: "level" }, LEVELS[a.level]),
+          ),
           this.texts[i],
           overlay ? button("Show on the map", () => this.showOverlay(overlay), { class: "quiet" }) : null,
         );
@@ -96,7 +109,7 @@ export class NewsPanel extends Panel {
     private readonly newsroom: Newsroom,
     private readonly jump: (x: number, y: number) => void,
   ) {
-    super("Newspaper", "paper");
+    super("Newspaper", "news");
   }
 
   protected build(): void {}
@@ -150,7 +163,7 @@ const SERIES: readonly { name: string; get: (y: Yearly) => number; show: (n: num
 export class GraphPanel extends Panel {
   private shownYears = -1;
   constructor(private readonly session: Session) {
-    super("History", "wide");
+    super("History", "graph", "wide");
   }
 
   protected build(): void {
