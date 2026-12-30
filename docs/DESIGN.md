@@ -350,6 +350,18 @@ banner needs that place.
 - Scenarios with the scripted mayor, asserting on ranges.
 - One browser smoke test in headless Chrome: found, build, save, reload, compare the state hash.
 
+**Time limits** only stop what hangs. They are far above the normal time, so a busy computer does not fail a correct test,
+and they say nothing about speed; `scripts/profile.ts` measures that.
+
+- All tests share the limit in the `test` script of `package.json`, and all steps of the smoke test share the default
+  timeout of its page. No test or step gets its own number.
+- Bun cannot stop a simulation that never returns, so `scripts/check.sh` also limits the whole test run. The limits of the
+  CI jobs stay above that.
+- A test plays as few years as its behaviour needs. The two long games need about 20 years because the first buildings are
+  abandoned only after 10 to 14 years.
+- Two workers run the test files. More would not finish sooner, because `test/balance.test.ts` alone takes half of the
+  time, and they would slow down other work on the same computer.
+
 ## 5. Iterations
 
 The owner sees the result at the end. Each iteration still has its own exit check.
