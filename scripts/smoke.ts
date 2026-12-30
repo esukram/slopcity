@@ -47,9 +47,15 @@ async function chooseLand(page: Page): Promise<void> {
       input.value = value;
       input.dispatchEvent(new Event("input"));
     };
+    const setRate = (label: string, value: string) => {
+      document.querySelector<HTMLButtonElement>(`.pick[aria-label^="${label},"]`)?.click();
+      const cell = document.querySelector<HTMLButtonElement>(`.rate-card:popover-open button[value="${value}"]`);
+      if (!cell) throw new Error(`no rate ${label} ${value}`);
+      cell.click();
+    };
     set("Map number", "7");
-    set("Hills", "0");
-    set("Water", "0");
+    setRate("Hills", "0");
+    setRate("Water", "0");
     set("Name", "Smokestadt");
   });
 }

@@ -34,7 +34,7 @@ Multiplayer, scenario editor, mods.
 
 | Area | In |
 | --- | --- |
-| New city | Seed, sliders for hills / water / trees, free sculpting before founding, start year, difficulty |
+| New city | Seed, hills / water / trees in percent, free sculpting before founding, start year, difficulty |
 | Terrain | Raise, lower, level, plant trees, place streams. 128x128 tiles |
 | View | 4 rotations, smooth zoom, underground view, overlays, day and night |
 | Zones | R / C / I, light (1x1) and dense (1x1 to 3x3), de-zone, construction, abandonment, renewal |

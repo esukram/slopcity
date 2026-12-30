@@ -2,9 +2,10 @@ import type { Session } from "../../app/session.ts";
 import * as storage from "../../app/storage.ts";
 import { type City, type CityOptions, createCity, type Difficulty, type DisasterKind } from "../../sim/city.ts";
 import { generateLand, type LandOptions } from "../../sim/generator.ts";
-import { button, count, el, iconButton, section, slider, switchRow } from "../dom.ts";
+import { button, count, el, iconButton, section, switchRow } from "../dom.ts";
 import { type IconName, icon } from "../icons.ts";
 import { Panel } from "../panel.ts";
+import { rate } from "../rate.ts";
 
 const DIFFICULTY: Record<Difficulty, string> = {
   easy: "Easy, $20,000",
@@ -66,17 +67,14 @@ export class NewCityPanel extends Panel {
       seed.value = String(this.land.seed);
       this.preview();
     });
-    const land = (["hills", "water", "trees"] as const).map(
-      (key) =>
-        slider(
-          { hills: "Hills", water: "Water", trees: "Trees" }[key],
-          { min: 0, max: 100, unit: "%", value: this.land[key] * 100 },
-          (v) => {
-            this.land[key] = v / 100;
-            this.preview();
-          },
-        ).row,
-    );
+    const land = (["hills", "water", "trees"] as const).map((key) => {
+      const name = { hills: "Hills", water: "Water", trees: "Trees" }[key];
+      const control = rate(name, { max: 100, step: 5, value: Math.round(this.land[key] * 100) }, (v) => {
+        this.land[key] = v / 100;
+        this.preview();
+      });
+      return el("div", { class: "field" }, el("span", {}, name), ...control.nodes);
+    });
     const choose = <T extends string>(label: string, entries: [T, string][], value: T, set: (v: T) => void) => {
       const s = el("select", {}, ...entries.map(([v, text]) => el("option", { attrs: { value: v } }, text)));
       s.value = value;

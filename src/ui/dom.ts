@@ -62,42 +62,6 @@ export const section = (title: string, ...children: Child[]): HTMLElement =>
 /** True on phones, where the stylesheet moves the tools to the bottom. Keep the query equal to the one in style.css. */
 export const isCompact = (): boolean => matchMedia("(max-width: 700px), (max-height: 500px)").matches;
 
-export interface Slider {
-  row: HTMLElement;
-  set(value: number): void;
-}
-
-/** Labelled range input that shows its value and can be updated without fighting the user. */
-export function slider(
-  label: string,
-  o: { min: number; max: number; step?: number; unit?: string; value: number },
-  change: (v: number) => void,
-): Slider {
-  const input = el("input", {
-    attrs: { type: "range", min: String(o.min), max: String(o.max), step: String(o.step ?? 1), "aria-label": label },
-  });
-  input.value = String(o.value);
-  const value = el("output");
-  const show = () => {
-    value.textContent = `${input.value}${o.unit ?? ""}`;
-    // Not every browser can style the part before the knob, so the stylesheet draws it.
-    input.style.setProperty("--fill", String((Number(input.value) - o.min) / (o.max - o.min)));
-  };
-  show();
-  input.addEventListener("input", () => {
-    show();
-    change(Number(input.value));
-  });
-  return {
-    row: el("label", { class: "slider" }, el("span", {}, label), input, value),
-    set(v) {
-      if (document.activeElement === input && input.matches(":active")) return;
-      input.value = String(v);
-      show();
-    },
-  };
-}
-
 /** Sets text only when it differs, so refreshing panels does not cause layout work. */
 export function setText(node: HTMLElement, text: string): void {
   if (node.textContent !== text) node.textContent = text;

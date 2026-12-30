@@ -221,45 +221,6 @@ button.plain .icon {
   outline-offset: 2px;
 }
 
-/* A line with a knob. The fill ends in the middle of the knob, which never leaves the line. */
-input[type="range"] {
-  --knob: 16px;
-  --line: linear-gradient(var(--enamel), var(--enamel));
-  --rest: linear-gradient(var(--off), var(--off));
-  width: 100%;
-  height: 24px;
-  margin: -1px 0;
-  padding: 0;
-  border-radius: 4px;
-  background:
-    var(--line) left / calc(var(--knob) / 2 + (100% - var(--knob)) * var(--fill)) 4px no-repeat,
-    var(--rest) left / 100% 2px no-repeat;
-  appearance: none;
-  forced-color-adjust: none;
-  cursor: pointer;
-}
-
-/* Browsers drop a rule with a selector they do not know, so each has its own. */
-input[type="range"]::-webkit-slider-thumb {
-  box-sizing: border-box;
-  width: var(--knob);
-  height: var(--knob);
-  border: 2px solid var(--enamel);
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: none;
-  appearance: none;
-}
-
-input[type="range"]::-moz-range-thumb {
-  box-sizing: border-box;
-  width: var(--knob);
-  height: var(--knob);
-  border: 2px solid var(--enamel);
-  border-radius: 50%;
-  background: #fff;
-}
-
 input[type="text"],
 input[type="number"] {
   min-width: 0;
@@ -900,8 +861,7 @@ input[type="number"] {
   padding-left: 20px;
 }
 
-.field,
-.slider {
+.field {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -916,20 +876,167 @@ input[type="number"] {
   flex: 1;
 }
 
-.slider {
+/* The current rate. It opens the card with all of them. */
+.rate {
   display: grid;
-  grid-template-columns: 1fr minmax(80px, 130px) 44px;
+  grid-template-columns: 1fr 76px;
+  align-items: center;
+  gap: 8px;
+  padding-right: 20px;
 }
 
-.slider output {
-  text-align: right;
+.pick {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  min-height: 22px;
+  padding: 0 10px;
+  border: 0;
+  background: var(--pale);
+  color: var(--enamel-deep);
+  font-weight: 500;
+  line-height: 22px;
   font-variant-numeric: tabular-nums;
+}
+
+.pick::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border: solid;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+
+.rate > .pick:has(+ :popover-open) {
+  background: var(--enamel);
+  color: #fff;
+}
+
+/* A finger leaves the hover colour behind, which would look like an open card. */
+@media (hover: hover) {
+  .rate > .pick:hover {
+    background: var(--enamel);
+    color: #fff;
+  }
+}
+
+/* In a form it looks like the lists beside it. */
+.field > .pick {
+  flex: 1;
+  justify-content: space-between;
+  min-height: 32px;
+  padding: 4px 12px;
+  border: 1px solid var(--kerb);
+  background: #fff;
+  color: inherit;
+  font-weight: inherit;
+}
+
+.field > .pick::after {
+  border-color: var(--quiet);
+}
+
+.zone {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.zone::before {
+  content: "";
+  flex: none;
+  width: 9px;
+  height: 9px;
+  background: var(--homes);
+}
+
+.zone-shops::before {
+  background: var(--shops);
+}
+
+.zone-industry::before {
+  background: var(--industry);
+}
+
+.rate-card {
+  position: fixed;
+  inset: auto;
+  width: min(348px, 100vw - 16px);
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  border: 2px solid var(--enamel);
+  border-radius: 5px;
+  background: var(--kerb);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.rate-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 6px 10px 8px;
+  background: var(--enamel);
+  color: #fff;
+  font-weight: 600;
+}
+
+.rate-card small {
+  font-weight: 400;
+}
+
+.rate-head small,
+.rates [aria-pressed="true"] small {
+  color: inherit;
+}
+
+.rates {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1px;
+}
+
+.rates button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+  min-height: 34px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 0;
+  color: var(--enamel-deep);
+  font-weight: 600;
+}
+
+/* A percentage without an amount beside it. */
+.rates button:not(:has(small)) {
+  justify-content: center;
+}
+
+.rates button:hover {
+  background: var(--pale);
+}
+
+.rates [aria-pressed="true"],
+.rates [aria-pressed="true"]:hover {
+  background: var(--enamel);
+  color: #fff;
+  forced-color-adjust: none;
+}
+
+.rates button:focus-visible {
+  outline-offset: -3px;
 }
 
 /* Padding would leave a gap next to the sticky rows. */
 .panel-body:has(> .ledger) {
   padding-block: 0;
-  /* Keeps a slider that gets the focus out from under them. */
+  /* Keeps a button that gets the focus out from under them. */
   scroll-padding-block: 40px 52px;
 }
 
@@ -979,7 +1086,7 @@ input[type="number"] {
   padding-bottom: 6px;
 }
 
-/* Stays in view while a slider moves. */
+/* Stays in view while the player tries other rates. */
 .ledger tfoot > tr > * {
   position: sticky;
   z-index: 1;
@@ -1397,11 +1504,13 @@ input[type="number"] {
     padding-block: 10px;
   }
 
-  input[type="range"] {
-    --knob: 20px;
-    height: 28px;
-    margin-block: 0;
-    outline-offset: 0;
+  .rate > .pick {
+    min-height: 32px;
+  }
+
+  .rates button,
+  .field > .pick {
+    min-height: 40px;
   }
 
   /* Safari on phones zooms into fields with smaller text. */
@@ -1652,19 +1761,15 @@ input[type="number"] {
 }
 
 @media (max-width: 700px) {
-  /* The name above its slider. */
-  .ledger .slider {
-    grid-template: "name name" auto "input value" auto / 1fr 44px;
-    gap: 0 8px;
+  .rate {
+    grid-template-columns: 1fr 66px;
+    padding-right: 4px;
+    line-height: 1.25;
   }
 
-  .ledger .slider span {
-    grid-area: name;
-  }
-
-  .ledger tbody td {
-    padding-block: 2px;
-    vertical-align: top;
+  .rate > .pick {
+    gap: 6px;
+    padding: 0 7px;
   }
 
   .ledger td:not(:first-child),
