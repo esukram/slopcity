@@ -11,7 +11,7 @@ import type { Command } from "../sim/commands.ts";
 import type { CityEvent } from "../sim/events.ts";
 import { tileAt } from "../sim/grid.ts";
 import { hashCity } from "../sim/save.ts";
-import { button, el, isCompact, money, setText } from "../ui/dom.ts";
+import { button, el, iconButton, isCompact, money, setText } from "../ui/dom.ts";
 import { EmergencyBanner } from "../ui/emergency.ts";
 import { Hud } from "../ui/hud.ts";
 import { Minimap } from "../ui/minimap.ts";
@@ -29,7 +29,7 @@ import { Session } from "./session.ts";
 import * as storage from "./storage.ts";
 
 const SETTINGS_KEY = "slop-city-settings";
-const settings: Settings = { sound: true, music: false, daylight: "auto" };
+const settings: Settings = { sound: true, music: false, daylight: "auto", mapFolded: false };
 try {
   Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}"));
 } catch {
@@ -163,17 +163,17 @@ budget.close = () => {
   resumeSpeed = 0;
 };
 
-const hud = new Hud(session, [
-  { name: "Budget", icon: "budget", open: () => budget.toggle() },
-  { name: "Power", icon: "power", open: () => power.toggle() },
-  { name: "Ordinances", icon: "rules", open: () => ordinances.toggle() },
-  { name: "Advisors", icon: "people", open: () => advisors.toggle() },
-  { name: "Newspaper", icon: "news", open: () => news.toggle() },
-  { name: "History", icon: "graph", open: () => graphs.toggle() },
-  { name: "City", icon: "city", open: () => cityPanel.toggle() },
-]);
+const hud = new Hud(session, [budget, power, ordinances, advisors, news, graphs, cityPanel]);
 
-const minimap = new Minimap(session, view, applyMode, () => help.toggle());
+const minimap = new Minimap(session, view, {
+  folded: settings.mapFolded,
+  onFold: (folded) => {
+    settings.mapFolded = folded;
+    storeSettings();
+  },
+  onMode: applyMode,
+  onHelp: () => help.toggle(),
+});
 const toolbar = new Toolbar(
   () => session.city,
   () => {
@@ -249,6 +249,10 @@ function applySettings(): void {
   sound.enabled = settings.sound;
   if (settings.music) music.start(sound.unlock());
   else music.stop();
+  storeSettings();
+}
+
+function storeSettings(): void {
   try {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
   } catch {
@@ -421,7 +425,7 @@ function refreshCard(): void {
       "header",
       {},
       el("h2", {}, r.title),
-      button("Close", () => showCard(null), { class: "quiet" }),
+      iconButton("close", "Close", () => showCard(null), { class: "plain" }),
     ),
     r.problem ? el("p", { class: "problem" }, r.problem) : "",
     el("dl", {}, ...r.facts.flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)])),
@@ -554,7 +558,9 @@ window.addEventListener("keydown", (e) => {
     }
   } else if (e.key === " ") hud.setSpeed(session.speed === 0 ? resumeSpeed || 2 : 0);
   else if (/^[1-4]$/.test(e.key)) hud.setSpeed(Number(e.key));
-  else if (!input.key(e) && !toolbar.hotkey(e.key.toLowerCase())) return;
+  else if (e.key.toLowerCase() === "m") {
+    if (!e.repeat) minimap.flip();
+  } else if (!input.key(e) && !toolbar.hotkey(e.key.toLowerCase())) return;
   e.preventDefault();
 });
 

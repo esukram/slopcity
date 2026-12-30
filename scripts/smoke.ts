@@ -47,9 +47,15 @@ async function chooseLand(page: Page): Promise<void> {
       input.value = value;
       input.dispatchEvent(new Event("input"));
     };
+    const setRate = (label: string, value: string) => {
+      document.querySelector<HTMLButtonElement>(`.pick[aria-label^="${label},"]`)?.click();
+      const cell = document.querySelector<HTMLButtonElement>(`.rate-card:popover-open button[value="${value}"]`);
+      if (!cell) throw new Error(`no rate ${label} ${value}`);
+      cell.click();
+    };
     set("Map number", "7");
-    set("Hills", "0");
-    set("Water", "0");
+    setRate("Hills", "0");
+    setRate("Water", "0");
     set("Name", "Smokestadt");
   });
 }
@@ -158,14 +164,9 @@ try {
   await press(page, "City");
   await press(page, "Save");
   await page.waitForFunction(() => document.querySelectorAll(".slots li button").length >= 6, PATIENCE);
-  const manual = await page.evaluate(
-    () =>
-      [...document.querySelectorAll(".slots li strong")].filter((n) => !n.textContent?.includes("automatic")).length,
-  );
+  const manual = await page.evaluate(() => document.querySelectorAll(".slots li:not(:has(.automatic))").length);
   const twins = await page.evaluate(
-    () =>
-      new Set([...document.querySelectorAll(".slots li strong")].map((n) => n.textContent?.replace(" (automatic)", "")))
-        .size,
+    () => new Set([...document.querySelectorAll(".slots li strong")].map((n) => n.textContent)).size,
   );
   check(twins === 1, "the second city really has the same name");
   check(manual === 2, `both cities keep their own save (${manual})`);

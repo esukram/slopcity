@@ -34,7 +34,7 @@ Multiplayer, scenario editor, mods.
 
 | Area | In |
 | --- | --- |
-| New city | Seed, sliders for hills / water / trees, free sculpting before founding, start year, difficulty |
+| New city | Seed, hills / water / trees in percent, free sculpting before founding, start year, difficulty |
 | Terrain | Raise, lower, level, plant trees, place streams. 128x128 tiles |
 | View | 4 rotations, smooth zoom, underground view, overlays, day and night |
 | Zones | R / C / I, light (1x1) and dense (1x1 to 3x3), de-zone, construction, abandonment, renewal |
@@ -330,6 +330,7 @@ police crews.
 Plain TypeScript and DOM. One `Panel` base with `build()` and `refresh()`; open panels refresh 4 times
 per second. A tool rail with flyouts, a top bar with date, funds, population and demand, a minimap that doubles
 as the overlay selector, and a query card that says *why* ("No power", "No free jobs within reach").
+Only one panel is open at a time. The minimap folds down to a row of icons (key M) and the browser remembers it. An active overlay keeps its list and legend.
 
 Two reviewers accepted plain DOM and one preferred Preact. Plain DOM is the smaller commitment; the
 `Panel` contract keeps a later switch local to `ui/`.

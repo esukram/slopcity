@@ -1,20 +1,25 @@
-import { button, el, isCompact } from "./dom.ts";
+import { el, iconButton, isCompact } from "./dom.ts";
+import { type IconName, icon } from "./icons.ts";
 
 /**
  * A window. `build` creates the content once, `refresh` updates it a few times per second while
- * the panel is open.
+ * the panel is open. Only one panel is open at a time.
  */
 export abstract class Panel {
+  private static current: Panel | null = null;
   readonly root: HTMLElement;
   protected readonly body = el("div", { class: "panel-body" });
   private built = false;
+  /** Tells the button that opens this panel. */
+  onToggle: (open: boolean) => void = () => {};
 
   constructor(
     readonly title: string,
+    readonly symbol: IconName,
     kind = "",
   ) {
-    const close = button("Close", () => this.close(), { class: "quiet" });
-    const head = el("header", { class: "panel-head" }, el("h2", {}, title), close);
+    const close = iconButton("close", "Close", () => this.close(), { class: "plain" });
+    const head = el("header", { class: "panel-head" }, icon(symbol), el("h2", {}, title), close);
     this.root = el("section", { class: `panel ${kind}`, attrs: { "aria-label": title } }, head, this.body);
     this.root.hidden = true;
     makeDraggable(this.root, head);
@@ -28,17 +33,21 @@ export abstract class Panel {
   }
 
   open(): void {
+    if (Panel.current !== this) Panel.current?.close();
+    Panel.current = this;
     if (!this.built) {
       this.build();
       this.built = true;
     }
     this.root.hidden = false;
-    raise(this.root);
     this.refresh();
+    this.onToggle(true);
   }
 
   close(): void {
+    if (Panel.current === this) Panel.current = null;
     this.root.hidden = true;
+    this.onToggle(false);
   }
 
   toggle(): void {
@@ -61,13 +70,7 @@ export abstract class Panel {
   }
 }
 
-let top = 20;
-function raise(node: HTMLElement): void {
-  node.style.zIndex = String(++top);
-}
-
 function makeDraggable(node: HTMLElement, handle: HTMLElement): void {
-  node.addEventListener("pointerdown", () => raise(node));
   handle.addEventListener("pointerdown", (down) => {
     if (isCompact() || (down.target as HTMLElement).closest("button")) return;
     const box = node.getBoundingClientRect();

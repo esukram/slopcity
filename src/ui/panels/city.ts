@@ -2,8 +2,10 @@ import type { Session } from "../../app/session.ts";
 import * as storage from "../../app/storage.ts";
 import { type City, type CityOptions, createCity, type Difficulty, type DisasterKind } from "../../sim/city.ts";
 import { generateLand, type LandOptions } from "../../sim/generator.ts";
-import { button, count, el, slider } from "../dom.ts";
+import { button, count, el, iconButton, section, switchRow } from "../dom.ts";
+import { type IconName, icon } from "../icons.ts";
 import { Panel } from "../panel.ts";
+import { rate } from "../rate.ts";
 
 const DIFFICULTY: Record<Difficulty, string> = {
   easy: "Easy, $20,000",
@@ -33,7 +35,7 @@ export class NewCityPanel extends Panel {
   private timer = 0;
 
   constructor(private readonly show: (c: City) => void) {
-    super("New city");
+    super("New city", "land");
   }
 
   create(): City {
@@ -65,17 +67,14 @@ export class NewCityPanel extends Panel {
       seed.value = String(this.land.seed);
       this.preview();
     });
-    const land = (["hills", "water", "trees"] as const).map(
-      (key) =>
-        slider(
-          { hills: "Hills", water: "Water", trees: "Trees" }[key],
-          { min: 0, max: 100, unit: "%", value: this.land[key] * 100 },
-          (v) => {
-            this.land[key] = v / 100;
-            this.preview();
-          },
-        ).row,
-    );
+    const land = (["hills", "water", "trees"] as const).map((key) => {
+      const name = { hills: "Hills", water: "Water", trees: "Trees" }[key];
+      const control = rate(name, { max: 100, step: 5, value: Math.round(this.land[key] * 100) }, (v) => {
+        this.land[key] = v / 100;
+        this.preview();
+      });
+      return el("div", { class: "field" }, el("span", {}, name), ...control.nodes);
+    });
     const choose = <T extends string>(label: string, entries: [T, string][], value: T, set: (v: T) => void) => {
       const s = el("select", {}, ...entries.map(([v, text]) => el("option", { attrs: { value: v } }, text)));
       s.value = value;
@@ -126,7 +125,16 @@ export interface Settings {
   music: boolean;
   /** "auto" runs a slow day; numbers fix the hour. */
   daylight: "auto" | "day" | "evening" | "night";
+  /** Only the icons of the overview map are left. Phones fold it in a way of their own. */
+  mapFolded: boolean;
 }
+
+const LIGHT: readonly (readonly [Settings["daylight"], string])[] = [
+  ["auto", "Changing"],
+  ["day", "Day"],
+  ["evening", "Evening"],
+  ["night", "Night"],
+];
 
 const DISASTERS: Record<DisasterKind, string> = {
   fire: "Fire",
@@ -139,7 +147,7 @@ const DISASTERS: Record<DisasterKind, string> = {
 
 /** Saving, loading, files and settings. */
 export class CityPanel extends Panel {
-  private readonly slots = el("ul", { class: "slots" });
+  private readonly slots = el("ul", { class: "rows slots" });
   private readonly status = el("p", { class: "note", attrs: { role: "status" } });
 
   constructor(
@@ -151,86 +159,82 @@ export class CityPanel extends Panel {
       onSettings: () => void;
     },
   ) {
-    super("City");
+    super("City", "city");
   }
 
   protected build(): void {
     const { settings, onSettings } = this.actions;
-    const toggle = (label: string, value: boolean, set: (v: boolean) => void) => {
-      const box = el("input", { attrs: { type: "checkbox" } });
-      box.checked = value;
-      box.addEventListener("change", () => set(box.checked));
-      return el("label", { class: "check" }, box, label);
-    };
     const file = el("input", { attrs: { type: "file", accept: ".slopcity", hidden: "" } });
     file.addEventListener("change", () => {
       const f = file.files?.[0];
       file.value = "";
       if (f) void this.attempt(async () => this.actions.open(await storage.importFile(f)), "Opened.");
     });
-    const light = el(
-      "select",
-      { attrs: { "aria-label": "Time of day" } },
-      ...(
-        [
-          ["auto", "Day and night change"],
-          ["day", "Always day"],
-          ["evening", "Always evening"],
-          ["night", "Always night"],
-        ] as const
-      ).map(([v, t]) => el("option", { attrs: { value: v } }, t)),
-    );
-    light.value = settings.daylight;
-    light.addEventListener("change", () => {
-      settings.daylight = light.value as Settings["daylight"];
-      onSettings();
+    const light = LIGHT.map(([value, name]) => {
+      const choice = el("input", { attrs: { type: "radio", name: "light", value } });
+      choice.checked = settings.daylight === value;
+      choice.addEventListener("change", () => {
+        settings.daylight = value;
+        onSettings();
+      });
+      return el("label", {}, choice, el("span", {}, name));
     });
     const trouble = el(
       "select",
       { attrs: { "aria-label": "Disaster" } },
       ...Object.entries(DISASTERS).map(([v, t]) => el("option", { attrs: { value: v } }, t)),
     );
+    const refusal = el("p", { class: "note", attrs: { role: "status" } });
+    const action = (name: IconName, label: string, run: () => void, kind = "") => {
+      const b = button(icon(name), run, { class: kind });
+      b.append(label);
+      return b;
+    };
     this.body.append(
       el(
         "div",
-        { class: "buttons" },
-        button("Save", () => void this.save(), { class: "primary" }),
-        button("New city", () => {
+        { class: "actions" },
+        action("save", "Save", () => void this.save(), "primary"),
+        action("export", "Save to a file", () => {
+          void this.attempt(() => storage.exportFile(this.session.city), "The file is in your downloads.");
+        }),
+        action("open", "Open a file", () => file.click()),
+        action("land", "New city", () => {
           this.close();
           this.actions.newCity();
         }),
-        button(
-          "Save to a file",
-          () => void this.attempt(() => storage.exportFile(this.session.city), "The file is in your downloads."),
-        ),
-        button("Open a file", () => file.click()),
         file,
       ),
       this.status,
-      el("h3", {}, "Saved cities"),
-      this.slots,
-      el("h3", {}, "Settings"),
-      toggle("Sound effects", settings.sound, (v) => {
-        settings.sound = v;
-        onSettings();
-      }),
-      toggle("Music", settings.music, (v) => {
-        settings.music = v;
-        onSettings();
-      }),
-      toggle("Disasters can happen", this.session.city.disasters, (v) =>
-        this.session.run({ type: "settings", disasters: v }),
-      ),
-      el("label", { class: "field" }, el("span", {}, "Light"), light),
-      el(
-        "div",
-        { class: "field" },
-        trouble,
-        button("Start this disaster", () => {
-          const p = this.session.run({ type: "disaster", kind: trouble.value as DisasterKind });
-          this.status.textContent = p.ok ? "" : (p.reason ?? "");
-          if (p.ok) this.close();
+      section("Saved cities", this.slots),
+      section(
+        "Settings",
+        switchRow("Sound effects", settings.sound, (v) => {
+          settings.sound = v;
+          onSettings();
         }),
+        switchRow("Music", settings.music, (v) => {
+          settings.music = v;
+          onSettings();
+        }),
+        switchRow("Disasters can happen", this.session.city.disasters, (v) =>
+          this.session.run({ type: "settings", disasters: v }),
+        ),
+        el("fieldset", { class: "choice" }, el("legend", {}, "Light"), el("div", {}, ...light)),
+      ),
+      section(
+        "Cause a disaster",
+        el(
+          "div",
+          { class: "field" },
+          trouble,
+          button("Start this disaster", () => {
+            const p = this.session.run({ type: "disaster", kind: trouble.value as DisasterKind });
+            refusal.textContent = p.ok ? "" : (p.reason ?? "");
+            if (p.ok) this.close();
+          }),
+        ),
+        refusal,
       ),
     );
   }
@@ -265,26 +269,29 @@ export class CityPanel extends Panel {
   private async listSlots(): Promise<void> {
     const saves = await storage.list().catch(() => []);
     this.slots.replaceChildren(
-      ...saves.map((s) =>
-        el(
+      ...saves.map((s) => {
+        const automatic = storage.isAutosave(s.id);
+        return el(
           "li",
           {},
           el(
             "span",
             {},
-            el("strong", {}, storage.isAutosave(s.id) ? `${s.name} (automatic)` : s.name),
+            el("strong", {}, s.name),
             el("small", {}, `${s.year}, ${count(s.people)} people`),
+            automatic && el("small", { class: "automatic" }, "Saved automatically"),
           ),
           button("Open", () => void this.attempt(async () => this.actions.open(await storage.load(s.id)), "")),
-          button(
-            "Delete",
+          iconButton(
+            "bin",
+            `Delete ${s.name}${automatic ? ", saved automatically" : ""}`,
             () => {
               if (confirm(`Delete the saved city ${s.name}?`)) void storage.remove(s.id).then(() => this.listSlots());
             },
-            { class: "quiet" },
+            { class: "plain" },
           ),
-        ),
-      ),
+        );
+      }),
     );
     if (saves.length === 0) this.slots.replaceChildren(el("li", {}, "No saved cities yet."));
   }
@@ -292,7 +299,7 @@ export class CityPanel extends Panel {
 
 export class HelpPanel extends Panel {
   constructor() {
-    super("How to play");
+    super("How to play", "help");
   }
 
   protected build(): void {
@@ -310,6 +317,7 @@ export class HelpPanel extends Panel {
       ["Mouse wheel", "Zoom"],
       ["W A S D or arrows", "Move the map"],
       ["Q and E", "Turn the view"],
+      ["M", "Fold the overview map"],
       ["Space, 1 to 4", "Pause and speed"],
       ["Escape", "Put the tool away"],
     ];
