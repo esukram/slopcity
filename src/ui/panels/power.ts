@@ -34,7 +34,7 @@ export class PowerPanel extends Panel {
     private readonly showOverlay: (key: OverlayKey) => void,
     private readonly jump: (x: number, y: number) => void,
   ) {
-    super("Power");
+    super("Power", "power");
   }
 
   protected build(): void {

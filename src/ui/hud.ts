@@ -2,7 +2,8 @@ import type { Session } from "../app/session.ts";
 import { total, yearlyBudget } from "../sim/budget.ts";
 import { monthOf, yearOf } from "../sim/city.ts";
 import { button, count, el, MONTHS, money, setText } from "./dom.ts";
-import { type IconName, icon } from "./icons.ts";
+import { icon } from "./icons.ts";
+import type { Panel } from "./panel.ts";
 
 const SPEED_NAMES = ["Pause", "Slow", "Normal", "Fast", "Very fast"] as const;
 
@@ -23,7 +24,7 @@ export class Hud {
 
   constructor(
     private readonly session: Session,
-    menu: readonly { name: string; icon: IconName; open: () => void }[],
+    menu: readonly Panel[],
   ) {
     const demand = el(
       "div",
@@ -48,9 +49,14 @@ export class Hud {
       demand,
       el("div", { class: "speeds", attrs: { role: "group", "aria-label": "Speed" } }, ...this.speeds),
     );
-    const buttons = menu.map((m) => {
-      const b = button(null, m.open, { class: "menu-button", title: m.name });
-      b.append(icon(m.icon), m.name);
+    const buttons = menu.map((panel) => {
+      const b = button(null, () => panel.toggle(), {
+        class: "menu-button",
+        title: panel.title,
+        attrs: { "aria-expanded": "false" },
+      });
+      b.append(icon(panel.symbol), panel.title);
+      panel.onToggle = (open) => b.setAttribute("aria-expanded", String(open));
       return b;
     });
     this.root.append(

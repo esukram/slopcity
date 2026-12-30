@@ -10,6 +10,7 @@
   --ink: #1e2b38;
   --quiet: #556472;
   --kerb: #c9d2d6;
+  --pale: #e2eaf4;
   --lamp: #f2b233;
   --signal: #c8402f;
   --grass: #33803f;
@@ -17,6 +18,7 @@
   --shops: #3f78c9;
   --industry: #d99a2b;
   --gap: 12px;
+  --panel-top: 88px;
   color: var(--ink);
   font:
     400 15px / 1.45 Barlow,
@@ -112,6 +114,14 @@ select {
   cursor: pointer;
 }
 
+select {
+  padding-right: 30px;
+  appearance: none;
+  background: #fff
+    url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="12" height="8" fill="none" stroke="%23556472" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1.500 1.500 6 6l4.500-4.500"/></svg>')
+    right 10px center no-repeat;
+}
+
 button:hover:not(:disabled) {
   border-color: var(--enamel);
 }
@@ -139,13 +149,78 @@ button.quiet {
   text-underline-offset: 3px;
 }
 
+/* Only an icon. */
+button.plain {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  padding: 0;
+  border-color: transparent;
+  background: none;
+  color: var(--quiet);
+}
+
+button.plain:hover {
+  background: var(--pale);
+  color: var(--enamel);
+}
+
+button.plain .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.switch {
+  flex: none;
+  position: relative;
+  width: 36px;
+  height: 20px;
+  margin: 0;
+  border-radius: 10px;
+  background: #7d8b97;
+  appearance: none;
+  /* The colour is the state, so high contrast modes must keep it. */
+  forced-color-adjust: none;
+  cursor: pointer;
+  transition: background 0.12s;
+}
+
+.switch::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.12s;
+}
+
+.switch:checked {
+  background: var(--enamel);
+}
+
+.switch:checked::before {
+  transform: translateX(16px);
+}
+
+.switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 32px;
+  cursor: pointer;
+}
+
 :focus-visible {
   outline: 3px solid var(--lamp);
   outline-offset: 2px;
 }
 
-input[type="range"],
-input[type="checkbox"] {
+input[type="range"] {
   accent-color: var(--enamel);
 }
 
@@ -311,6 +386,13 @@ input[type="number"] {
   line-height: 1.2;
 }
 
+/* Its panel is open. */
+.menu-button[aria-expanded="true"],
+.map-controls > [aria-expanded="true"] {
+  background: var(--pale);
+  color: var(--enamel);
+}
+
 /* Tools */
 .rail {
   position: absolute;
@@ -369,7 +451,7 @@ input[type="number"] {
 
 .tool.chosen {
   border-color: var(--enamel);
-  background: #e2eaf4;
+  background: var(--pale);
 }
 
 .swatch {
@@ -437,14 +519,38 @@ input[type="number"] {
 
 .map-controls {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
 }
 
-.map > select,
 .map-controls > * {
+  display: grid;
+  place-items: center;
   min-width: 0;
-  padding-inline: 8px;
+  min-height: 34px;
+  padding: 0;
+}
+
+.map-controls .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.map-controls span {
+  display: none;
+}
+
+.map > select {
+  min-width: 0;
+  padding-left: 8px;
+}
+
+/* Folded, on everything but phones. The list stays while an overlay is on, so that it can be read and taken away. */
+@media not ((max-width: 700px) or (max-height: 500px)) {
+  .map.folded > .map-sheet,
+  .map.folded:not(.overlaid) > select {
+    display: none;
+  }
 }
 
 .legend {
@@ -615,8 +721,12 @@ input[type="number"] {
 .panel-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
+}
+
+.card h2,
+.panel-head h2 {
+  flex: 1;
 }
 
 .card .problem {
@@ -656,13 +766,13 @@ input[type="number"] {
 /* Panels */
 .panel {
   position: absolute;
-  top: 88px;
+  top: var(--panel-top);
   right: 252px;
   display: flex;
   flex-direction: column;
   width: 360px;
   max-width: calc(100vw - 24px);
-  max-height: calc(100vh - 150px);
+  max-height: calc(100dvh - var(--panel-top) - 62px);
   border-radius: 5px;
   background: var(--chalk);
   box-shadow: 0 4px 16px rgb(20 35 55 / 0.36);
@@ -672,19 +782,76 @@ input[type="number"] {
   width: 600px;
 }
 
+@media not ((max-width: 700px) or (max-height: 500px)) {
+  /* The folded map only needs the corner below. */
+  .map.folded ~ .panel {
+    max-height: calc(100dvh - var(--panel-top) - 82px);
+  }
+
+  .map.folded.overlaid ~ .panel {
+    max-height: calc(100dvh - var(--panel-top) - 182px);
+  }
+
+  /* The details card uses the same corner. */
+  .map.folded ~ .card[hidden] ~ .panel {
+    right: var(--gap);
+  }
+}
+
+/* Beside the details card, where the widest panel still fits next to the tools. */
+@media (min-width: 981px) and (min-height: 501px) {
+  .card:not([hidden]) ~ .panel {
+    right: 292px;
+  }
+}
+
 .panel-head {
-  padding: 10px 14px;
+  padding: 8px 10px 8px 16px;
   border-bottom: 1px solid var(--kerb);
   cursor: move;
   touch-action: none;
   user-select: none;
 }
 
+.panel-head > .icon {
+  color: var(--enamel);
+}
+
+.panel-head h2 {
+  font-size: 20px;
+}
+
 .panel-body {
   display: grid;
-  gap: 10px;
-  padding: 14px;
+  gap: 12px;
+  padding: 14px 16px 16px;
   overflow-y: auto;
+}
+
+/* The space of the grid and a line separate the parts of a panel. */
+.section {
+  display: grid;
+  gap: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--kerb);
+}
+
+.panel-body .note {
+  margin: 0;
+}
+
+/* An empty message takes no room, not even the space of the grid. */
+.panel-body > .note:empty {
+  margin-top: -12px;
+}
+
+.section > .note:empty {
+  margin-top: -6px;
+}
+
+.panel-body > .quiet {
+  justify-self: start;
+  padding-left: 0;
 }
 
 .panel-body ol {
@@ -692,8 +859,7 @@ input[type="number"] {
 }
 
 .field,
-.slider,
-.check {
+.slider {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -718,9 +884,21 @@ input[type="number"] {
   font-variant-numeric: tabular-nums;
 }
 
+/* Padding would leave a gap next to the sticky rows. */
+.panel-body:has(> .ledger) {
+  padding-block: 0;
+  /* Keeps a slider that gets the focus out from under them. */
+  scroll-padding-block: 40px 52px;
+}
+
+.panel-body:has(> .ledger) > :last-child {
+  padding-bottom: 16px;
+}
+
+/* Without collapsed borders, because those stay behind when a sticky row moves. */
 .ledger {
   width: 100%;
-  border-collapse: collapse;
+  border-spacing: 0;
 }
 
 .ledger th {
@@ -729,90 +907,205 @@ input[type="number"] {
   text-align: left;
 }
 
-.ledger td,
-.ledger .group th:not(:first-child) {
+.ledger td:not(:first-child),
+.ledger thead th {
   width: 84px;
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
 
-.ledger .group th {
-  padding-top: 10px;
+.ledger thead > tr > * {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  padding: 10px 0 4px;
+  background: var(--chalk);
   font-size: 13px;
   color: var(--quiet);
 }
 
-.ledger .group th:first-child {
-  font-size: 15px;
+.ledger .group > * {
   font-weight: 600;
-  color: var(--ink);
 }
 
-.ledger .sum > * {
+.ledger tbody > :first-child > * {
   padding-top: 6px;
+  border-top: 1px solid var(--kerb);
+}
+
+.ledger tbody > :last-child > * {
+  padding-bottom: 6px;
+}
+
+/* Stays in view while a slider moves. */
+.ledger tfoot > tr > * {
+  position: sticky;
+  z-index: 1;
+  bottom: 0;
+  padding-block: 8px;
   border-top: 2px solid var(--ink);
+  background: var(--chalk);
+  font-size: 17px;
   font-weight: 600;
 }
 
-.bonds {
-  display: grid;
-  justify-items: start;
-  gap: 6px;
-}
-
-.bonds ul,
-.slots {
-  width: 100%;
+.rows {
   list-style: none;
 }
 
-.bonds li,
-.slots li {
+.rows li {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
-  padding: 4px 0;
+  padding: 6px 0;
 }
 
-.slots li > span {
+.rows li + li {
+  border-top: 1px solid var(--kerb);
+}
+
+.rows li > span {
   display: grid;
   flex: 1;
+  line-height: 1.3;
+}
+
+.rows .borrow {
+  justify-content: flex-end;
+}
+
+.actions {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.actions button {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 7px 4px;
+  font-size: 14px;
   line-height: 1.25;
 }
 
-.buttons {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+.actions .primary {
+  display: flex;
+  align-items: center;
+  grid-column: 1 / -1;
+  justify-content: center;
   gap: 8px;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+/* One of a few, all in view. */
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* A legend is not part of the flex box, unless it floats. */
+.choice legend {
+  float: left;
+  padding: 0;
+}
+
+.choice > div {
+  display: flex;
+  flex: 1;
+  color: var(--ink);
+  forced-color-adjust: none;
+  border: 1px solid var(--kerb);
+  border-radius: 4px;
+  background: #fff;
+}
+
+.choice label {
+  position: relative;
+  flex: 1 0 auto;
+}
+
+.choice input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  border-radius: 3px;
+  appearance: none;
+  cursor: pointer;
+}
+
+.choice input:checked {
+  background: var(--enamel);
+}
+
+.choice span {
+  position: relative;
+  display: block;
+  padding: 6px 8px;
+  font-size: 14px;
+  line-height: 20px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.choice :checked + span {
+  color: #fff;
 }
 
 .ordinance {
   display: grid;
-  grid-template-columns: 18px 1fr;
-  gap: 10px;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  column-gap: 12px;
   cursor: pointer;
 }
 
-.ordinance input {
-  margin-top: 4px;
-}
-
 .ordinance > span {
-  display: grid;
+  grid-column: 1 / -1;
 }
 
-.advice {
-  padding-left: 12px;
-  border-left: 4px solid var(--grass);
+.ordinance + .ordinance,
+.advice + .advice {
+  padding-top: 10px;
+  border-top: 1px solid var(--kerb);
 }
 
-.advice.level-1 {
-  border-color: var(--lamp);
+.advice header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
 }
 
-.advice.level-2 {
-  border-color: var(--signal);
+.level {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.level::before {
+  content: "";
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--grass);
+}
+
+.level-1 .level::before {
+  background: var(--lamp);
+}
+
+.level-2 .level::before {
+  background: var(--signal);
 }
 
 .advice h3 small {
@@ -964,13 +1257,16 @@ input[type="number"] {
 }
 
 @media (max-width: 860px) {
+  :root {
+    --panel-top: 156px;
+  }
+
   .hud {
     flex-wrap: wrap;
   }
 
   .rail,
   .card,
-  .panel,
   .founding,
   .alarm {
     top: 156px;
@@ -999,14 +1295,6 @@ input[type="number"] {
 
   .panel {
     right: 12px;
-  }
-
-  .map {
-    width: 160px;
-  }
-
-  .map-controls {
-    grid-template-columns: 1fr;
   }
 }
 
@@ -1043,8 +1331,21 @@ input[type="number"] {
   button.quiet,
   select,
   input[type="text"],
-  input[type="number"] {
+  input[type="number"],
+  .switch-row {
     min-height: 40px;
+  }
+
+  button.plain {
+    width: 40px;
+  }
+
+  .choice span {
+    padding-block: 10px;
+  }
+
+  .slider input {
+    height: 28px;
   }
 
   /* Safari on phones zooms into fields with smaller text. */
@@ -1167,6 +1468,15 @@ input[type="number"] {
     grid-template-columns: 1fr 1fr;
   }
 
+  .map-controls span {
+    display: inline;
+  }
+
+  .map-controls .icon,
+  .map-controls > [aria-expanded] {
+    display: none;
+  }
+
   .map-toggle {
     display: block;
   }
@@ -1283,10 +1593,27 @@ input[type="number"] {
   .charts {
     grid-template-columns: 1fr;
   }
+}
 
-  .ledger td,
-  .ledger .group th:not(:first-child) {
-    width: 62px;
+@media (max-width: 700px) {
+  /* The name above its slider. */
+  .ledger .slider {
+    grid-template: "name name" auto "input value" auto / 1fr 44px;
+    gap: 0 8px;
+  }
+
+  .ledger .slider span {
+    grid-area: name;
+  }
+
+  .ledger tbody td {
+    padding-block: 2px;
+    vertical-align: top;
+  }
+
+  .ledger td:not(:first-child),
+  .ledger thead th {
+    width: 70px;
   }
 }
 
