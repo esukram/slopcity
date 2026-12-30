@@ -32,7 +32,7 @@ import { nearestRoad } from "../sim/traffic.ts";
 import { createBuildingMaterial, createBuildingShadow } from "./building-material.ts";
 import { CityCamera } from "./camera.ts";
 import { STEP, WATER_Y } from "./constants.ts";
-import { Daylight } from "./daylight.ts";
+import { Daylight, mistAt } from "./daylight.ts";
 import { type Fire, FireLight } from "./fire-light.ts";
 import { Forest } from "./forest.ts";
 import { Ground } from "./ground.ts";
@@ -40,7 +40,7 @@ import { type Instance, Instances } from "./instances.ts";
 import { type OverlayKey, paintOverlay } from "./overlays.ts";
 import { type IconKind, Icons, Particles } from "./particles.ts";
 import { Streams } from "./streams.ts";
-import { bytesOf, createTileTextures, GroundFlag, IN_USE, PRESENT } from "./tile-textures.ts";
+import { bytesOf, createTileTextures, GroundFlag, IN_USE, PRESENT, paintMist } from "./tile-textures.ts";
 import { Tornado } from "./tornado.ts";
 import { createUniforms } from "./uniforms.ts";
 import { type Net, type NetworkMaps, Vehicles } from "./vehicles.ts";
@@ -151,6 +151,8 @@ export class CityView {
   private overlay: OverlayKey = "none";
   private power: PowerSurvey | null = null;
   private underground = false;
+  /** The land or its streams have changed since the last mist. */
+  private newLand = true;
   private width = 1;
   private height = 1;
   private spin = 0;
@@ -290,7 +292,7 @@ export class CityView {
       this.water.update(c.height);
       this.paintShore(c);
     }
-    this.streams.update(c.height, c.stream);
+    if (this.streams.update(c.height, c.stream)) this.newLand = true;
     this.syncNetworks(c);
     this.power = surveyPower(c);
     this.syncBuildings(c);
@@ -813,8 +815,16 @@ export class CityView {
     const now = u.uSinceNoon.value;
     const settled = now === before || (now > 8 && now < 9.2) || (now > 15.8 && now < 16.9);
     if (running && settled) u.uStir.value += dt;
-    // Clouds stay through dusk, while the sun is still strong.
-    u.uClouds.value += ((plan ? 0 : 1 - u.uNight.value ** 3) - u.uClouds.value) * ease;
+    const mist = mistAt(hour);
+    // Gone before an overlay or the underground view is all there.
+    u.uMist.value = mist * Math.max(0, 1 - 1.1 * Math.max(u.uFlatten.value, u.uUnderground.value));
+    if (u.uMist.value > 0 && this.newLand) {
+      paintMist(u.tMist.value, c.height, c.stream);
+      this.newLand = false;
+    }
+    // Clouds stay through dusk, while the sun is still strong. In the morning they come when the mist goes.
+    const sky = (1 - u.uNight.value ** 3) * Math.max(0, 1 - 2.2 * mist);
+    u.uClouds.value += ((plan ? 0 : sky) - u.uClouds.value) * ease;
     const surface = u.uUnderground.value < 0.5;
     this.buildings.group.visible = surface;
     this.works.group.visible = surface;

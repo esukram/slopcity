@@ -1,12 +1,7 @@
-import {
-  DataTexture,
-  LinearFilter,
-  RedFormat,
-  RepeatWrapping,
-  UnsignedByteType,
-  type WebGLProgramParametersWithUniforms,
-} from "three";
+import { DataTexture, LinearFilter, RepeatWrapping, type WebGLProgramParametersWithUniforms } from "three";
+import { VSIZE } from "../sim/grid.ts";
 import { hash2 } from "../sim/rng.ts";
+import { ELEVATION, STEP } from "./constants.ts";
 import { FIRE_LIGHT } from "./fire-light.ts";
 import type { SharedUniforms } from "./uniforms.ts";
 
@@ -24,13 +19,19 @@ function lumps(x: number, y: number, cells: number): number {
   return ease(row(j), row(j + 1), v - j);
 }
 
+/** Red: the noise. Green and blue: how steeply it falls in x and y, for the light on the mist. */
 export function createCloudTexture(): DataTexture {
-  const data = Uint8Array.from({ length: TEXELS * TEXELS }, (_, i) => {
+  const noise = Uint8Array.from({ length: TEXELS * TEXELS }, (_, i) => {
     const x = i % TEXELS;
     const y = Math.floor(i / TEXELS);
     return 255 * (lumps(x, y, 16) * 0.7 + lumps(x, y, 37) * 0.2 + lumps(x, y, 64) * 0.1);
   });
-  const t = new DataTexture(data, TEXELS, TEXELS, RedFormat, UnsignedByteType);
+  const fall = (i: number, step: number) => 128 + 1.5 * (noise.at(i - step)! - noise[(i + step) % noise.length]);
+  const data = Uint8ClampedArray.from({ length: noise.length * 4 }, (_, k) => {
+    const i = k >> 2;
+    return [noise[i], fall(i, 2), fall(i, 2 * TEXELS), 255][k % 4];
+  });
+  const t = new DataTexture(data, TEXELS, TEXELS);
   t.wrapS = RepeatWrapping;
   t.wrapT = RepeatWrapping;
   t.magFilter = LinearFilter;
@@ -56,26 +57,64 @@ vec3 cloudShade(vec2 at) {
   return mix(vec3(1.0), light, uClouds);
 }`;
 
+/**
+ * `mist` lays the morning mist between a point of the map and the viewer. `sun` is the light that reaches the point.
+ * Its density falls evenly from the ground to its top, so the depth along the view is the square of the rest of the way.
+ */
+const MIST = /* glsl */ `
+uniform sampler2D tMist;
+uniform float uMist;
+#if NUM_HEMI_LIGHTS > 0
+vec3 mist(vec3 light, vec3 glow, vec3 at, vec3 sun) {
+  vec3 land = texture2D(tMist, (at.xz + 0.5) / ${VSIZE}.0).rgb;
+  float high = max(0.0, at.y - land.r * LEVEL - 0.1);
+  if (high > 0.9 || land.b == 0.0) return light;
+  // The banks are looked up where the view crosses a smooth layer above the ground. So they pass in front of walls
+  // instead of sticking to them, and no step of the land squeezes or cuts them.
+  vec2 view = vec2(viewMatrix[0].z, viewMatrix[2].z);
+  vec2 q = at.xz + view * ${(1 / Math.sin(ELEVATION)).toFixed(4)} * (land.g * LEVEL + 0.3 - at.y);
+  // Long banks across the wind and finer, turned wisps that drift a little faster.
+  vec2 p = mat2(0.0055, -0.0034, 0.002, 0.0094) * q - uWind * vec2(0.0021, 0.0005);
+  vec3 broad = texture2D(tClouds, p).rgb;
+  vec3 wisp = texture2D(tClouds, mat2(0.0177, -0.027, 0.027, 0.0177) * q + uWind * vec2(-0.005, 0.0105)).rgb;
+  // It gathers over water first and stays there longest.
+  float bank = min(1.0, 3.0 * uMist) * smoothstep(1.0, 1.42, broad.r * 0.6 + wisp.r * 0.4 + 0.55 * land.b + 0.44 * uMist);
+  if (bank == 0.0) return light;
+  float rest = max(0.0, 1.0 - high / (0.3 + 0.6 * bank));
+  float depth = bank * rest * rest;
+  // Sides of a bank that face the sun are bright. The sun always stands on the same side of the view.
+  float lit = 0.45 + dot(broad.gb - 0.5, mat2(1.6, 2.8, -1.65, 2.7) * view) + dot(wisp.gb - 0.5, mat2(1.0, -1.0, 1.0, 1.0) * view);
+  vec3 colour = hemisphereLights[0].skyColor * 0.29 + directionalLights[0].color * sun * (0.37 * clamp(lit, 0.1, 1.0));
+  // Lamps and windows below still light it up.
+  return mix(light, colour + 0.8 * glow, depth / (depth + 0.8));
+}
+#endif`.replaceAll("LEVEL", ((STEP * 255) / 8).toFixed(4));
+
 /** Lets cloud shadows and the light of fires fall on a Lambert material. The sky still lights the shade. */
 export function underClouds(shader: WebGLProgramParametersWithUniforms, shared: SharedUniforms): void {
   Object.assign(shader.uniforms, shared);
   shader.fragmentShader = shader.fragmentShader
-    .replace("#include <lights_pars_begin>", `#include <lights_pars_begin>\n${CLOUDS}${FIRE_LIGHT}`)
+    .replace("#include <lights_pars_begin>", `#include <lights_pars_begin>\n${CLOUDS}${FIRE_LIGHT}${MIST}`)
     .replace(
       "#include <lights_fragment_end>",
       /* glsl */ `#include <lights_fragment_end>
 // The sun is the only direct light. Its shadows are in here already, so a cloud can't darken them again.
-reflectedLight.directDiffuse *= cloudShade((cameraPosition - vViewPosition * mat3(viewMatrix)).xz);`,
+vec3 place = cameraPosition - vViewPosition * mat3(viewMatrix);
+// No clouds while the mist is thick, see CityView.render.
+vec3 sunlight = uMist > 0.5 ? vec3(1.0) : cloudShade(place.xz);
+reflectedLight.directDiffuse *= sunlight;`,
     )
     // Added after all other light, so that a city without a fire keeps every colour to the last bit.
     .replace(
       "#include <opaque_fragment>",
       /* glsl */ `if (uFire > 0.0) {
-  vec3 at = cameraPosition - vViewPosition * mat3(viewMatrix);
-  vec3 lit = fireLight(at, normal) * diffuseColor.rgb;
+  vec3 lit = fireLight(place, normal) * diffuseColor.rgb;
   // Bright colours keep their texture and never outshine the flames.
   outgoingLight += lit / (1.0 + 1.3 * lit.r);
 }
+#if NUM_HEMI_LIGHTS > 0
+if (uMist > 0.0) outgoingLight = mist(outgoingLight, totalEmissiveRadiance, place, sunlight);
+#endif
 #include <opaque_fragment>`,
     );
 }

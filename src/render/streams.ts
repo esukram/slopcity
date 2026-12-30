@@ -176,10 +176,10 @@ export class Streams {
     this.mesh.renderOrder = 1.5;
   }
 
-  /** Rebuilds the ribbons if the land or the streams have changed. */
-  update(height: Uint8Array, stream: Uint8Array): void {
+  /** Rebuilds the ribbons if the land or the streams have changed, and tells whether they have. */
+  update(height: Uint8Array, stream: Uint8Array): boolean {
     const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((v, i) => v === b[i]);
-    if (same(height, this.shownHeight) && same(stream, this.shownStream)) return;
+    if (same(height, this.shownHeight) && same(stream, this.shownStream)) return false;
     this.shownHeight = height.slice();
     this.shownStream = stream.slice();
     this.stones = [];
@@ -196,6 +196,7 @@ export class Streams {
     g.setIndex(index);
     g.computeVertexNormals();
     this.mesh.geometry = g;
+    return true;
   }
 
   private ribbon(

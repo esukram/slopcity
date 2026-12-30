@@ -1,5 +1,5 @@
 import { DataTexture, LinearFilter, NearestFilter, RedFormat, RGBAFormat, UnsignedByteType } from "three";
-import { SIZE, TILES, VSIZE } from "../sim/grid.ts";
+import { clamp, SEA_LEVEL, SIZE, TILES, tileAt, VSIZE } from "../sim/grid.ts";
 
 /**
  * City state for the ground shader. Uploading these small textures replaces rebuilding meshes when
@@ -76,4 +76,51 @@ export function shadeCanopy(texture: DataTexture, x: number, z: number, scale: n
       data[p] += (255 - data[p]) * falloff * falloff;
     }
   }
+}
+
+export function createMistTexture(): DataTexture {
+  const t = new DataTexture(new Uint8Array(VSIZE * VSIZE * 4), VSIZE, VSIZE);
+  t.magFilter = LinearFilter;
+  t.minFilter = LinearFilter;
+  return t;
+}
+
+/** Mean, or lowest value, of all vertices up to `reach` away in x and y. */
+function around(from: Float32Array, reach: number, lowest = false): Float32Array {
+  let a = from;
+  for (const step of [1, VSIZE]) {
+    const out = new Float32Array(a.length);
+    for (let v = 0; v < a.length; v++) {
+      const place = step === 1 ? v % VSIZE : Math.floor(v / VSIZE);
+      let sum = 0;
+      let least = Infinity;
+      for (let k = Math.max(-reach, -place); k <= Math.min(reach, SIZE - place); k++) {
+        const near = a[v + k * step];
+        sum += near;
+        if (near < least) least = near;
+      }
+      out[v] = lowest ? least : sum / (Math.min(reach, SIZE - place) + Math.min(reach, place) + 1);
+    }
+    a = out;
+  }
+  return a;
+}
+
+/** Red: height of the ground or water. Green: the same without bumps. Blue: how readily morning mist gathers there. */
+export function paintMist(texture: DataTexture, height: Uint8Array, stream: Uint8Array): void {
+  const land = Float32Array.from(height, (h) => Math.max(SEA_LEVEL - 0.3, h));
+  const wet = land.map((h, v) => (h < SEA_LEVEL ? 1 : stream[tileAt(v % VSIZE, Math.floor(v / VSIZE))] ? 2.5 : 0));
+  const level = around(around(land, 4), 4);
+  const low = around(around(land, 4, true), 4);
+  const damp = around(around(wet, 3), 3);
+  const data = bytesOf(texture);
+  for (let v = 0; v < land.length; v++) {
+    const [x, y] = [v % VSIZE, Math.floor(v / VSIZE)];
+    // It loves water and avoids what rises above its surroundings. It ends before the edge of the map does.
+    const ready = 0.5 + 0.4 * Math.min(1, damp[v]) - 0.09 * (level[v] - low[v]);
+    data[v * 4] = 8 * land[v];
+    data[v * 4 + 1] = 8 * level[v];
+    data[v * 4 + 2] = 255 * clamp(ready, 0, 1) * Math.min(1, Math.min(x, y, SIZE - x, SIZE - y) / 5);
+  }
+  texture.needsUpdate = true;
 }
