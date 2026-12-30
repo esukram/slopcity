@@ -203,13 +203,19 @@ const offerBar = el(
 );
 offerBar.hidden = true;
 const cardTitle = el("h2");
-const cardHead = el(
-  "header",
-  {},
-  cardTitle,
-  iconButton("close", "Close", () => showCard(null), { class: "plain" }),
+const cardBody = el("div");
+// The header stays while the body refreshes. Replacing a button between press and release loses the click.
+const card = el(
+  "section",
+  { class: "card", attrs: { "aria-label": "Details" } },
+  el(
+    "header",
+    {},
+    cardTitle,
+    iconButton("close", "Close", () => showCard(null), { class: "plain" }),
+  ),
+  cardBody,
 );
-const card = el("section", { class: "card", attrs: { "aria-label": "Details" } }, cardHead);
 card.hidden = true;
 const toasts = el("div", { class: "toasts", attrs: { role: "log" } });
 const signs = el("div", { class: "signs" });
@@ -426,15 +432,24 @@ function showCard(at: Tile | null): void {
   card.hidden = at === null;
   if (at) sound.play("click");
   refreshCard();
+  if (at) uncoverCard();
+}
+
+/** Closes a panel that lies over the card, or selecting a tile would seem to do nothing. */
+function uncoverCard(): void {
+  const a = card.getBoundingClientRect();
+  for (const p of panels) {
+    if (!p.isOpen) continue;
+    const b = p.root.getBoundingClientRect();
+    if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) p.close();
+  }
 }
 
 function refreshCard(): void {
   if (!inspected) return;
   const r = inspect(session.city, tileAt(inspected.x, inspected.y));
   setText(cardTitle, r.title);
-  // The header stays, because a button that is replaced loses the focus.
-  while (cardHead.nextSibling) cardHead.nextSibling.remove();
-  card.append(
+  cardBody.replaceChildren(
     r.problem ? el("p", { class: "problem" }, r.problem) : "",
     el("dl", {}, ...r.facts.flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)])),
     r.note ? el("p", { class: "note" }, r.note) : "",
