@@ -80,7 +80,7 @@ export class Daylight {
     const day = smooth(5.5, 8, hour) * (1 - smooth(17.5, 20, hour));
     const dusk = Math.max(0, 1 - Math.abs(hour - 18.6) / 1.5);
     // The colours of the morning come before its light does.
-    const dawn = (from: number, to: number) => smooth(from, to, hour) * (1 - smooth(7, 8.9, hour));
+    const dawn = (from: number, to: number) => smooth(from, to, hour) * (1 - smooth(6.4, 8.3, hour));
     const blend = (pick: (m: Mood) => Color, out: Color, morning = dawn(4.6, 5.8)) =>
       out
         .copy(pick(NIGHT))
@@ -90,12 +90,12 @@ export class Daylight {
     const value = (pick: (m: Mood) => number) => {
       const base = pick(NIGHT) + (pick(DAY) - pick(NIGHT)) * day;
       const lit = base + (pick(DUSK) - base) * dusk * 0.6;
-      return lit + (pick(DAWN) - lit) * dawn(4.8, 7);
+      return lit + (pick(DAWN) - lit) * dawn(4.8, 6.6);
     };
     blend((m) => m.sun, this.sun.color);
     blend((m) => m.sky, this.sky.color);
     blend((m) => m.bounce, this.sky.groundColor);
-    blend((m) => m.background, this.background, dawn(4.8, 7));
+    blend((m) => m.background, this.background, dawn(4.8, 6.6));
     this.sun.intensity = value((m) => m.sunPower);
     this.sky.intensity = value((m) => m.fill);
     this.shared.uNight.value = 1 - smooth(5.8, 7.2, hour) * (1 - smooth(17.8, 19.4, hour));

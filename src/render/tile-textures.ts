@@ -85,23 +85,17 @@ export function createMistTexture(): DataTexture {
   return t;
 }
 
-/** Mean, or lowest value, of all vertices up to `reach` away in x and y. */
-function around(from: Float32Array, reach: number, lowest = false): Float32Array {
-  let a = from;
-  for (const step of [1, VSIZE]) {
-    const out = new Float32Array(a.length);
-    for (let v = 0; v < a.length; v++) {
-      const place = step === 1 ? v % VSIZE : Math.floor(v / VSIZE);
+/** Smooth copy of a map of vertices: twice the mean of everything up to `reach` away in x and y. */
+function smoothed(map: Float32Array, reach: number): Float32Array {
+  let a = map;
+  for (const step of [1, VSIZE, 1, VSIZE]) {
+    a = a.map((_, v, from) => {
+      const place = Math.floor(v / step) % VSIZE;
+      const [first, last] = [Math.max(-reach, -place), Math.min(reach, SIZE - place)];
       let sum = 0;
-      let least = Infinity;
-      for (let k = Math.max(-reach, -place); k <= Math.min(reach, SIZE - place); k++) {
-        const near = a[v + k * step];
-        sum += near;
-        if (near < least) least = near;
-      }
-      out[v] = lowest ? least : sum / (Math.min(reach, SIZE - place) + Math.min(reach, place) + 1);
-    }
-    a = out;
+      for (let k = first; k <= last; k++) sum += from[v + k * step];
+      return sum / (last - first + 1);
+    });
   }
   return a;
 }
@@ -113,17 +107,15 @@ export function paintMist(texture: DataTexture, height: Uint8Array, stream: Uint
     const tile = tileAt(Math.min(v % VSIZE, SIZE - 1), Math.min(Math.floor(v / VSIZE), SIZE - 1));
     return h < SEA_LEVEL ? 1 : stream[tile] ? 2.5 : 0;
   });
-  const level = around(around(land, 4), 4);
-  const low = around(around(land, 4, true), 4);
-  const damp = around(around(wet, 3), 3);
+  const [level, wide, damp] = [smoothed(land, 4), smoothed(land, 9), smoothed(wet, 3)];
   const data = bytesOf(texture);
   for (let v = 0; v < land.length; v++) {
     const [x, y] = [v % VSIZE, Math.floor(v / VSIZE)];
-    // It loves water and avoids what rises above its surroundings. It ends before the edge of the map does.
-    const ready = 0.47 + 0.43 * Math.min(1, damp[v]) - 0.09 * (level[v] - low[v]);
+    // It loves water and avoids what rises above its surroundings. It ends at the edge of the map.
+    const ready = 0.37 + 0.43 * Math.min(1, damp[v]) - 0.05 * (level[v] - wide[v]);
     data[v * 4] = 8 * land[v];
     data[v * 4 + 1] = 8 * level[v];
-    data[v * 4 + 2] = 255 * clamp(ready, 0, 1) * Math.min(1, Math.min(x, y, SIZE - x, SIZE - y) / 3);
+    data[v * 4 + 2] = 255 * clamp(ready, 0, 1) * Math.min(1, Math.min(x, y, SIZE - x, SIZE - y) / 1.5);
   }
   texture.needsUpdate = true;
 }

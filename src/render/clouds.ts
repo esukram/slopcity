@@ -59,17 +59,17 @@ vec3 cloudShade(vec2 at) {
 }`;
 
 /**
- * `mist` lays the morning mist between a point of the map and the viewer. `sun` is the light that reaches the point.
+ * `mist` lays the morning mist between a point of the map and the viewer.
  * Its density falls evenly from the ground to its top, so the depth along the view is the square of the rest of the way.
  */
 const MIST = /* glsl */ `
 uniform sampler2D tMist;
 uniform float uMist;
 #if NUM_HEMI_LIGHTS > 0
-vec3 mist(vec3 light, vec3 glow, vec3 at, vec3 sun) {
+vec3 mist(vec3 light, vec3 glow, vec3 at) {
   vec3 land = texture2D(tMist, (at.xz + 0.5) / ${VSIZE}.0).rgb;
   float high = max(0.0, at.y - land.r * LEVEL - 0.1);
-  if (high > 0.9 || land.b == 0.0) return light;
+  if (high > 0.8 || land.b == 0.0) return light;
   // The banks are looked up where the view crosses a smooth layer above the ground. So they pass in front of walls
   // instead of sticking to them, and no step of the land squeezes or cuts them.
   vec2 view = vec2(viewMatrix[0].z, viewMatrix[2].z);
@@ -78,17 +78,17 @@ vec3 mist(vec3 light, vec3 glow, vec3 at, vec3 sun) {
   vec2 p = mat2(0.0055, -0.0034, 0.002, 0.0094) * q - uWind * vec2(0.0021, 0.0005);
   vec3 broad = texture2D(tClouds, p).rgb;
   vec3 wisp = texture2D(tClouds, mat2(0.0177, -0.027, 0.027, 0.0177) * q + uWind * vec2(-0.005, 0.0105)).rgb;
-  // It gathers over water first and stays there longest.
-  float bank = min(1.0, 3.0 * uMist) * smoothstep(1.0, 1.42, broad.r * 0.6 + wisp.r * 0.4 + 0.55 * land.b + 0.44 * uMist);
-  if (bank == 0.0) return light;
-  float rest = max(0.0, 1.0 - high / (0.3 + 0.5 * bank));
-  float depth = bank * rest * rest;
   // Sides of a bank that face the sun are bright. The sun always stands on the same side of the view.
-  float lit = 0.6 + dot(broad.gb - 0.5, mat2(1.5, 4.0, -2.3, 2.6) * view) + dot(wisp.gb - 0.5, mat2(1.4, 0.5, -0.5, 1.4) * view);
-  vec3 rose = vec3(0.43, 0.36, 0.34);
-  vec3 colour = hemisphereLights[0].skyColor * 0.29 + directionalLights[0].color * sun * rose * clamp(lit, 0.2, 1.1);
+  float lean = dot(broad.gb + 0.35 * wisp.gb - 0.675, mat2(1.5, 4.0, -2.3, 2.6) * view);
+  // It gathers over water first and stays there longest. The second value is for the shadow below the bank.
+  vec2 body = broad.r * 0.6 + wisp.r * 0.4 + 0.55 * land.b + 0.44 * uMist - vec2(0.0, 0.16 * lean);
+  if (max(body.x, body.y) <= 1.0) return light;
+  vec2 bank = min(1.0, 3.0 * uMist) * smoothstep(1.0, 1.42, body);
+  float rest = max(0.0, 1.0 - 1.25 * high);
+  float depth = bank.x * rest * rest;
+  vec3 colour = hemisphereLights[0].skyColor * 0.31 + directionalLights[0].color * vec3(0.42, 0.385, 0.375) * clamp(0.65 + lean, 0.3, 1.1);
   // Lamps and windows below still light it up. It never hides them, least of all away from water.
-  return mix(light, colour + 0.8 * glow, depth / (depth + 1.5 - 0.8 * land.b));
+  return mix(light * (1.0 - (0.25 - 0.31 * high) * bank.y), colour + 0.8 * glow, depth / (depth + 1.5 - 0.8 * land.b));
 }
 #endif`.replaceAll("LEVEL", ((STEP * 255) / 8).toFixed(4));
 
@@ -102,8 +102,7 @@ export function underClouds(shader: WebGLProgramParametersWithUniforms, shared: 
       /* glsl */ `#include <lights_fragment_end>
 // The sun is the only direct light. Its shadows are in here already, so a cloud can't darken them again.
 vec3 place = cameraPosition - vViewPosition * mat3(viewMatrix);
-vec3 sunlight = cloudShade(place.xz);
-reflectedLight.directDiffuse *= sunlight;`,
+reflectedLight.directDiffuse *= cloudShade(place.xz);`,
     )
     // Added after all other light, so that a city without a fire keeps every colour to the last bit.
     .replace(
@@ -114,7 +113,7 @@ reflectedLight.directDiffuse *= sunlight;`,
   outgoingLight += lit / (1.0 + 1.3 * lit.r);
 }
 #if NUM_HEMI_LIGHTS > 0
-if (uMist > 0.0) outgoingLight = mist(outgoingLight, totalEmissiveRadiance, place, sunlight);
+if (uMist > 0.0) outgoingLight = mist(outgoingLight, totalEmissiveRadiance, place);
 #endif
 #include <opaque_fragment>`,
     );

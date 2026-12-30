@@ -91,9 +91,9 @@ void main() {
     // Lamps catch the camera as the car turns.
     float facing = vEnd * (mat3(modelViewMatrix)*heading).z;
     float brake = vEnd < 0.0 ? vBrake : 0.0;
-    vEnd *= (0.14 + 1.08*smoothstep(-0.62, 0.82, facing)) * (1.0 + 0.29*brake) * (1.0 - 0.5*uMist);
+    vEnd *= (0.14 + 1.08*smoothstep(-0.62, 0.82, facing)) * (1.0 + 0.29*brake) * (1.0 - 0.3*uMist);
     // Mist spreads the glow and dims its core.
-    view.xy += vPoint * clamp(3.6*uPixel, 0.055, 0.126) * (1.0 + 0.15*brake) * (1.0 + 0.8*uMist);
+    view.xy += vPoint * clamp(3.6*uPixel, 0.055, 0.126) * (1.0 + 0.15*brake) * (1.0 + 0.4*uMist);
     gl_Position = projectionMatrix * view;
   }
 }`,
