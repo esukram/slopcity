@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { Vector3 } from "three";
+import { Matrix4, Vector3 } from "three";
+import { modelFor } from "../src/models/catalogue.ts";
 import { WATER_Y } from "../src/render/constants.ts";
 import { Pieces } from "../src/render/pieces.ts";
 
@@ -12,18 +13,30 @@ function shatter(floor: (x: number, z: number) => number) {
   return pieces.live;
 }
 
-test("pieces of a building come to rest on the ground, also on a slope", () => {
+test("pieces lie on the ground in the end, also on a slope", () => {
+  const { position } = modelFor("piece").main.attributes;
   const slope = (x: number) => 0.42 * x - 3;
-  for (const { path, times, size } of shatter(slope)) {
-    const above = path[3].y - slope(path[3].x);
-    expect(above).toBeGreaterThan(0);
-    expect(above).toBeLessThan(size.x);
-    expect(times).toEqual([...times].sort((a, b) => a - b));
-    expect(times[3] - times[0]).toBeLessThan(4);
+  for (const { path, flat, size } of shatter(slope)) {
+    const place = new Matrix4().compose(path[3], flat, size);
+    const corners = Array.from({ length: position.count }, (_, i) =>
+      new Vector3().fromBufferAttribute(position, i).applyMatrix4(place),
+    );
+    const gap = Math.min(...corners.map((c) => c.y - slope(c.x)));
+    expect(Math.abs(gap)).toBeLessThan(0.12 * size.x);
   }
 });
 
-test("pieces never fly into the buildings next door", () => {
+test("pieces bounce, small bits more than slabs", () => {
+  const hop = (isSlab: boolean) => {
+    const all = shatter(() => 0).filter((p) => p.isSlab === isSlab);
+    const long = all.filter((p) => p.times[2] - p.times[1] > 0.1);
+    return long.length / all.length;
+  };
+  expect(hop(false)).toBeGreaterThan(0.9);
+  expect(hop(true)).toBeGreaterThan(0.6);
+});
+
+test("pieces never fly over the buildings next door", () => {
   const isFree = (x: number, z: number) => Math.max(Math.abs(x), Math.abs(z)) < 1.6;
   for (const { path } of shatter((x, z) => (isFree(x, z) ? 0 : Number.NaN)))
     for (const { x, z } of path) expect(isFree(x, z)).toBe(true);

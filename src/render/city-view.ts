@@ -333,7 +333,7 @@ export class CityView {
     if (this.risers.some((r) => now >= rubbleAt(r) && now - dt < rubbleAt(r))) this.syncGround();
     this.fresh.begin();
     // Many at once share the pieces that are left, so that none has to vanish for another.
-    const need = this.risers.reduce((sum, r) => sum + lostBy(r, now + 99) - lostBy(r, now - dt), 0);
+    const need = this.risers.reduce((sum, r) => sum + lostBy(r, endOf(r)) - lostBy(r, now - dt), 0);
     const share = Math.min(1, (MOST - this.pieces.live.length) / need);
     for (const r of this.risers) {
       this.pose(r, now, share * (lostBy(r, now) - lostBy(r, now - dt)));
@@ -374,12 +374,12 @@ export class CityView {
     // RISE in building-material.ts moves it in the same way.
     const place = (p: Vector3) => {
       p.applyAxisAngle(this.camera.camera.up, instance.turn);
-      p.y = tall * (p.y - lean[0] * p.x - lean[1] * p.z) - sunk;
+      p.y = tall * (p.y - tall * (lean[0] * p.x + lean[1] * p.z)) - sunk;
       p.set(x + p.x + lean[0] * p.y, lot + p.y, z + p.z + lean[1] * p.y);
     };
     const tips = new Vector3(4 * lean[0], 0, 4 * lean[1]);
-    for (let i = Math.random(); i < loss; i++)
-      for (let k = 0; k < 20 && !this.pieces.breakOff(now, key, instance, heavy, tips, place); k++);
+    for (let i = loss && Math.random(); i < loss && this.pieces.live.length < MOST; i++)
+      for (let k = 0; k < 40 && !this.pieces.breakOff(now, key, instance, heavy, tips, place); k++);
     for (const { it, height, least } of tops) {
       it.y = y + Math.max(least, height * tall - sunk);
       // The blades of a rotor are not crushed, so they go deeper than the mast.
