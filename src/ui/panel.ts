@@ -9,6 +9,7 @@ export abstract class Panel {
   private static current: Panel | null = null;
   readonly root: HTMLElement;
   protected readonly body = el("div", { class: "panel-body" });
+  private readonly closeButton = iconButton("close", "Close", () => this.close(), { class: "plain" });
   private built = false;
   /** Had the focus when the panel opened, and gets it back. */
   private opener: Element | null = null;
@@ -20,8 +21,7 @@ export abstract class Panel {
     readonly symbol: IconName,
     kind = "",
   ) {
-    const close = iconButton("close", "Close", () => this.close(), { class: "plain" });
-    const head = el("header", { class: "panel-head" }, icon(symbol), el("h2", {}, title), close);
+    const head = el("header", { class: "panel-head" }, icon(symbol), el("h2", {}, title), this.closeButton);
     this.root = el("section", { class: `panel ${kind}`, attrs: { "aria-label": title } }, head, this.body);
     this.root.hidden = true;
     makeDraggable(this.root, head);
@@ -65,6 +65,21 @@ export abstract class Panel {
     this.close();
     this.body.replaceChildren();
     this.built = false;
+  }
+
+  /** True between press and release. A layout that changes in between moves the button away and loses the click. */
+  protected get pressed(): boolean {
+    return this.body.matches(":active");
+  }
+
+  /** Changes the content. If the focused button is not part of it any more, the focus goes to the Close button. */
+  protected keepFocus(change: () => void): void {
+    const focused = document.activeElement;
+    const inside = this.body.contains(focused);
+    change();
+    if (!inside || focused === document.activeElement) return;
+    const next = this.body.contains(focused) ? (focused as HTMLElement) : this.closeButton;
+    next.focus({ preventScroll: true });
   }
 
   /** Throws the content away so that the next `open` builds it again. */
