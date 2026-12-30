@@ -81,8 +81,9 @@ export class Fleet {
     for (const b of c.buildings) if (b && kindOf(b).siting === "shore" && !known.has(b)) this.moor(c, b);
     if (this.ships.length) this.water = openWater(c);
     for (const s of this.ships) {
+      if (!s.way) continue;
       const water = this.waterFor(s);
-      s.lost ||= s.way?.some((p, i) => i > s.at && i % 4 === 0 && !fits(water, s.hull, ...p)) ?? false;
+      s.lost ||= s.way.some((p, i) => i > s.at && i % 4 === 0 && !fits(water, s.hull, ...p));
     }
   }
 
@@ -118,12 +119,12 @@ export class Fleet {
     }
   }
 
-  /** Moves everything on by `dt` seconds. */
-  advance(c: City, dt: number): void {
+  /** Moves everything on by `dt` seconds, 0 in a pause. Ships appear and vanish with their port all the same, in `fade`. */
+  advance(c: City, dt: number, fade = dt): void {
     const isGone = (s: Ship) => c.buildings[s.home.id] !== s.home;
     for (const s of this.ships) {
       s.lost ||= isGone(s) || (s.way !== null && !s.home.powered);
-      s.shown = clamp(s.shown + (s.lost ? -dt / 1.5 : dt), 0, 1);
+      s.shown = clamp(s.shown + (s.lost ? -fade / 1.5 : fade), 0, 1);
       if (s.lost && s.shown === 0) Object.assign(s, { lost: false, way: null, pose: s.berth, speed: 0, wait: 30 });
       if (s.way) {
         s.speed += ((s.lost ? 0 : paceOf(s)) - s.speed) * Math.min(1, 3 * dt);
@@ -134,7 +135,7 @@ export class Fleet {
         Object.assign(s, { way: null, speed: 0, wait: isHere(s) ? rest : 0.4 * rest });
       }
       s.wait -= dt;
-      if (s.wait < 0 && s.own.length && s.home.powered) this.start(s);
+      if (s.wait < 0 && s.own.length && s.home.powered && !s.lost) this.start(s);
     }
     this.ships = this.ships.filter((s) => s.shown > 0 || !isGone(s));
   }

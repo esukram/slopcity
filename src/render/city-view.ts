@@ -861,6 +861,7 @@ export class CityView {
 
     this.raise(c, dt);
     this.animate(c, running ? dt : 0);
+    this.ships.update(c, dt, running, this.particles);
     this.burn(dt);
     this.fireLight.update(dt, this.fires);
     this.lampGlow.update(this.camera, this.width, this.height, this.renderer.getPixelRatio(), show);
@@ -882,7 +883,6 @@ export class CityView {
     for (const w of this.turbines)
       out.add("rotor", { ...plain, x: w.x, y: w.y, z: w.z + 0.12, seed: 0, turn: 0, roll: this.spin * w.speed });
     this.addPlane(c, out);
-    this.ships.update(c, dt, this.particles);
     this.tornado.group.visible = false;
     this.shared.uTornado.value.set(-1, -1);
     const g = this.ghost && inMap(Math.floor(this.ghost.x), Math.floor(this.ghost.y)) ? this.ghost : null;

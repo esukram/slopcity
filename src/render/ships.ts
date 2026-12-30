@@ -59,12 +59,12 @@ export class Ships {
     this.group.add(this.hulls.group, this.wakes);
   }
 
-  /** Moves the ships on by `dt` seconds and draws them. */
-  update(c: City, dt: number, particles: Particles): void {
-    this.fleet.advance(c, dt);
-    this.time += dt;
+  /** Moves the ships on by `dt` seconds, unless the game is paused, and draws them. */
+  update(c: City, dt: number, running: boolean, particles: Particles): void {
+    this.fleet.advance(c, running ? dt : 0, dt);
+    this.time += running ? dt : 0;
     this.hulls.begin();
-    for (const s of this.fleet.ships) this.addHull(c, s, dt, particles);
+    for (const s of this.fleet.ships) this.addHull(c, s, running ? dt : 0, particles);
     this.hulls.end();
     const moving = this.fleet.ships.filter((s) => s.way);
     for (const [i, s] of moving.entries()) this.addWake(s, i);
@@ -113,8 +113,9 @@ export class Ships {
       const far = (i / (PAIRS - 1)) * long;
       const [x, z, dx, dz] = poseOf({ ...s, at: s.at + (length / 2 - far) * 10 * fine });
       const wide = 0.35 * width + 0.28 * far;
-      const power =
-        ((s.shown * s.speed) / CRUISE[s.kind]) * (1 - far / long) ** 1.3 * Math.min(1, Math.max(0, come - far));
+      // It is thin at the bow, and ends where the ship set off.
+      const ends = Math.min(1, 0.25 + (1.5 * far) / length) * Math.min(1, Math.max(0, come - far));
+      const power = ((s.shown * s.speed) / CRUISE[s.kind]) * (1 - far / long) ** 1.3 * ends;
       for (const side of [0, 1]) {
         const across = (2 * side - 1) * wide;
         this.place.setXYZ((slot * PAIRS + i) * 2 + side, x - dz * across, WATER_Y + 0.012, z + dx * across);
