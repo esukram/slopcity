@@ -1,4 +1,4 @@
-import { button, el } from "./dom.ts";
+import { button, el, isCompact } from "./dom.ts";
 
 /**
  * A window. `build` creates the content once, `refresh` updates it a few times per second while
@@ -69,7 +69,7 @@ function raise(node: HTMLElement): void {
 function makeDraggable(node: HTMLElement, handle: HTMLElement): void {
   node.addEventListener("pointerdown", () => raise(node));
   handle.addEventListener("pointerdown", (down) => {
-    if ((down.target as HTMLElement).closest("button")) return;
+    if (isCompact() || (down.target as HTMLElement).closest("button")) return;
     const box = node.getBoundingClientRect();
     const dx = down.clientX - box.left;
     const dy = down.clientY - box.top;

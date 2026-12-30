@@ -90,7 +90,7 @@ export class EmergencyBanner {
     const time = !paused
       ? "The calendar stands still."
       : out > 0
-        ? "The game is paused. Press Space and the crew starts."
+        ? "The game is paused. The crew starts when you let it run."
         : "The game is paused.";
     setText(this.text, `${name}. ${text(burning)} ${time}`);
     this.send.hidden = crew === undefined;

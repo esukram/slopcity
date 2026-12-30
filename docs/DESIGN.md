@@ -24,11 +24,11 @@ below ground, and a dry sense of humour.
   other city builders.
 - TypeScript `strict`, no `any`. Bun is package manager, bundler and test runner.
   One runtime dependency: Three.js.
-- Desktop first (mouse and keyboard). Current Chrome, Firefox, Safari.
+- Desktop first (mouse and keyboard), with a first layout and gestures for phones. Current Chrome, Firefox, Safari.
 
 ### Not in v1
 
-Multiplayer, scenario editor, touch UI, mods.
+Multiplayer, scenario editor, mods.
 
 ## 2. Scope
 
@@ -321,6 +321,11 @@ as the overlay selector, and a query card that says *why* ("No power", "No free 
 
 Two reviewers accepted plain DOM and one preferred Preact. Plain DOM is the smaller commitment; the
 `Panel` contract keeps a later switch local to `ui/`.
+
+**Phones** (width up to 700 px or height up to 500 px) get the same elements in another place: tools at the bottom, the
+minimap folded away, panels over the whole width or, on a phone on its side, next to the map. One finger uses the tool,
+or moves the map while looking around. Two fingers always move and zoom and never build, so a second finger also takes
+back a drag that has not ended.
 
 ### 4.9 Tests
 

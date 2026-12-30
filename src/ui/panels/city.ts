@@ -296,7 +296,14 @@ export class HelpPanel extends Panel {
   }
 
   protected build(): void {
-    const keys: [string, string][] = [
+    const touch: [string, string][] = [
+      ["Tap", "Use the tool, or look at a tile"],
+      ["Drag", "Draw areas and paths with the tool"],
+      ["Drag while looking around", "Move the map"],
+      ["Two fingers", "Move and zoom the map"],
+      ["Magnifier", "Put the tool away"],
+    ];
+    const mouse: [string, string][] = [
       ["Left mouse button", "Use the tool; drag for areas and paths"],
       ["Right mouse button", "Drag the map"],
       ["Mouse wheel", "Zoom"],
@@ -305,6 +312,7 @@ export class HelpPanel extends Panel {
       ["Space, 1 to 4", "Pause and speed"],
       ["Escape", "Put the tool away"],
     ];
+    const keys = matchMedia("(pointer: coarse)").matches ? touch : mouse;
     this.body.append(
       el(
         "p",

@@ -3,7 +3,8 @@ import { launch, serve } from "./browser.ts";
 
 /**
  * Plays the built game in headless Chrome with real mouse and keyboard input: new city, road by
- * dragging, town, save, reload. Fails if the reloaded city differs in any byte.
+ * dragging, town, save, reload. Then the same map on a phone, with fingers. Fails if the reloaded city differs
+ * in any byte.
  */
 const PATIENCE = { timeout: 60_000 };
 const { url, server } = await serve(process.env.DIST ?? "dist");
@@ -191,6 +192,43 @@ try {
     return day > clear && overlay <= clear && view.stats().triangles > clear && hash() === before;
   });
   check(vortex, "the paused tornado renders by day and night, clears on overlays and leaves city state unchanged");
+
+  // On a phone one finger draws, and two fingers move and zoom without building anything.
+  await page.setViewport({ width: 390, height: 760, isMobile: true, hasTouch: true });
+  // Turning touch on reloads the page.
+  await page.waitForFunction(() => "slopCity" in window && window.slopCity.session.city.founded, PATIENCE);
+  const drawn = () =>
+    page.evaluate(() => ({
+      roads: window.slopCity.session.city.surface.reduce((n, s) => n + (s & 1), 0),
+      zoom: window.slopCity.view.camera.zoom,
+    }));
+  await page.evaluate(() => {
+    window.slopCity.view.camera.centreOn(64, 64);
+    window.slopCity.view.camera.setZoom(30);
+    document.querySelector<HTMLButtonElement>('.rail-button[aria-label="Roads"]')?.click();
+    document.querySelector<HTMLButtonElement>(".flyout .tool")?.click();
+  });
+  const untouched = await drawn();
+  const one = await page.touchscreen.touchStart(150, 330);
+  await one.move(250, 400);
+  const offer = await page.evaluate(() => document.querySelector(".hint")?.textContent ?? "");
+  check(offer.startsWith("Road: $"), `one finger shows the price of a road (${offer})`);
+  const two = await page.touchscreen.touchStart(150, 400);
+  await one.move(290, 330);
+  await two.move(90, 440);
+  await two.end();
+  await one.end();
+  const pinched = await drawn();
+  check(pinched.roads === untouched.roads, "a second finger takes the drag back");
+  // The fingers were 100 pixels apart when the second one landed, and 228 at the end.
+  check(
+    Math.abs(pinched.zoom / untouched.zoom - 2.28) < 0.05,
+    `two fingers zoom (${untouched.zoom} to ${pinched.zoom.toFixed(1)})`,
+  );
+  const finger = await page.touchscreen.touchStart(150, 330);
+  await finger.move(230, 400);
+  await finger.end();
+  check((await drawn()).roads > pinched.roads, "one finger draws a road");
   check(problems.length === 0, `no errors in the console ${problems.join("; ")}`);
 } finally {
   await browser.close();

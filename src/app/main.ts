@@ -10,7 +10,7 @@ import type { Command } from "../sim/commands.ts";
 import type { CityEvent } from "../sim/events.ts";
 import { tileAt } from "../sim/grid.ts";
 import { hashCity } from "../sim/save.ts";
-import { button, el, money, setText } from "../ui/dom.ts";
+import { button, el, isCompact, money, setText } from "../ui/dom.ts";
 import { EmergencyBanner } from "../ui/emergency.ts";
 import { Hud } from "../ui/hud.ts";
 import { Minimap } from "../ui/minimap.ts";
@@ -122,6 +122,14 @@ function openCity(c: City, resume = true): void {
 
 let resumeSpeed = 0;
 const jump = (x: number, y: number) => view.camera.centreOn(x + 0.5, y + 0.5);
+/** On a phone a panel covers the place that it points to. */
+const uncoverMap = () => {
+  if (isCompact()) for (const p of panels) p.close();
+};
+const jumpFromPanel = (x: number, y: number) => {
+  uncoverMap();
+  jump(x, y);
+};
 const budget = new BudgetPanel(session);
 const ordinances = new OrdinancePanel(session);
 const graphs = new GraphPanel(session);
@@ -133,10 +141,11 @@ const showOverlay = (key: OverlayKey) => {
     toolbar.select(QUERY);
   }
   minimap.show(key);
+  uncoverMap();
 };
 const advisors = new AdvisorPanel(session, showOverlay);
-const power = new PowerPanel(session, showOverlay, jump);
-const news = new NewsPanel(session, newsroom, jump);
+const power = new PowerPanel(session, showOverlay, jumpFromPanel);
+const news = new NewsPanel(session, newsroom, jumpFromPanel);
 const help = new HelpPanel();
 const cityPanel = new CityPanel(session, {
   open: (c) => leaveCity(() => openCity(c)),
@@ -198,7 +207,7 @@ const alarm = new EmergencyBanner(
 );
 founding.append(
   el("p", {}, "Shape the land for free. Raise hills, dig bays, let streams run."),
-  button("Other map", () => newCity.open()),
+  button("Change settings", () => newCity.open()),
   button(
     "Found the city",
     () => {
@@ -321,25 +330,28 @@ const input = new MapInput(canvas, view, {
     const { tool } = toolbar;
     if (tool.key === QUERY.key) {
       showCard(to);
-      return;
+      return true;
     }
     if (tool.key === SIGN.key) {
       askSign(to);
-      return;
+      return true;
     }
     const cmd = commandFor(tool, from, to);
-    if (!cmd) return;
+    if (!cmd) return true;
     const result = session.run(cmd);
     if (!result.ok) sound.play("error");
     // Show what the player did in this very frame.
     else sinceSync = Infinity;
-    preview(to, null);
+    // After a refusal the whole drag stays marked, because the reason belongs to it.
+    preview(to, result.ok ? null : from);
     refreshUi();
+    return result.ok;
   },
   cancel() {
     clearPreview();
     describeTool();
   },
+  looksOnly: () => toolbar.tool.key === QUERY.key,
 });
 
 function askSign(at: Tile): void {
@@ -477,8 +489,8 @@ const unlock = () => {
   sound.unlock();
   if (settings.music) applySettings();
 };
-window.addEventListener("pointerdown", unlock, { once: true });
-window.addEventListener("keydown", unlock, { once: true });
+// Lifting a finger counts as a user action for the browser, touching the screen does not.
+for (const type of ["pointerdown", "pointerup", "keydown"]) window.addEventListener(type, unlock, { once: true });
 
 window.addEventListener("keydown", (e) => {
   const typing = e.target instanceof HTMLElement && e.target.matches("input, select, textarea");
