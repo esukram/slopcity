@@ -87,6 +87,14 @@ function descent(t: number, heavy: boolean): number {
   return heavy ? 0.03 * Math.min(1, 7 * s) + 0.97 * s ** 3 : 0.3 * s + 0.7 * s * s;
 }
 
+/** How far a building has come at `now`: `t` of its rise, `past` of the time it takes to fall and `down` of the way. */
+function progress({ born, time, fall = STAYS }: Riser, now: number): { t: number; past: number; down: number } {
+  const past = MathUtils.clamp((now - fall.at) / fall.time, 0, 1);
+  // A fall takes over from wherever the rise has come to.
+  const t = MathUtils.clamp((Math.min(now, fall.at) - born) / time, 0, 1);
+  return { t, past, down: descent(past, fall.heavy) };
+}
+
 export interface Marks {
   tiles: readonly number[];
   refused: readonly number[];
@@ -302,66 +310,78 @@ export class CityView {
       this.syncGround();
     }
     this.fresh.begin();
-    for (const { key, instance, size, grown, plinth, born, time, reach, tops, fall = STAYS } of this.risers) {
-      const { x, z } = instance;
-      const { heavy } = fall;
-      const past = MathUtils.clamp((now - fall.at) / fall.time, 0, 1);
-      const down = descent(past, heavy);
-      const y = instance.y - plinth * down;
-      // A fall takes over from wherever the rise has come to.
-      const t = MathUtils.clamp((Math.min(now, fall.at) - born) / time, 0, 1);
-      // Rises with confidence, goes a touch too far and settles.
-      const left = 1 - t ** 1.35;
-      const up = (1 - 1.6 * left ** 3 + 0.6 * left ** 2) * (1 - down);
-      // A tower at the edge of the map would show below it, so it goes less deep and starts a little squeezed.
-      const depth = y + 0.7 + 0.7 * (Math.min(x, z, SIZE - x, SIZE - z) - size / 2);
-      // The storeys of a collapsing one are crushed on the way, and it tips over. Broad ones hardly do.
-      const frail = heavy ? Math.min(1, reach / size) : 0;
-      const sunk = MathUtils.clamp(reach * (1 - up - 0.25 * frail * down), 0, depth);
-      const tall = up + sunk / reach;
-      // It leaves bare soil, which breaks up in the end.
-      const clear = MathUtils.clamp((past - 0.55) / 0.45, 0, 1);
-      const soil = Math.max(grown ? 1 - Math.min(1, up) ** 4 : 0, 1 - (1 - down) ** 4) + clear;
-      // It also shudders and goes dark.
-      const tip = heavy && past > 0 ? 0.26 * frail * past + 0.012 * Math.sin(now * 50) * (1 - down) : 0;
-      const lean = [tip * Math.cos(instance.seed * 40), tip * Math.sin(instance.seed * 40)] as const;
-      const powered = instance.powered * (heavy ? Math.max(0, 1 - 4 * past) : 1);
-      // The lot ends up a hair lower, below that of whatever is built there next.
-      const lot = y - 0.02 * past;
-      if (past < 1) this.fresh.add(key, { ...instance, y: lot, sunk: sunk / tall, tall, soil, lean, powered });
-      if (fall !== STAYS && past < 1 && plinth) this.fresh.add("plinth", { ...instance, y, turn: 0 });
-      for (const { it, height, least } of tops) {
-        it.y = y + Math.max(least, height * tall - sunk);
-        if (past > 0) [it.x, it.z] = [x + lean[0] * (it.y - y), z + lean[1] * (it.y - y)];
-        if (down === 1) it.y -= 9;
-      }
-      if (grown && t < 1 && past < 1) {
-        const site = `site:${size}`;
-        // It sinks fast at first, so that a low roof is soon free. A hair lower, or its soil would fight with the new lot.
-        const gone = (1 - (1 - t) ** 1.6 * (1 - down)) * (modelFor(site).height + 0.1);
-        this.fresh.add(site, { ...instance, abandoned: 0, y: lot - 0.01, sunk: gone, soil: 1 + clear });
-      }
-      // A little dust at the foot, or as much as comes down. Many at once share the slots.
-      const before = descent(Math.max(0, now - dt - fall.at) / fall.time, heavy);
-      const most = Math.min(size * (heavy ? 12 + 12 * size : 20), 900 / this.risers.length);
-      let puffs = (down - before + (past > 0 && before === 0 ? 0.15 : 0)) * most;
-      if (t > 0 && t < 0.6 && past === 0) puffs = dt * size * Math.min(16 / time, 400 / this.risers.length);
-      const push = past > 0 ? (heavy ? 3.6 : 2.4) / Math.sqrt(size) : 0;
-      const power = past > 0 ? (heavy ? 0.8 : 0.6) * size ** 0.7 : 1;
-      for (let i = Math.random(); i < puffs; i++) {
-        const angle = Math.random() * 2 * Math.PI;
-        const far = size * (0.3 + 0.2 * Math.random());
-        // Around a rising one, and from all over the lot of a falling one.
-        const any = () => size * (Math.random() - 0.5);
-        const [dx, dz] = push ? [any(), any()] : [far * Math.cos(angle), far * Math.sin(angle)];
-        const tile = tileAt(Math.floor(x + dx), Math.floor(z + dz));
-        // A dam stands in its stream, and comes down in dust all the same.
-        if ((c.stream[tile] && !push) || isWet(c.height, xOf(tile), yOf(tile))) continue;
-        this.particles.emit(push ? "burst" : "grit", x + dx, y + 0.1, z + dz, power, [dx * push, dz * push]);
-      }
+    for (const r of this.risers) {
+      this.pose(r, now);
+      this.stirUp(c, r, now, dt);
     }
     this.fresh.end();
     this.icons.set(this.signs);
+  }
+
+  /** Draws a rising or falling building as it is at `now`, with its lot, its scaffold and what sits on it. */
+  private pose(r: Riser, now: number): void {
+    const { key, instance, size, grown, plinth, reach, tops, fall = STAYS } = r;
+    const { x, z } = instance;
+    const { heavy } = fall;
+    const { t, past, down } = progress(r, now);
+    const y = instance.y - plinth * down;
+    // Rises with confidence, goes a touch too far and settles.
+    const left = 1 - t ** 1.35;
+    const up = (1 - 1.6 * left ** 3 + 0.6 * left ** 2) * (1 - down);
+    // A tower at the edge of the map would show below it, so it goes less deep and starts a little squeezed.
+    const depth = y + 0.7 + 0.7 * (Math.min(x, z, SIZE - x, SIZE - z) - size / 2);
+    // The storeys of a collapsing one are crushed on the way, and it tips over. Broad ones hardly do.
+    const frail = heavy ? Math.min(1, reach / size) : 0;
+    const sunk = MathUtils.clamp(reach * (1 - up - 0.25 * frail * down), 0, depth);
+    const tall = up + sunk / reach;
+    // It leaves bare soil, which breaks up in the end.
+    const clear = MathUtils.clamp((past - 0.55) / 0.45, 0, 1);
+    const soil = Math.max(grown ? 1 - Math.min(1, up) ** 4 : 0, 1 - (1 - down) ** 4) + clear;
+    // It also shudders and goes dark.
+    const tip = heavy && past > 0 ? 0.26 * frail * past + 0.012 * Math.sin(now * 50) * (1 - down) : 0;
+    const lean = [tip * Math.cos(instance.seed * 40), tip * Math.sin(instance.seed * 40)] as const;
+    const powered = instance.powered * (heavy ? Math.max(0, 1 - 4 * past) : 1);
+    // The lot ends up a hair lower, below that of whatever is built there next.
+    const lot = y - 0.02 * past;
+    if (past < 1) this.fresh.add(key, { ...instance, y: lot, sunk: sunk / tall, tall, soil, lean, powered });
+    if (fall !== STAYS && past < 1 && plinth) this.fresh.add("plinth", { ...instance, y, turn: 0 });
+    for (const { it, height, least } of tops) {
+      it.y = y + Math.max(least, height * tall - sunk);
+      if (past > 0) [it.x, it.z] = [x + lean[0] * (it.y - y), z + lean[1] * (it.y - y)];
+      if (down === 1) it.y -= 9;
+    }
+    if (grown && t < 1 && past < 1) {
+      const site = `site:${size}`;
+      // It sinks fast at first, so that a low roof is soon free. A hair lower, or its soil would fight with the new lot.
+      const gone = (1 - (1 - t) ** 1.6 * (1 - down)) * (modelFor(site).height + 0.1);
+      this.fresh.add(site, { ...instance, abandoned: 0, y: lot - 0.01, sunk: gone, soil: 1 + clear });
+    }
+  }
+
+  /** Raises a little dust at the foot of a rising building, or as much as comes down. Many at once share the slots. */
+  private stirUp(c: City, r: Riser, now: number, dt: number): void {
+    const { instance, size, plinth, time, fall = STAYS } = r;
+    const { x, z } = instance;
+    const { heavy } = fall;
+    const { t, past, down } = progress(r, now);
+    const y = instance.y - plinth * down;
+    const before = descent(Math.max(0, now - dt - fall.at) / fall.time, heavy);
+    const most = Math.min(size * (heavy ? 12 + 12 * size : 20), 900 / this.risers.length);
+    let puffs = (down - before + (past > 0 && before === 0 ? 0.15 : 0)) * most;
+    if (t > 0 && t < 0.6 && past === 0) puffs = dt * size * Math.min(16 / time, 400 / this.risers.length);
+    const push = past > 0 ? (heavy ? 3.6 : 2.4) / Math.sqrt(size) : 0;
+    const power = past > 0 ? (heavy ? 0.8 : 0.6) * size ** 0.7 : 1;
+    for (let i = Math.random(); i < puffs; i++) {
+      const angle = Math.random() * 2 * Math.PI;
+      const far = size * (0.3 + 0.2 * Math.random());
+      // Around a rising one, and from all over the lot of a falling one.
+      const any = () => size * (Math.random() - 0.5);
+      const [dx, dz] = push ? [any(), any()] : [far * Math.cos(angle), far * Math.sin(angle)];
+      const tile = tileAt(Math.floor(x + dx), Math.floor(z + dz));
+      // A dam stands in its stream, and comes down in dust all the same.
+      if ((c.stream[tile] && !push) || isWet(c.height, xOf(tile), yOf(tile))) continue;
+      this.particles.emit(push ? "burst" : "grit", x + dx, y + 0.1, z + dz, power, [dx * push, dz * push]);
+    }
   }
 
   /** Lets the buildings fall that have left the city since the last sync. */
