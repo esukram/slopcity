@@ -435,11 +435,20 @@ try {
     });
   const parks = () => page.evaluate(() => window.slopCity.session.city.building.filter((b) => b > 0).length);
   const built = await parks();
-  const aiming = await page.touchscreen.touchStart(150, 480);
+  const cdp = await page.createCDPSession();
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", x?: number, timestamp = Date.now() / 1000) =>
+    cdp.send("Input.dispatchTouchEvent", { type, touchPoints: x === undefined ? [] : [{ x, y: 480 }], timestamp });
+  await touch("touchStart", 150);
   const under = await ghost();
-  await aiming.move(200, 480);
+  await touch("touchMove", 200);
   const above = await ghost();
-  await aiming.end();
+  // The finger lifts from a quick slide, and the next tap still has to click. Fixed times keep it quick on a busy computer.
+  const now = Date.now() / 1000;
+  await Promise.all([
+    touch("touchMove", 150, now),
+    touch("touchMove", 200, now + 0.016),
+    touch("touchEnd", undefined, now + 0.02),
+  ]);
   const waiting = await parks();
   await page.waitForFunction(() => document.querySelector<HTMLElement>(".offer .primary")?.offsetParent);
   await page.tap(".offer .primary");
