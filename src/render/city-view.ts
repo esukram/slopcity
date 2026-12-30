@@ -40,6 +40,7 @@ import { type Instance, Instances } from "./instances.ts";
 import { LampGlow } from "./lamp-glow.ts";
 import { type OverlayKey, paintOverlay } from "./overlays.ts";
 import { type IconKind, Icons, Particles } from "./particles.ts";
+import { MOST, Pieces } from "./pieces.ts";
 import { createRain } from "./rain.ts";
 import { Ships } from "./ships.ts";
 import { Streams } from "./streams.ts";
@@ -103,6 +104,10 @@ function progress({ born, time, fall = STAYS }: Riser, now: number): { t: number
   return { t, past, down: descent(past, fall.heavy) };
 }
 
+/** How many pieces should have broken off a building by `now`. The bulldozer leaves only a few bits. */
+const lostBy = ({ size, reach, fall = STAYS }: Riser, now: number): number =>
+  (fall.heavy ? 8 + 14 * size * reach : 2 + 2 * size) * MathUtils.smoothstep((now - fall.at) / fall.time, 0, 0.72);
+
 export interface Marks {
   tiles: readonly number[];
   refused: readonly number[];
@@ -141,6 +146,7 @@ export class CityView {
   private readonly moving: Instances;
   private readonly below: Instances;
   private readonly particles: Particles;
+  private readonly pieces = new Pieces((x, z) => this.floor(this.city!, x, z));
   private readonly icons: Icons;
   private readonly vehicles = new Vehicles(this.shared);
   private readonly ships = new Ships(this.shared);
@@ -238,6 +244,7 @@ export class CityView {
   open(city: City): void {
     this.city = city;
     this.particles.clear();
+    this.pieces.live = [];
     this.fireLight.glows.clear();
     this.standing.clear();
     this.risers = [];
@@ -325,16 +332,19 @@ export class CityView {
     if (!idle && this.risers.every((r) => now >= endOf(r))) this.syncBuildings(c);
     if (this.risers.some((r) => now >= rubbleAt(r) && now - dt < rubbleAt(r))) this.syncGround();
     this.fresh.begin();
+    // Many at once share the pieces that are left, so that none has to vanish for another.
+    const need = this.risers.reduce((sum, r) => sum + lostBy(r, now + 99) - lostBy(r, now - dt), 0);
+    const share = Math.min(1, (MOST - this.pieces.live.length) / need);
     for (const r of this.risers) {
-      this.pose(r, now);
+      this.pose(r, now, share * (lostBy(r, now) - lostBy(r, now - dt)));
       this.stirUp(c, r, now, dt);
     }
     this.fresh.end();
     this.icons.set(this.signs);
   }
 
-  /** Draws a rising or falling building as it is at `now`, with its lot, its scaffold and what sits on it. */
-  private pose(r: Riser, now: number): void {
+  /** Draws a rising or falling building as it is at `now`, with its lot, its scaffold and what sits on or breaks off it. */
+  private pose(r: Riser, now: number, loss: number): void {
     const { key, instance, size, grown, plinth, reach, tops, fall = STAYS } = r;
     const { x, z } = instance;
     const { heavy } = fall;
@@ -361,6 +371,15 @@ export class CityView {
     const lot = y - 0.02 * past;
     if (past < 1) this.fresh.add(key, { ...instance, y: lot, sunk: sunk / tall, tall, soil, lean, powered, broken });
     if (fall !== STAYS && past < 1 && plinth) this.fresh.add("plinth", { ...instance, y, turn: 0 });
+    // RISE in building-material.ts moves it in the same way.
+    const place = (p: Vector3) => {
+      p.applyAxisAngle(this.camera.camera.up, instance.turn);
+      p.y = tall * (p.y - lean[0] * p.x - lean[1] * p.z) - sunk;
+      p.set(x + p.x + lean[0] * p.y, lot + p.y, z + p.z + lean[1] * p.y);
+    };
+    const tips = new Vector3(4 * lean[0], 0, 4 * lean[1]);
+    for (let i = Math.random(); i < loss; i++)
+      for (let k = 0; k < 20 && !this.pieces.breakOff(now, key, instance, heavy, tips, place); k++);
     for (const { it, height, least } of tops) {
       it.y = y + Math.max(least, height * tall - sunk);
       // The blades of a rotor are not crushed, so they go deeper than the mast.
@@ -373,6 +392,13 @@ export class CityView {
       const gone = (1 - (1 - t) ** 1.6 * (1 - down)) * (modelFor(site).height + 0.1);
       this.fresh.add(site, { ...instance, abandoned: 0, y: lot - 0.01, sunk: gone, soil: 1 + clear });
     }
+  }
+
+  /** What pieces fall on. Nothing falls off the edge of the map. */
+  private floor(c: City, x: number, z: number): number {
+    const [tx, tz] = [Math.floor(x), Math.floor(z)];
+    if (!inMap(tx, tz) || c.building[tileAt(tx, tz)]) return Number.NaN;
+    return isWet(c.height, tx, tz) ? WATER_Y : surfaceHeight(c.height, x, z) * STEP;
   }
 
   /** Raises a little dust at the foot of a rising building, or as much as comes down. Many at once share the slots. */
@@ -422,6 +448,7 @@ export class CityView {
       const wait = shock ? far / 18 + 0.2 * vary : far > 0 ? Math.min(0.3, 0.04 * far) + 0.2 * vary : 0;
       const time = heavy ? 0.9 + 0.25 * r.size : 0.6 + 0.1 * r.size;
       this.risers.push({ ...r, fall: { at: now + wait, time, heavy } });
+      this.particles.release(x, z, r.size);
     }
     this.standing.clear();
     // Their rotors go down with them.
@@ -860,6 +887,8 @@ export class CityView {
     this.trees.showProps(this.camera.zoom > 34);
 
     this.raise(c, dt);
+    this.moving.begin();
+    this.pieces.update(u.uTime.value, dt, this.particles, this.moving);
     this.animate(c, running ? dt : 0);
     this.ships.update(c, dt, running, this.particles);
     this.burn(dt);
@@ -875,7 +904,6 @@ export class CityView {
   private animate(c: City, dt: number): void {
     const out = this.moving;
     const plain = { turn: 0, tint: WHITE, seed: 0, powered: 1, abandoned: 0, occupancy: 1 };
-    out.begin();
     this.below.begin();
     this.vehicles.advance(dt, out, this.below);
     this.below.end();

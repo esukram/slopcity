@@ -513,6 +513,21 @@ export const structures: Record<string, (v: number) => Builder> = {
     for (const sails of [0, 1]) boat(b, SHIP_GAP * (1 + sails), sails === 1);
     return b;
   },
+  /** A broken slab, one unit wide, for pieces of buildings. Its top was the wall or roof. */
+  piece: () => {
+    const b = new ModelBuilder();
+    const inside = { color: C.concrete, tint: true };
+    const at = (i: number, y: number) => {
+      const r = [0.62, 0.44, 0.55, 0.38, 0.5][i % 5] + 0.07 * y;
+      return [r * Math.cos(0.4 * Math.PI * i), y, -r * Math.sin(0.4 * Math.PI * i)] as const;
+    };
+    b.quad(at(0, 0.5), at(1, 0.5), at(2, 0.5), at(3, 0.5), { color: C.tintable, tint: true }, 2, 2, 0.8, 0.8);
+    b.tri(at(0, 0.5), at(3, 0.5), at(4, 0.5), { color: C.tintable, tint: true }, undefined, [0.8, 0.8, 0.8]);
+    b.quad(at(3, -0.5), at(2, -0.5), at(1, -0.5), at(0, -0.5), inside);
+    b.tri(at(4, -0.5), at(3, -0.5), at(0, -0.5), inside);
+    for (let i = 0; i < 5; i++) b.quad(at(i, -0.5), at(i + 1, -0.5), at(i + 1, 0.5), at(i, 0.5), inside);
+    return b;
+  },
   fireCrew: () => crewVehicle("engine"),
   policeCrew: () => crewVehicle("patrol"),
   monster: crab,

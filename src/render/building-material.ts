@@ -141,6 +141,7 @@ objectNormal += 2.0 / max(position.y - 0.01 * floor(wall.y), 0.2) * (sway.xyz * 
         "#include <begin_vertex>",
         /* glsl */ `#include <begin_vertex>
 vWall = wall;
+${rising ? "" : "// A piece of a building brings the facade of its outside with it.\nvWall.z += wall.w * iTint.w;"}
 vLocal = position;
 vTint = iTint.rgb;
 vState = iState;
