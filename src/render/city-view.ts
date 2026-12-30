@@ -33,13 +33,14 @@ import { createBuildingMaterial, createBuildingShadow } from "./building-materia
 import { CityCamera } from "./camera.ts";
 import { STEP, WATER_Y } from "./constants.ts";
 import { CrewLight } from "./crew-light.ts";
-import { Daylight, DRY, mistAt } from "./daylight.ts";
+import { Daylight, DRY, mistAt, nightAt } from "./daylight.ts";
 import { type Fire, FireLight } from "./fire-light.ts";
 import { Forest } from "./forest.ts";
+import { Glide } from "./glide.ts";
 import { Ground } from "./ground.ts";
 import { type Instance, Instances } from "./instances.ts";
 import { LampGlow } from "./lamp-glow.ts";
-import { type OverlayKey, paintOverlay } from "./overlays.ts";
+import { keepColours, type OverlayKey, paintOverlay } from "./overlays.ts";
 import { type IconKind, Icons, Particles } from "./particles.ts";
 import { MOST, Pieces } from "./pieces.ts";
 import { createRain } from "./rain.ts";
@@ -54,6 +55,8 @@ import { Flood, Water } from "./water.ts";
 const WHITE = [1, 1, 1] as const;
 /** Height of the highway deck above the ground. */
 const DECK = 0.3;
+/** From here on, whatever sinks into the ground on the way to another view is out of sight. */
+const GONE = 0.97;
 const schemes = Object.values(SCHEMES).map((s) =>
   s.map((hex) => {
     const c = new Color(hex);
@@ -170,8 +173,11 @@ export class CityView {
   private overlay: OverlayKey = "none";
   private power: PowerSurvey | null = null;
   private underground = false;
-  /** Strength of the cloud shadows without regard to mist. */
-  private clouds = 0;
+  /** Overlay, underground view, either of them, and the change of the data colours. */
+  private readonly flat = new Glide();
+  private readonly under = new Glide();
+  private readonly plan = new Glide();
+  private readonly change = new Glide(1);
   /** The land or its streams have changed since the last mist. */
   private newLand = true;
   private width = 1;
@@ -194,7 +200,8 @@ export class CityView {
     this.flood = new Flood(this.shared, this.tiles);
     this.light = new Daylight(this.shared);
     this.buildings = new Instances(material, modelFor, undefined, shadow);
-    this.works = new Instances(createBuildingMaterial(this.shared, true), modelFor, undefined, shadow);
+    const standing = createBuildingMaterial(this.shared, true);
+    this.works = new Instances(standing, modelFor, undefined, shadow);
     const rising = createBuildingMaterial(this.shared, false, true);
     this.fresh = new Instances(rising, modelFor, undefined, createBuildingShadow(this.shared, true));
     this.buildings.group.add(this.fresh.group);
@@ -205,7 +212,7 @@ export class CityView {
     this.trees = new Forest(material, shadow, this.tiles.canopy);
     this.moving = new Instances(material, modelFor, undefined, shadow);
     this.moving.group.add(this.vehicles.lights.mesh, this.ships.group);
-    this.below = new Instances(material, modelFor);
+    this.below = new Instances(standing, modelFor);
     this.particles = new Particles(this.shared);
     this.icons = new Icons(this.shared);
     this.scene.background = this.light.background;
@@ -259,6 +266,8 @@ export class CityView {
     this.standing.clear();
     this.risers = [];
     this.ships.fleet.clear();
+    // No colours of the last city.
+    this.change.jump(1);
     this.vehicles.update(this.maps);
     for (const b of activeBuildings(city)) this.born.set(b, { at: -Infinity, ready: b.ready });
     this.sync(true);
@@ -272,6 +281,12 @@ export class CityView {
   }
 
   setMode(overlay: OverlayKey, underground: boolean): void {
+    if (overlay !== this.overlay) {
+      // The change starts from what is on screen, also in the middle of another one.
+      keepColours(this.tiles.before.image.data as Float32Array, bytesOf(this.tiles.overlay), this.change.value);
+      this.tiles.before.needsUpdate = true;
+      this.change.jump(0);
+    }
     this.overlay = overlay;
     this.underground = underground;
     this.syncGround();
@@ -854,47 +869,51 @@ export class CityView {
     const u = this.shared;
     u.uTime.value += dt;
     if (running) u.uWind.value += dt;
-    const ease = 1 - Math.exp(-dt * 9);
-    u.uUnderground.value += ((this.underground ? 1 : 0) - u.uUnderground.value) * ease;
-    u.uFlatten.value += ((this.overlay !== "none" ? 1 : 0) - u.uFlatten.value) * ease;
+    const flat = this.flat.towards(this.overlay !== "none" ? 1 : 0, dt);
+    const under = this.under.towards(this.underground ? 1 : 0, dt);
+    // Stays at 1 on the way from an overlay to the underground view.
+    const plan = this.plan.towards(this.overlay !== "none" || this.underground ? 1 : 0, dt);
+    [u.uFlatten.value, u.uUnderground.value, u.uPlan.value] = [flat, under, plan];
+    u.uChange.value = this.change.towards(1, dt);
     this.camera.update(dt, c.height);
     u.uPixel.value = 1 / this.camera.zoom;
-    const plan = this.overlay !== "none" || this.underground;
-    // Weather is gone at once with the light of the hour, and back slowly.
-    const show = plan ? 0 : Math.max(0, 1 - 2 * Math.max(u.uFlatten.value, u.uUnderground.value));
-    u.uRain.value = shower.rain * show;
-    u.uWet.value = shower.wet * show;
+    u.uRain.value = shower.rain * (1 - plan);
+    u.uWet.value = shower.wet * (1 - plan);
     const before = u.uSinceNoon.value;
-    this.light.update(plan ? 12 : hour, u.uRain.value, this.camera, this.width, this.height);
+    this.light.update(hour, shower.rain, this.camera, this.width, this.height);
     this.trees.shade(this.light.casting);
     // Single windows switch only while no building lights up or goes dark. Both at once would make a lamp blink.
     // The hours are the calm ones of evening() in the building shader, less six seconds at either end.
     const now = u.uSinceNoon.value;
     const settled = now === before || (now > 8 && now < 9.2) || (now > 15.8 && now < 16.9);
     if (running && settled) u.uStir.value += dt;
-    const mist = mistAt(hour) * (1 - 0.7 * u.uRain.value);
+    const mist = mistAt(hour) * (1 - 0.7 * shower.rain);
     // A little thinner where the whole map is in view.
-    u.uMist.value = mist * show * (0.75 + 0.25 * Math.min(1, this.camera.zoom / 25));
+    u.uMist.value = mist * (1 - plan) * (0.75 + 0.25 * Math.min(1, this.camera.zoom / 25));
     if (u.uMist.value > 0 && this.newLand) {
       paintMist(u.tMist.value, c.height, c.stream);
       this.newLand = false;
     }
     // Clouds stay through dusk, while the sun is still strong. In the morning they show when the mist goes.
-    this.clouds += ((plan ? 0 : 1 - u.uNight.value ** 3) - this.clouds) * ease;
-    u.uClouds.value = Math.max(u.uRain.value, this.clouds * (plan ? 1 : Math.max(0, 1 - 2.2 * mist)));
-    const surface = u.uUnderground.value < 0.5;
-    this.buildings.group.visible = surface;
-    this.works.group.visible = surface;
-    this.streams.mesh.visible = surface;
-    this.flood.mesh.visible = surface;
-    this.trees.group.visible = surface && u.uFlatten.value < 0.5;
-    this.moving.group.visible = surface;
-    this.below.group.visible = !surface;
-    this.particles.points.visible = surface && u.uFlatten.value < 0.5;
-    const details = this.camera.zoom > 24 && u.uFlatten.value < 0.5;
-    this.buildings.showProps(details);
-    this.fresh.showProps(details);
-    this.works.showProps(details);
+    const clouds = (1 - nightAt(hour) ** 3) * Math.max(0, 1 - 2.2 * mist);
+    u.uClouds.value = Math.max(shower.rain, clouds) * (1 - plan);
+    // Pressed flat for the underground view, the city drops to one level below the ground, bridges too. Trains come up.
+    const sunk = under ** 8;
+    for (const { group } of [this.buildings, this.works, this.moving]) {
+      group.visible = under < GONE;
+      group.scale.y = 1 - sunk;
+      group.position.y = -0.3 * sunk;
+    }
+    this.streams.mesh.visible = under < 1;
+    this.flood.mesh.visible = under < 1;
+    this.below.group.visible = under > 0.5;
+    this.below.group.position.y = under - 1;
+    // What no overlay shows sinks in as far as the pressed ones are high.
+    this.trees.group.visible = plan < GONE;
+    this.trees.group.position.y = -0.3 * plan - 0.5 * sunk;
+    this.particles.points.visible = plan < 1;
+    const details = this.camera.zoom > 24 && plan < GONE;
+    for (const pool of [this.buildings, this.fresh, this.works]) pool.showProps(details, 0.2 * plan);
     this.trees.showProps(this.camera.zoom > 34);
 
     this.raise(c, dt);
@@ -905,7 +924,7 @@ export class CityView {
     this.burn(dt);
     this.fireLight.update(dt, this.fires);
     this.crewLight.update(dt, this.camera.azimuth, this.camera.zoom * this.renderer.getPixelRatio());
-    this.lampGlow.update(this.camera, this.width, this.height, this.renderer.getPixelRatio(), show);
+    this.lampGlow.update(this.camera, this.width, this.height, this.renderer.getPixelRatio());
     this.camera.camera.getWorldDirection(this.away);
     this.particles.update(dt, running ? dt : 0, this.camera.zoom * this.renderer.getPixelRatio(), this.away);
     this.icons.update(this.camera.zoom, this.renderer.getPixelRatio());
@@ -920,9 +939,11 @@ export class CityView {
     this.vehicles.advance(dt, out, this.below);
     this.below.end();
     this.spin += dt;
+    // What hovers above the pressed city shrinks away for the underground view.
+    const scale = 1 - this.under.value;
     for (const w of this.turbines)
-      out.add("rotor", { ...plain, x: w.x, y: w.y, z: w.z + 0.12, seed: 0, turn: 0, roll: this.spin * w.speed });
-    this.addPlane(c, out);
+      out.add("rotor", { ...plain, x: w.x, y: w.y, z: w.z + 0.12, scale, roll: this.spin * w.speed });
+    this.addPlane(c, out, scale);
     this.tornado.group.visible = false;
     this.shared.uTornado.value.set(-1, -1);
     const g = this.ghost && inMap(Math.floor(this.ghost.x), Math.floor(this.ghost.y)) ? this.ghost : null;
@@ -1013,13 +1034,14 @@ export class CityView {
   }
 
   /** One plane circles while the city has an airport. */
-  private addPlane(c: City, out: Instances): void {
+  private addPlane(c: City, out: Instances, scale: number): void {
     const airport = c.buildings.find((b) => b && kindOf(b).key === "airport" && b.powered);
     if (!airport) return;
     const a = this.spin * 0.12;
     const x = airport.x + 3 + Math.cos(a) * 22;
     const z = airport.y + 3 + Math.sin(a) * 17;
     out.add("plane", {
+      scale,
       x,
       y: 9 + Math.sin(a * 2) * 1.2,
       z,

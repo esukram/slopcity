@@ -1,4 +1,4 @@
-import { Color, DirectionalLight, type Frustum, Group, HemisphereLight, Matrix4, Vector3 } from "three";
+import { Color, DirectionalLight, type Frustum, Group, HemisphereLight, MathUtils, Matrix4, Vector3 } from "three";
 import { hash2 } from "../sim/rng.ts";
 import type { CityCamera } from "./camera.ts";
 import { ELEVATION } from "./constants.ts";
@@ -78,8 +78,13 @@ export class Daylight {
     this.group.add(this.sun, this.sun.target, this.sky);
   }
 
-  /** `hour` is 0..24 and `cover` the strength of rain clouds, 0..1. Both are purely cosmetic. */
-  update(hour: number, cover: number, view: CityCamera, width: number, height: number): void {
+  /**
+   * `time` is 0..24 and `rain` the strength of rain clouds, 0..1. Both are purely cosmetic. Overlays and the underground
+   * view use exact noon. On the way there the two lights blend, so that no other hour shows in between.
+   */
+  update(time: number, rain: number, view: CityCamera, width: number, height: number): void {
+    const plan = this.shared.uPlan.value;
+    const [hour, cover] = plan === 1 ? [12, 0] : [time, rain];
     const day = smooth(5.5, 8, hour) * (1 - smooth(17.5, 20, hour));
     const dusk = Math.max(0, 1 - Math.abs(hour - 18.6) / 1.5);
     // The colours of the morning come before its light does.
@@ -103,8 +108,16 @@ export class Daylight {
     this.sun.intensity = value((m) => m.sunPower);
     // The clouds take the sun, see CLOUDS, and scatter its light.
     this.sky.intensity = value((m) => m.fill) * (1 + (0.25 + 0.15 * day) * cover);
-    this.shared.uNight.value = 1 - smooth(5.8, 7.2, hour) * (1 - smooth(17.8, 19.4, hour));
-    this.shared.uDusk.value = (dusk + Math.max(0, 1 - Math.abs(hour - 6.4) / 1.2)) * (1 - 0.8 * cover);
+    if (plan > 0 && plan < 1) {
+      const colours = [this.sun.color, DAY.sun, this.sky.color, DAY.sky, this.sky.groundColor, DAY.bounce];
+      colours.push(this.background, DAY.background);
+      for (let i = 0; i < colours.length; i += 2)
+        for (const k of ["r", "g", "b"] as const) colours[i][k] = between(colours[i][k], colours[i + 1][k], plan);
+      this.sun.intensity = between(this.sun.intensity, DAY.sunPower, plan);
+      this.sky.intensity = between(this.sky.intensity, DAY.fill, plan);
+    }
+    this.shared.uNight.value = nightAt(hour) * (1 - plan);
+    this.shared.uDusk.value = (dusk + Math.max(0, 1 - Math.abs(hour - 6.4) / 1.2)) * (1 - 0.8 * cover) * (1 - plan);
     this.shared.uSinceNoon.value = (hour + 12) % 24;
     this.shared.uSky.value.copy(this.sky.color);
     // Overlays press the city flat; its shadows would stay long.
@@ -116,8 +129,8 @@ export class Daylight {
     // Fixed daylight and overlays use exact noon. Without a past, their pictures are always the same.
     if (sinceNoon === 0) this.sun.target.position.set(0, 0, 0);
     // The morning sun faces the steepest slopes, so it has to stay a little higher.
-    const elevation = HIGHEST - (HIGHEST - LOWEST) * (evening + 0.9 * morning);
-    this.fitShadow(view, width, height, elevation, SWING * (morning - evening));
+    const elevation = HIGHEST - (HIGHEST - LOWEST) * (evening + 0.9 * morning) * (1 - plan);
+    this.fitShadow(view, width, height, elevation, SWING * (morning - evening) * (1 - plan));
   }
 
   /** The space in which a caster can reach the visible ground. */
@@ -164,6 +177,12 @@ export class Daylight {
     this.sun.shadow.updateMatrices(this.sun);
   }
 }
+
+/** Halfway between two strengths of light as the eye sees them. A plain mean would look almost like the brighter one. */
+const between = (a: number, b: number, t: number): number => MathUtils.lerp(Math.sqrt(a), Math.sqrt(b), t) ** 2;
+
+/** 0 by day, 1 at night. */
+export const nightAt = (hour: number): number => 1 - smooth(5.8, 7.2, hour) * (1 - smooth(17.8, 19.4, hour));
 
 /** Strength of the morning mist. It gathers before sunrise and burns off from seven to half past eight. */
 export const mistAt = (hour: number): number => smooth(4.5, 6, hour) * (1 - smooth(6.8, 8.8, hour));

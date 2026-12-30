@@ -83,8 +83,10 @@ export class Instances {
     for (const mesh of this.group.children) if (mesh !== this.props) mesh.castShadow = on;
   }
 
-  showProps(visible: boolean): void {
+  /** `sunk` lets them sink into the ground or the building that they belong to. */
+  showProps(visible: boolean, sunk = 0): void {
     this.props.visible = visible;
+    this.props.position.y = -sunk;
   }
 
   begin(): void {

@@ -162,7 +162,7 @@ if (detail > 0.001) {
   water = waterLight(water, CALM, 0.0);
 }
 float opacity = mix(0.68, 0.95, smoothstep(0.0, 0.8, basin)) * smoothstep(-0.05, 0.05, depth);
-diffuseColor = vec4(water, opacity * (1.0 - uUnderground * 0.7));`,
+diffuseColor = vec4(water, opacity * (1.0 - uUnderground * (2.0 - uUnderground) * 0.7));`,
       );
   };
   material.customProgramCacheKey = () => "slop-city-water";
@@ -214,6 +214,7 @@ function createFloodMaterial(shared: SharedUniforms, tiles: TileTextures): MeshL
 uniform sampler2D tGround;
 uniform sampler2D tHeight;
 uniform vec3 uSky;
+uniform float uUnderground;
 varying vec3 vPos;
 ${WATER_LIGHT}
 /** 1 when the tile is under water, by flood or by the sea. */
@@ -243,7 +244,7 @@ water = mix(water, uSky * 0.55, smoothstep(0.55, 0.8, swell) * 0.35);
 water = waterLight(water, mix((swell - 0.5) * 0.2 + ripple * 0.3, CALM, smoothstep(0.02, 0.08, uPixel)), cloudShade(q).g);
 water = mix(water, vec3(0.8, 0.86, 0.84), smoothstep(0.3, 0.16, reach) * 0.55);
 totalEmissiveRadiance += lampStreaks(q, ripple + 0.5);
-diffuseColor = vec4(water, 0.86 * smoothstep(0.02, 0.16, reach));`,
+diffuseColor = vec4(water, 0.86 * smoothstep(0.02, 0.16, reach) * (1.0 - uUnderground));`,
       );
   };
   material.customProgramCacheKey = () => "slop-city-flood";

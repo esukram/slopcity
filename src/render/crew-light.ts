@@ -109,7 +109,7 @@ void main() {
   }
 
   update(dt: number, azimuth: number, scale: number): void {
-    const { uNight, uFlatten, uUnderground, uCrew, tCrew } = this.shared;
+    const { uNight, uPlan, uCrew, tCrew } = this.shared;
     const { beacons, sums } = this;
     const { geometry, material } = this.glow;
     uCrew.value = 0;
@@ -119,6 +119,7 @@ void main() {
     // Only what is in reach, because the map is large.
     for (const { spots } of beacons.values()) for (const s of spots) sums.fill(0, s.at, s.at + 4);
     const night = uNight.value ** 0.8;
+    const show = 1 - uPlan.value;
     let n = 0;
     for (const [key, b] of beacons) {
       const on = this.posts.has(key);
@@ -136,7 +137,7 @@ void main() {
         sums[s.at + 2] += light * b.y;
         sums[s.at + 3] += light;
       }
-      const lamp = (side: number) => power * (0.12 + 0.88 * night) * Math.exp(2 * side * Math.cos(turn) - 2);
+      const lamp = (side: number) => power * show * (0.12 + 0.88 * night) * Math.exp(2 * side * Math.cos(turn) - 2);
       geometry.getAttribute("position").setXYZ(n % MOST, b.x, b.y, b.z);
       geometry.getAttribute("light").setXY(n++ % MOST, lamp(1), 0.35 * lamp(-1));
     }
@@ -152,9 +153,9 @@ void main() {
       }
       if (level < 0) beacons.delete(key);
     }
-    // Overlays and the underground view hide it at the same moment as the light of fires.
-    if (Math.max(uFlatten.value, uUnderground.value) >= 0.5) return;
-    uCrew.value = 0.6 + 24 * night;
+    // Overlays and the underground view hide it together with the light of fires.
+    if (uPlan.value === 1) return;
+    uCrew.value = (0.6 + 24 * night) * show;
     material.uniforms.uScale.value = scale;
     geometry.setDrawRange(0, Math.min(n, MOST));
     for (const kept of [tCrew.value, ...Object.values(geometry.attributes)]) kept.needsUpdate = true;
