@@ -299,6 +299,7 @@ export class HelpPanel extends Panel {
     const touch: [string, string][] = [
       ["Tap", "Use the tool, or look at a tile"],
       ["Drag", "Draw areas and paths with the tool"],
+      ["Tap or slide with a building", "Show it there; then confirm"],
       ["Drag while looking around", "Move the map"],
       ["Two fingers", "Move and zoom the map"],
       ["Magnifier", "Put the tool away"],

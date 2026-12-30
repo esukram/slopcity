@@ -3,12 +3,14 @@ import type { Tile } from "../ui/tools.ts";
 
 export interface PointerTarget {
   /** Pointer over the map, or null when it left it. `drag` is the tile where the button went down. */
-  hover(at: Tile | null, drag: Tile | null): void;
-  /** Button released: use the tool. Returns false when the city refused. */
-  use(from: Tile, to: Tile): boolean;
+  hover(at: Tile | null, drag: Tile | null, touch: boolean): void;
+  /** Button or finger released: use the tool. Returns false while the preview has to stay. */
+  use(from: Tile, to: Tile, touch: boolean): boolean;
   cancel(): void;
   /** True while the tool only looks, so that a single finger can move the map. */
   looksOnly(): boolean;
+  /** True while the tool needs one exact tile, which a finger would hide. */
+  aimsAtTile(): boolean;
 }
 
 interface Point {
@@ -20,10 +22,13 @@ interface Point {
 const TAP = 10;
 /** Fingers closer to their middle than this do not zoom, because tiny changes would make big jumps. */
 const MIN_REACH = 20;
+/** A sliding finger aims this many pixels above itself, so that it does not hide the tile. */
+const AIM_ABOVE = 64;
 
 /**
  * Mouse, touch and keyboard on the map: tools, panning, zooming and turning. One finger uses the tool, or
- * moves the map when the tool only looks. More fingers always move and zoom the map and never build.
+ * moves the map when the tool only looks. A tap means the tile under the finger; sliding with a tool for a single
+ * tile aims above the finger. More fingers always move and zoom the map and never build.
  */
 export class MapInput {
   private drag: Tile | null = null;
@@ -57,7 +62,7 @@ export class MapInput {
       // A finger leaves whenever it is lifted, and the reason for a refusal has to stay readable.
       if (touch(e)) return;
       this.at = null;
-      if (!this.drag) this.target.hover(null, null);
+      if (!this.drag) this.target.hover(null, null, false);
     });
     canvas.addEventListener(
       "wheel",
@@ -99,7 +104,7 @@ export class MapInput {
 
   /** Reports the tile under the pointer again, for example after the camera moved. */
   refresh(): void {
-    if (this.at && !this.pan) this.target.hover(this.tileAt(this.at.x, this.at.y), this.drag);
+    if (this.at && !this.pan) this.target.hover(this.tileAt(this.at.x, this.at.y), this.drag, this.fingers.size > 0);
   }
 
   reset(): void {
@@ -127,7 +132,7 @@ export class MapInput {
     this.canvas.setPointerCapture(e.pointerId);
     if (e.button === 0 && !this.pan) {
       this.drag = this.tileAt(e.clientX, e.clientY);
-      this.target.hover(this.drag, this.drag);
+      this.target.hover(this.drag, this.drag, false);
     } else {
       this.drag = null;
       this.pan = { x: e.clientX, y: e.clientY };
@@ -156,7 +161,7 @@ export class MapInput {
     this.drag = null;
     if (!from) return;
     const to = this.tileAt(e.clientX, e.clientY);
-    if (to) this.target.use(from, to);
+    if (to) this.target.use(from, to, false);
     else this.target.cancel();
   }
   private touchDown(e: PointerEvent): void {
@@ -172,23 +177,24 @@ export class MapInput {
       this.target.cancel();
     } else if (this.target.looksOnly()) this.tap = p;
     else {
+      if (this.target.aimsAtTile()) this.tap = p;
       this.at = p;
       this.drag = this.tileAt(p.x, p.y);
-      this.target.hover(this.drag, this.drag);
+      this.target.hover(this.drag, this.drag, true);
     }
   }
 
   private touchMove(e: PointerEvent): void {
     if (!this.fingers.has(e.pointerId)) return;
     const p = { x: e.clientX, y: e.clientY };
+    if (this.tap && Math.hypot(p.x - this.tap.x, p.y - this.tap.y) < TAP) return;
+    this.tap = null;
     if (this.drag) {
       this.fingers.set(e.pointerId, p);
-      this.at = p;
+      this.at = this.aim(p);
       this.refresh();
       return;
     }
-    if (this.tap && Math.hypot(p.x - this.tap.x, p.y - this.tap.y) < TAP) return;
-    this.tap = null;
     const before = this.grip();
     this.fingers.set(e.pointerId, p);
     const after = this.grip();
@@ -202,12 +208,18 @@ export class MapInput {
   private touchUp(e: PointerEvent): void {
     if (!this.fingers.delete(e.pointerId)) return;
     const from = this.tap ? this.tileAt(this.tap.x, this.tap.y) : this.drag;
-    const to = this.tap ? from : this.tileAt(e.clientX, e.clientY);
+    const aim = this.aim({ x: e.clientX, y: e.clientY });
+    const to = this.tap ? from : this.tileAt(aim.x, aim.y);
     this.tap = null;
     this.drag = null;
     this.at = null;
     if (!from) return;
-    if (!to || this.target.use(from, to)) this.target.cancel();
+    if (!to || this.target.use(from, to, true)) this.target.cancel();
+  }
+
+  /** The point that a sliding finger means. */
+  private aim(p: Point): Point {
+    return this.target.aimsAtTile() ? { x: p.x, y: p.y - AIM_ABOVE } : p;
   }
 
   /** Middle of all fingers on the map and their mean distance from it. */
