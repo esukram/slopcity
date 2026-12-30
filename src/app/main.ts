@@ -428,6 +428,17 @@ function showCard(at: Tile | null): void {
   card.hidden = at === null;
   if (at) sound.play("click");
   refreshCard();
+  if (at) uncoverCard();
+}
+
+/** Closes a panel that lies over the card, or selecting a tile would seem to do nothing. */
+function uncoverCard(): void {
+  const a = card.getBoundingClientRect();
+  for (const p of panels) {
+    if (!p.isOpen) continue;
+    const b = p.root.getBoundingClientRect();
+    if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) p.close();
+  }
 }
 
 function refreshCard(): void {
