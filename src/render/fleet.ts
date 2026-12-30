@@ -11,6 +11,7 @@ const MOST_OF_ONE = 2;
 const DEEP = 7.65;
 /** Speed of a freighter, a motor boat and a sailing boat, in tiles per second. */
 export const CRUISE = [0.5, 0.85, 0.6];
+const ASTERN = 0.28;
 
 export interface Ship {
   hull: Hull;
@@ -22,9 +23,11 @@ export interface Ship {
   /** Tiles of its port that it may use. None if it never sails. */
   own: number[];
   pose: Pose;
-  /** The way it is on, where that changes from astern to ahead, and how far it has come, counted in poses. */
+  /** The way it is on, where that changes between ahead and astern, and how far it has come, counted in poses. */
   way: Pose[] | null;
   cusp: number;
+  /** Whether it goes ahead before that. */
+  ahead: boolean;
   /** The way it will take as soon as the others are out of it. */
   plan: Pose[] | null;
   at: number;
@@ -51,19 +54,19 @@ export function poseOf(s: Ship): Pose {
   return [sum[0] / (2 * reach + 1), sum[1] / (2 * reach + 1), sum[2] / far, sum[3] / far];
 }
 
+export const isAstern = (s: Ship): boolean => s.at < s.cusp !== s.ahead;
+
 /** Slow near every stop. A freighter takes long to gather speed. */
 function paceOf(s: Ship): number {
   const left = Math.min(s.at + reachOf(s), Math.abs(s.at - s.cusp) + reachOf(s), s.way!.length + reachOf(s) - s.at);
-  // Nobody backs a boat out of its berth at full speed.
-  const most = s.kind && s.at < s.cusp ? 0.25 : CRUISE[s.kind];
+  const most = isAstern(s) ? ASTERN : CRUISE[s.kind];
   return Math.min(most, Math.sqrt(((s.kind ? 0.05 : 0.008) * Math.max(0, left)) / s.hull.fine) + 0.04);
 }
 
 /** Where its wake begins. */
 export const startOf = (s: Ship): number => (s.at > s.cusp ? s.cusp : -reachOf(s));
 
-const isAhead = (p: Pose, i: number, way: readonly Pose[]): boolean =>
-  i > 0 && (p[0] - way[i - 1][0]) * p[2] + (p[1] - way[i - 1][1]) * p[3] > 0;
+const goesAhead = ([x, z]: Pose, [ex, ez, dx, dz]: Pose): boolean => (ex - x) * dx + (ez - z) * dz > 0;
 /** Whether a ship is on the map and not beyond its edge. */
 const isHere = ({ pose }: Ship): boolean => inMap(Math.floor(pose[0]), Math.floor(pose[1]));
 
@@ -131,7 +134,7 @@ export class Fleet {
       const deep =
         z > -0.8 ? [] : row.filter((u) => (kind ? Math.abs(u - x) < 0.5 && isDeep(x, z, 0.1) : isDeep(u, z)));
       const own = deep.map((u) => place(u, 0.5 - half)).map((p) => tileAt(Math.floor(p[0]), Math.floor(p[1])));
-      const still = { pose: berth, way: null, cusp: 0, plan: null, at: 0, speed: 0, shown, lost: false };
+      const still = { pose: berth, way: null, cusp: 0, ahead: true, plan: null, at: 0, speed: 0, shown, lost: false };
       this.ships.push({ hull, home: b, kind, seed, berth, own, wait: 6 + (kind ? 90 : 8) * seed, ...still });
     };
     // In shallow water the freighter lies a little further out, still in reach of the cranes.
@@ -197,9 +200,10 @@ export class Fleet {
       return way.some((p, i) => i % 5 === 0 && rest.some((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < room));
     };
     if ([...out, ...first].some(isNear)) return;
-    const ahead = way.findIndex(isAhead);
-    const cusp = ahead > 1 ? ahead - 1 : -reachOf(s);
+    const ahead = goesAhead(way[0], way[1]);
+    const change = way.findIndex((p, i) => i > 1 && p !== way[i - 1] && goesAhead(way[i - 1], p) !== ahead);
+    const cusp = change < 0 ? Infinity : change - 1;
     const seed = isHere(s) ? s.seed : hash2(this.trips, 0, 4);
-    Object.assign(s, { way, cusp, seed, plan: null, at: -reachOf(s) });
+    Object.assign(s, { way, cusp, ahead, seed, plan: null, at: -reachOf(s) });
   }
 }

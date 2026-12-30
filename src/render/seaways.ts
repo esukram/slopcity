@@ -25,8 +25,11 @@ const MOVES = COURSES.map(([dx, dz], h) =>
     const [cx, cz] = [a * dx, a * dz];
     const [x, z] = [cx + b * COURSES[heading][0], cz + b * COURSES[heading][1]];
     const count = turn ? 33 : Math.round(10 * Math.hypot(dx, dz));
+    const [p, q] = [a * Math.hypot(dx, dz), b * Math.hypot(...COURSES[heading])];
     const poses = Array.from({ length: count }, (_, i): Pose => {
-      const t = (i + 1) / count;
+      // The two legs of a curve differ in length. This keeps the poses evenly spaced all the same.
+      const u = (i + 1) / count;
+      const t = turn ? (Math.sqrt(p * p + (q * q - p * p) * u) - p) / (q - p) : u;
       const [ux, uz] = [(1 - 2 * t) * cx + t * x, (1 - 2 * t) * cz + t * z];
       const far = Math.hypot(ux, uz);
       return [2 * t * (1 - t) * cx + t * t * x, 2 * t * (1 - t) * cz + t * t * z, ux / far, uz / far];
@@ -100,7 +103,7 @@ function* explore(water: Uint8Array, hull: Hull, from: Pose, starts: readonly nu
     yield;
     for (const s of queue[d] ?? []) {
       // Nobody goes astern for long.
-      if (Math.floor(cost[s]) !== d || (s & 8 && d > 24)) continue;
+      if (Math.floor(cost[s]) !== d || (s & 8 && d > 60)) continue;
       if (s & 8) reach(s ^ 12, cost[s] + 6, s * 4 + 3);
       const [i, j] = cellOf(s);
       const [px, pz] = placeOf(s);
@@ -108,7 +111,7 @@ function* explore(water: Uint8Array, hull: Hull, from: Pose, starts: readonly nu
       for (let k = 0; k < 3; k++) {
         const { x, z, heading, checks, cost: way } = MOVES[s & 7][k];
         const inside = i + x >= 0 && j + z >= 0 && i + x < side && j + z < side;
-        if (!inside && (k || s & 8 || !leaves)) continue;
+        if (!inside && (k || !leaves)) continue;
         // A boat leaves its pier, and comes back to it, straight ahead. Its neighbours lie beside it.
         const [ex, ez] = [px + x / fine - from[0], pz + z / fine - from[1]];
         const isAtPier = ex * from[2] + ez * from[3] > -0.4 && Math.hypot(ex, ez) < 3;
@@ -121,8 +124,10 @@ function* explore(water: Uint8Array, hull: Hull, from: Pose, starts: readonly nu
         const isFree = ([dx, dz, ux, uz]: Pose) => fits(water, hull, px + dx / fine, pz + dz / fine, ux, uz);
         if ((room < 6 / fine || !inside) && !checks.every(isFree)) continue;
         if (inside) reach(next, total, s * 4 + k);
-        else exits.push(s);
-        if (!inside) range = Math.min(range, 1.3 * d + 5);
+        else {
+          exits.push(s);
+          if (!(s & 8)) range = Math.min(range, 1.3 * d + 5);
+        }
       }
     }
   }
@@ -136,7 +141,11 @@ function* explore(water: Uint8Array, hull: Hull, from: Pose, starts: readonly nu
     const way = MOVES[before & 7][k]?.poses.map((p): Pose => [x + p[0] / fine, z + p[1] / fine, p[2], p[3]]) ?? [];
     return [...trace(before), ...(s & 8 ? way.map(turned) : way)];
   };
-  return { cost, reached: queue.flat(), exits, cellOf, trace };
+  // Where a ship has only just changed to going ahead, it would go straight back.
+  const goals = queue.flat().filter((s) => (last[s] & 3) !== 3);
+  // Astern over the edge of the map only if there is no other way.
+  const ahead = exits.filter((s) => !(s & 8));
+  return { cost, goals, exits: ahead.length ? ahead : exits, cellOf, trace };
 }
 
 const turned = ([x, z, dx, dz]: Pose): Pose => [x, z, -dx, -dz];
@@ -146,19 +155,22 @@ const turned = ([x, z, dx, dz]: Pose): Pose => [x, z, -dx, -dz];
 export function* wayFrom(water: Uint8Array, hull: Hull, berth: Pose, seed: number, inward = false) {
   const heading = Math.round((Math.atan2(berth[3], berth[2]) * 4) / Math.PI) & 7;
   const start = (states: number[]) => explore(water, hull, berth, states);
-  const out = yield* start(inward ? [heading, heading ^ 4] : [heading, (heading ^ 4) + 8]);
+  const astern = (heading ^ 4) + 8;
+  const out = yield* start(inward ? [heading, astern, heading ^ 4, heading + 8] : [heading, astern]);
   if (out.exits.length > 0) {
-    const way = out.trace(out.exits[Math.floor(hash2(seed, 5, 3) * out.exits.length)]);
+    const exit = out.exits[Math.floor(hash2(seed, 5, 3) * out.exits.length)];
+    const way = out.trace(exit);
     const [x, z, dx, dz] = way[way.length - 1];
     // Far enough to sail out of sight at full speed.
-    for (let i = 1; i <= 90; i++) way.push([x + (i * dx) / 10, z + (i * dz) / 10, dx, dz]);
+    const step = exit & 8 ? -0.1 : 0.1;
+    for (let i = 1; i <= 90; i++) way.push([x + i * step * dx, z + i * step * dz, dx, dz]);
     return inward ? way.reverse().map(turned) : way;
   }
   if (inward) return null;
   // Freighters dock with either side, boats as they were.
   const home = yield* start(hull.leaves ? [heading, heading ^ 4] : [heading ^ 4]);
   let [best, far] = [0, -1];
-  for (const s of out.reached) {
+  for (const s of out.goals) {
     const all = home.cost[s ^ 4] + out.cost[s];
     if (s & 8 || home.cost[s ^ 4] < hull.least || all > hull.trip) continue;
     const [i, j] = out.cellOf(s);

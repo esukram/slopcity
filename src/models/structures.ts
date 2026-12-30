@@ -16,7 +16,7 @@ function hull(b: Builder, x: number, length: number, beam: number, high: number)
   const ribs = [[-0.5, 0.38, 1.1], [-0.4, 0.5, 1], [0.2, 0.5, 1], [0.38, 0.33, 1.2], [0.5, 0, 1.55]]; // biome-ignore format: a table
   const at = (i: number, side: number, y: number): [number, number, number] => {
     const [z, wide, sheer] = ribs[Math.max(0, i)];
-    return [x + (i < 0 ? -side : side) * wide * beam * (y > 0.5 ? 1 : 0.88), y * high * sheer, z * length];
+    return [x + (i < 0 ? -side : side) * wide * beam * (0.85 + 0.15 * y), y * high * sheer, z * length];
   };
   for (let i = -1; i < 4; i++)
     for (const side of i < 0 ? [-1] : [-1, 1]) {

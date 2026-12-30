@@ -16,7 +16,7 @@ import { surfaceHeight } from "../sim/terrain.ts";
 import { createBuildingMaterial, createBuildingShadow } from "./building-material.ts";
 import { underClouds } from "./clouds.ts";
 import { STEP, WATER_Y } from "./constants.ts";
-import { CRUISE, Fleet, MOST, poseOf, type Ship, startOf } from "./fleet.ts";
+import { CRUISE, Fleet, isAstern, MOST, poseOf, type Ship, startOf } from "./fleet.ts";
 import { NOISE } from "./glsl.ts";
 import { Instances } from "./instances.ts";
 import type { Particles } from "./particles.ts";
@@ -88,8 +88,9 @@ export class Ships {
     const isFreighter = s.kind === 0;
     // Everyone has a rhythm of their own. One that lies on a beach keeps still.
     const t = this.time * (isFreighter ? 0.55 : 1.5 + 0.6 * s.seed) + 40 * s.seed;
-    const beach = s.way ? 0 : surfaceHeight(c.height, x, z) * STEP + 0.06;
-    const swing = beach > WATER_Y + 0.06 ? 0 : isFreighter ? 0.008 : 0.055;
+    const keel = isFreighter ? 0.06 : 0.015;
+    const beach = s.way ? 0 : surfaceHeight(c.height, x, z) * STEP + keel;
+    const swing = beach > WATER_Y + keel ? 0 : isFreighter ? 0.008 : 0.055;
     // Sails lean away from the wind of trees and smoke.
     const heel = s.kind === 2 ? (0.94 * dz - 0.34 * dx) * (0.05 + 0.17 * go) : 0;
     const pitch = 0.5 * swing * Math.sin(0.83 * t + 2) + (s.kind === 1 ? 0.09 * go : 0);
@@ -107,11 +108,10 @@ export class Ships {
       abandoned: 0,
       occupancy: s.shown,
     });
+    if (!isFreighter || !s.way || s.shown < 1 || Math.floor(4 * this.time) === Math.floor(4 * (this.time - dt))) return;
     const [px, pz] = [x - 1.02 * dx, z - 1.02 * dz];
-    if (!isFreighter || !s.way || s.shown < 1) return;
     // Less and less towards the edge of the map, where it would stay behind over nothing.
-    if (Math.random() > Math.min(px, pz, SIZE - px, SIZE - pz) / 3) return;
-    if (Math.floor(4 * this.time) > Math.floor(4 * (this.time - dt)))
+    if (Math.random() < Math.min(px, pz, SIZE - px, SIZE - pz) / 3 - 0.3)
       particles.emit("smoke", px, WATER_Y + 0.78, pz, 0.3 + 0.2 * go);
   }
 
@@ -131,7 +131,7 @@ export class Ships {
       const power = ((s.shown * s.speed) / CRUISE[s.kind]) * (1 - far / long) ** 1.3 * ends * calm;
       for (const side of [0, 1]) {
         // Going astern, the wake runs the other way.
-        const across = (s.at < s.cusp ? 1 - 2 * side : 2 * side - 1) * wide;
+        const across = (isAstern(s) ? 1 - 2 * side : 2 * side - 1) * wide;
         this.place.setXYZ((slot * PAIRS + i) * 2 + side, x - dz * across, WATER_Y + 0.012, z + dx * across);
         this.foam.setXYZW((slot * PAIRS + i) * 2 + side, across, wide, power, width);
       }

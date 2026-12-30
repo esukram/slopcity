@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { Fleet } from "../src/render/fleet.ts";
 import { BOAT, FREIGHTER, fits, type Hull, openWater, type Pose, wayFrom as search } from "../src/render/seaways.ts";
 import type { City } from "../src/sim/city.ts";
+import { TILES, tileAt } from "../src/sim/grid.ts";
 import { hashCity } from "../src/sim/save.ts";
 import { flatCity, line, must } from "./helpers.ts";
 
@@ -64,6 +65,16 @@ test("ships leave over the edge of the map and come in from there, but boats sta
   expect(back[0][0]).toBeGreaterThan(128 + FREIGHTER.length / 2);
   expect(back[back.length - 1][0]).toBeCloseTo(START[0]);
   expect(Math.max(...wayFrom(water, BOAT, START, 1)!.map((p) => p[0]))).toBeLessThan(128);
+});
+
+test("a ship at the closed end of a channel leaves astern, and comes in there", () => {
+  const water = new Uint8Array(TILES);
+  for (let y = 0; y < 7; y++) water[tileAt(50, y)] = 1;
+  const berth: Pose = [50.5, 5.5, 0, 1];
+  const out = wayFrom(water, FREIGHTER, berth, 1)!;
+  expect(out[out.length - 1][1]).toBeLessThan(-FREIGHTER.length / 2);
+  expect(out.every((p) => p[3] === 1)).toBe(true);
+  expect(wayFrom(water, FREIGHTER, berth, 1, true)).not.toBeNull();
 });
 
 test("a bridge closes the way to the edge", () => {
