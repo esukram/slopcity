@@ -244,10 +244,9 @@ void main() {
 
   /** Lets the last smoke of a lot rise and thin out faster, also in a pause. */
   release(x: number, z: number, size: number): void {
-    for (let i = 0; i < ENDS[1]; i++) {
-      const far = Math.max(Math.abs(this.home[i * 2] - x), Math.abs(this.home[i * 2 + 1] - z));
-      if (far < size / 2 && (isPlume(this.kind[i]) || this.kind[i] === "soot")) this.home[i * 2] = Number.NaN;
-    }
+    const isNear = (i: number, middle: number) => Math.abs(this.home[i] - middle) < size / 2;
+    for (let i = 0; i < ENDS[1]; i++)
+      if (isNear(i * 2, x) && isNear(i * 2 + 1, z) && LOOK[this.kind[i]].life > 4) this.home[i * 2] = Number.NaN;
   }
 
   /** Removes everything at once, for another city. */

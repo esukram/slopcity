@@ -146,7 +146,13 @@ export class CityView {
   private readonly moving: Instances;
   private readonly below: Instances;
   private readonly particles: Particles;
-  private readonly pieces = new Pieces((x, z) => this.floor(this.city!, x, z));
+  /** Pieces fall on land or water, and nothing falls off the edge of the map. */
+  private readonly pieces = new Pieces((x, z) => {
+    const { height, building } = this.city!;
+    const [tx, tz] = [Math.floor(x), Math.floor(z)];
+    if (!inMap(tx, tz) || building[tileAt(tx, tz)]) return Number.NaN;
+    return isWet(height, tx, tz) ? WATER_Y : surfaceHeight(height, x, z) * STEP;
+  });
   private readonly icons: Icons;
   private readonly vehicles = new Vehicles(this.shared);
   private readonly ships = new Ships(this.shared);
@@ -343,7 +349,7 @@ export class CityView {
     this.icons.set(this.signs);
   }
 
-  /** Draws a rising or falling building as it is at `now`, with its lot, its scaffold and what sits on or breaks off it. */
+  /** Draws a rising or falling building as it is at `now`, with its lot, its scaffold and what sits on it. */
   private pose(r: Riser, now: number, loss: number): void {
     const { key, instance, size, grown, plinth, reach, tops, fall = STAYS } = r;
     const { x, z } = instance;
@@ -371,11 +377,11 @@ export class CityView {
     const lot = y - 0.02 * past;
     if (past < 1) this.fresh.add(key, { ...instance, y: lot, sunk: sunk / tall, tall, soil, lean, powered, broken });
     if (fall !== STAYS && past < 1 && plinth) this.fresh.add("plinth", { ...instance, y, turn: 0 });
-    // RISE in building-material.ts moves it in the same way.
+    // Pieces break off where it is by now. RISE in building-material.ts moves it in the same way.
     const place = (p: Vector3) => {
       p.applyAxisAngle(this.camera.camera.up, instance.turn);
       p.y = tall * (p.y - tall * (lean[0] * p.x + lean[1] * p.z)) - sunk;
-      p.set(x + p.x + lean[0] * p.y, lot + p.y, z + p.z + lean[1] * p.y);
+      return p.set(x + p.x + lean[0] * p.y, lot + p.y, z + p.z + lean[1] * p.y);
     };
     const tips = new Vector3(4 * lean[0], 0, 4 * lean[1]);
     for (let i = loss && Math.random(); i < loss && this.pieces.live.length < MOST; i++)
@@ -392,13 +398,6 @@ export class CityView {
       const gone = (1 - (1 - t) ** 1.6 * (1 - down)) * (modelFor(site).height + 0.1);
       this.fresh.add(site, { ...instance, abandoned: 0, y: lot - 0.01, sunk: gone, soil: 1 + clear });
     }
-  }
-
-  /** What pieces fall on. Nothing falls off the edge of the map. */
-  private floor(c: City, x: number, z: number): number {
-    const [tx, tz] = [Math.floor(x), Math.floor(z)];
-    if (!inMap(tx, tz) || c.building[tileAt(tx, tz)]) return Number.NaN;
-    return isWet(c.height, tx, tz) ? WATER_Y : surfaceHeight(c.height, x, z) * STEP;
   }
 
   /** Raises a little dust at the foot of a rising building, or as much as comes down. Many at once share the slots. */

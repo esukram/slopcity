@@ -5,10 +5,10 @@ import { WATER_Y } from "../src/render/constants.ts";
 import { Pieces } from "../src/render/pieces.ts";
 
 const tower = { x: 0, y: 0, z: 0, turn: 0, tint: [1, 1, 1], seed: 0, powered: 1, abandoned: 0, occupancy: 1 } as const;
-/** Lets pieces break off a tower of three by three tiles. */
-function shatter(floor: (x: number, z: number) => number) {
+/** Lets pieces break off a tower of three by three tiles, or another building. */
+function shatter(floor: (x: number, z: number) => number, key = "C3:0") {
   const pieces = new Pieces(floor);
-  for (let i = 0; i < 4000; i++) pieces.breakOff(5, "C3:0", tower, true, new Vector3(0.5, 0, 0), () => {});
+  for (let i = 0; i < 4000; i++) pieces.breakOff(5, key, tower, true, new Vector3(0.5, 0, 0), (p) => p);
   expect(pieces.live.length).toBeGreaterThan(50);
   return pieces.live;
 }
@@ -27,13 +27,13 @@ test("pieces lie on the ground in the end, also on a slope", () => {
 });
 
 test("pieces bounce, small bits more than slabs", () => {
-  const hop = (isSlab: boolean) => {
-    const all = shatter(() => 0).filter((p) => p.isSlab === isSlab);
-    const long = all.filter((p) => p.times[2] - p.times[1] > 0.1);
-    return long.length / all.length;
+  const all = shatter(() => 0);
+  const share = (isSlab: boolean) => {
+    const some = all.filter((p) => p.size.x > 0.17 === isSlab);
+    return some.filter((p) => p.times[2] - p.times[1] > 0.1).length / some.length;
   };
-  expect(hop(false)).toBeGreaterThan(0.9);
-  expect(hop(true)).toBeGreaterThan(0.6);
+  expect(share(false)).toBeGreaterThan(0.9);
+  expect(share(true)).toBeGreaterThan(0.6);
 });
 
 test("pieces never fly over the buildings next door", () => {
@@ -43,5 +43,11 @@ test("pieces never fly over the buildings next door", () => {
 });
 
 test("pieces that fall into water sink at once", () => {
-  for (const { times, sinksAt } of shatter(() => WATER_Y)) expect(sinksAt).toBe(times[3]);
+  for (const { times, sinksAt } of shatter(() => WATER_Y)) expect(sinksAt).toBe(times[1]);
+});
+
+test("nothing breaks off inside a building", () => {
+  // The hipped roof of this house lies on a plate as wide as itself.
+  const plate = 0.025 + 0.14 - 0.001;
+  for (const { path } of shatter(() => 0, "RL:1")) expect(Math.abs(path[0].y - plate)).toBeGreaterThan(1e-6);
 });
