@@ -292,8 +292,8 @@ export class CityView {
       for (const { it, height, least } of tops) it.y = y + Math.max(least, height * tall - sunk);
       if (grown) {
         const site = `site:${size}`;
-        // It sinks at a steady pace, so that a low roof is soon free. A hair lower, or its soil would fight with the new lot.
-        const gone = t * (modelFor(site).height + 0.1);
+        // It sinks fast at first, so that a low roof is soon free. A hair lower, or its soil would fight with the new lot.
+        const gone = (1 - (1 - t) ** 1.6) * (modelFor(site).height + 0.1);
         this.fresh.add(site, { ...instance, abandoned: 0, y: y - 0.01, sunk: gone, soil: 1 });
       }
       // A little dust at the foot. Many births at once must not use up the slots of the flames.

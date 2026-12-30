@@ -47,8 +47,8 @@ float depth = mod(iTint.w, 16.0);
 float soil = floor(iTint.w / 16.0) / 64.0;
 if (normal.y < 0.99 || abs(position.y - 0.031) > 0.008) {
   transformed.y -= depth;
-  // A flat roof or deck passes the ground in a single frame, so it looks like soil by then.
-  soil = normal.y > 0.99 && soil > 0.0 ? 1.0 - clamp(transformed.y / min(0.15, depth + 1e-4), 0.0, 1.0) : 0.0;
+  // A flat roof or deck passes the ground in a single frame, so it looks like the soil around it by then.
+  soil *= normal.y > 0.99 ? 1.0 - clamp(transformed.y / min(0.15, depth + 1e-4), 0.0, 1.0) : 0.0;
 }
 #ifdef USE_COLOR
 vColor.rgb = mix(vColor.rgb, vec3(${new Color(C.soil).toArray().join()}), soil);
