@@ -86,7 +86,7 @@ void main() {
   return Object.assign(new Mesh(g, material), { frustumCulled: false, renderOrder: 6, onBeforeRender });
 }
 
-/** `soak` wets a surface, but not its `glow`. `seal` is 1 for what holds puddles, 2 for open water, or else 0. */
+/** `soak` wets a surface, but not its `glow`. `seal` is 1 for roads and flat roofs, 2 for open water, or else 0. */
 export const WET = /* glsl */ `
 uniform float uWet;
 /** Rings around the drops that have just hit a level surface, at most one in every cell of this width. */
@@ -106,10 +106,9 @@ vec3 soak(vec3 light, vec3 glow, vec3 at, vec3 normal, float seal) {
   if (!open) light -= (light - glow) * uWet * up * mix(0.25, 0.55, seal);
   if (seal * up == 0.0) return light;
   vec3 sky = hemisphereLights[0].skyColor;
-  // Gusts roughen open water. Puddles have a clear edge, grow in the rain and shrink while the ground dries.
-  float place = texture2D(tClouds, at.zx * (open ? vec2(0.13, 0.19) : vec2(0.17, 0.26)) + (open ? uWind * 0.03 : 0.0)).r;
-  float share = uRain * (0.45 + 0.25 * smoothstep(0.35, 0.65, place));
-  if (!open) share = 0.75 * uWet * pow(level, 8.0) * smoothstep(0.0, 0.03, place - 0.83 + 0.21 * uWet);
+  // Gusts roughen open water.
+  float gust = texture2D(tClouds, at.zx * vec2(0.13, 0.19) + uWind * 0.03).r;
+  float share = open ? uRain * (0.45 + 0.25 * smoothstep(0.35, 0.65, gust)) : 0.0;
   light = glow + mix(light - glow, sky * vec3(0.09, 0.115, 0.135), share);
   float cell = open ? 0.3 : 0.1;
   float close = uRain * (1.0 - smoothstep(0.05, 0.09, uPixel / cell));
