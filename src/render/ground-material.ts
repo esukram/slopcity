@@ -15,7 +15,7 @@ const f = (n: number) => n.toFixed(4);
 export function createGroundMaterial(shared: SharedUniforms, tiles: TileTextures): MeshLambertMaterial {
   const material = new MeshLambertMaterial();
   material.onBeforeCompile = (shader) => {
-    underClouds(shader, shared);
+    underClouds(shader, shared, "paved");
     Object.assign(shader.uniforms, {
       tNet: { value: tiles.net },
       tGround: { value: tiles.ground },
@@ -98,6 +98,7 @@ ivec4 info = ivec4(texelFetch(tGround, cell, 0) * 255.0 + 0.5);
 vec4 over = texelFetch(tOverlay, cell, 0);
 vec2 p = vPos.xz - vTile - 0.5;
 vec3 glow = vec3(0.0);
+float paved = 0.0;
 
 // Terrain.
 float broad = fbm(vPos.xz * 0.16);
@@ -142,7 +143,8 @@ if (net.x > 0) {
   vec3 r = network(p, mask, 0.16);
   float joint = stripe(fract(r.y*5.0),0.5,0.038);
   vec3 paving = vec3(0.55,0.52,0.47) * (0.95 + fine*0.1 - 0.29*detail*joint);
-  ground = mix(ground, paving, inside(r.x, 0.36));
+  paved = inside(r.x, 0.36);
+  ground = mix(ground, paving, paved);
   ground = mix(ground, vec3(0.72,0.69,0.61), stripe(r.x,0.302,0.011));
   ground = mix(ground, vec3(0.054,0.049,0.05), inside(r.x,0.291));
   // Two worn tracks per lane, with a little aggregate showing through.
@@ -168,6 +170,7 @@ if (net.x > 0) {
   // Street lamps on this tile and around it. Their pools end within reach of these nine tiles, and melt into a line
   // of the same brightness when the whole map is in view.
   float far = smoothstep(0.04, 0.1, uPixel);
+  vec2 viewer = normalize(vec2(viewMatrix[0].z, viewMatrix[2].z));
   for (int i = 0; i < 9; i++) {
     ivec2 side = ivec2(i % 3, i / 3) - 1;
     // Lamps stand on every second tile.
@@ -175,7 +178,10 @@ if (net.x > 0) {
     vec4 lamp = texelFetch(tLamp, cell + side, 0);
     vec2 d = p + 0.5 - vec2(side) - lamp.xy;
     float reach = max(0.0, 1.0 - dot(d, d) / 1.48);
-    if (lamp.x > 0.0 && reach > 0.0) glow += streetLamp(lamp.z) * reach * mix(reach / (1.0 + 16.0 * dot(d, d)), 0.17, far);
+    // On a wet road the light also smears towards the viewer.
+    vec2 smear = vec2(dot(d, vec2(viewer.y, -viewer.x)), dot(d, viewer) - 0.55);
+    float shine = uWet * (1.0 - far) * exp(-dot(smear * smear, vec2(70.0, 5.0)));
+    if (lamp.x > 0.0 && reach > 0.0) glow += streetLamp(lamp.z) * reach * (mix(reach / (1.0 + 16.0 * dot(d, d)), 0.17, far) + shine);
   }
   glow *= (0.28 + 0.2 * ground) * (1.0 - smoothstep(0.29, 0.45, r.x));
 }

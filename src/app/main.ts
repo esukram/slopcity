@@ -2,6 +2,7 @@ import { Music } from "../audio/music.ts";
 import { Sound, type SoundName } from "../audio/sound.ts";
 import { hasModel } from "../models/catalogue.ts";
 import { CityView } from "../render/city-view.ts";
+import { DRY, showerAt } from "../render/daylight.ts";
 import type { OverlayKey } from "../render/overlays.ts";
 import { renderThumbnails } from "../render/thumbnails.ts";
 import { CATALOGUE } from "../sim/catalogue.ts";
@@ -497,6 +498,8 @@ const hourAt = (seconds: number): number =>
 
 let last = performance.now();
 let clock = 0;
+/** Seconds in which the city was running, for the weather. */
+let played = 0;
 let sinceSync = 0;
 let sinceUi = 0;
 
@@ -519,7 +522,9 @@ function frame(now: number): void {
     refreshUi();
     input.refresh();
   }
-  view.render(dt, hourAt(clock), session.speed > 0 || !session.city.founded);
+  const running = session.speed > 0 || !session.city.founded;
+  if (running) played += dt;
+  view.render(dt, hourAt(clock), running, settings.daylight === "auto" ? showerAt(played) : DRY);
   refreshSigns();
   minimap.drawFrame();
   requestAnimationFrame(frame);

@@ -3,7 +3,7 @@ import { clamp, SIZE } from "../sim/grid.ts";
 import { surfaceHeight } from "../sim/terrain.ts";
 import { ELEVATION, STEP } from "./constants.ts";
 
-const DISTANCE = 260;
+export const DISTANCE = 260;
 export const MIN_ZOOM = 5;
 export const MAX_ZOOM = 190;
 

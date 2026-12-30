@@ -82,6 +82,7 @@ export class Particles {
         uTime: shared.uTime,
         uWind: shared.uWind,
         uClouds: shared.uClouds,
+        uRain: shared.uRain,
         tClouds: shared.tClouds,
         uFire: shared.uFire,
         tFire: shared.tFire,

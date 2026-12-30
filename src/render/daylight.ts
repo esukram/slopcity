@@ -1,4 +1,5 @@
 import { Color, DirectionalLight, type Frustum, Group, HemisphereLight, Matrix4, Vector3 } from "three";
+import { hash2 } from "../sim/rng.ts";
 import type { CityCamera } from "./camera.ts";
 import { ELEVATION } from "./constants.ts";
 import type { SharedUniforms } from "./uniforms.ts";
@@ -52,6 +53,8 @@ const NIGHT: Mood = {
   fill: 0.62,
   background: new Color(0x1b2436),
 };
+/** All light under rain clouds. */
+const RAIN = new Color(0xb4c4d4);
 
 /**
  * Sun, sky and shadows. The light turns with the camera, so the left walls on screen are always
@@ -75,22 +78,25 @@ export class Daylight {
     this.group.add(this.sun, this.sun.target, this.sky);
   }
 
-  /** `hour` is 0..24 and purely cosmetic. */
-  update(hour: number, view: CityCamera, width: number, height: number): void {
+  /** `hour` is 0..24 and `cover` the strength of rain clouds, 0..1. Both are purely cosmetic. */
+  update(hour: number, cover: number, view: CityCamera, width: number, height: number): void {
     const day = smooth(5.5, 8, hour) * (1 - smooth(17.5, 20, hour));
     const dusk = Math.max(0, 1 - Math.abs(hour - 18.6) / 1.5);
     // The colours of the morning come before its light does.
     const dawn = (from: number, to: number) => smooth(from, to, hour) * (1 - smooth(6.4, 8.3, hour));
+    const grey = cover * (0.15 + 0.85 * day);
     const blend = (pick: (m: Mood) => Color, out: Color, morning = dawn(4.6, 5.8)) =>
       out
         .copy(pick(NIGHT))
         .lerp(pick(DAY), day)
         .lerp(pick(DUSK), dusk * 0.8)
-        .lerp(pick(DAWN), morning);
+        .lerp(pick(DAWN), morning)
+        .lerp(RAIN, grey);
     const value = (pick: (m: Mood) => number) => {
       const base = pick(NIGHT) + (pick(DAY) - pick(NIGHT)) * day;
       const lit = base + (pick(DUSK) - base) * dusk * 0.6;
-      return lit + (pick(DAWN) - lit) * dawn(4.8, 6.6);
+      const clear = lit + (pick(DAWN) - lit) * dawn(4.8, 6.6);
+      return clear + (2.2 - clear) * grey;
     };
     blend((m) => m.sun, this.sun.color);
     blend((m) => m.sky, this.sky.color);
@@ -99,7 +105,9 @@ export class Daylight {
     this.sun.intensity = value((m) => m.sunPower);
     this.sky.intensity = value((m) => m.fill);
     this.shared.uNight.value = 1 - smooth(5.8, 7.2, hour) * (1 - smooth(17.8, 19.4, hour));
-    this.shared.uDusk.value = dusk + Math.max(0, 1 - Math.abs(hour - 6.4) / 1.2);
+    // No cloud shadows cross the night, so the rain clouds dim the moon here.
+    this.sun.intensity *= 1 - 0.75 * cover * this.shared.uNight.value ** 3;
+    this.shared.uDusk.value = (dusk + Math.max(0, 1 - Math.abs(hour - 6.4) / 1.2)) * (1 - 0.8 * cover);
     this.shared.uSinceNoon.value = (hour + 12) % 24;
     this.shared.uSky.value.copy(this.sky.color);
     // Overlays press the city flat; its shadows would stay long.
@@ -162,6 +170,16 @@ export class Daylight {
 
 /** Strength of the morning mist. It gathers before sunrise and burns off from seven to half past eight. */
 export const mistAt = (hour: number): number => smooth(4.5, 6, hour) * (1 - smooth(6.8, 8.8, hour));
+
+/** How hard it rains and how wet the ground is, each 0 to 1. */
+export const DRY = { rain: 0, wet: 0 };
+
+/** A shower of 72 seconds in every eight minutes of play, after two to four of them. The ground dries half a minute later. */
+export function showerAt(seconds: number): typeof DRY {
+  const turn = Math.floor(seconds / 480);
+  const t = seconds - turn * 480 - 120 - 120 * hash2(turn, 0, 13);
+  return { rain: smooth(0, 14, t) * (1 - smooth(56, 72, t)), wet: smooth(4, 24, t) * (1 - smooth(62, 102, t)) };
+}
 
 function smooth(a: number, b: number, x: number): number {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
