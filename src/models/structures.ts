@@ -518,8 +518,8 @@ export const structures: Record<string, (v: number) => Builder> = {
     const b = new ModelBuilder();
     const inside = { color: C.concrete, tint: true };
     const at = (i: number, y: number) => {
-      const r = [0.62, 0.44, 0.55, 0.38, 0.5][i % 5] + 0.07 * y;
-      return [r * Math.cos(0.4 * Math.PI * i), y, -r * Math.sin(0.4 * Math.PI * i)] as const;
+      const [r, a] = [0.6, 0, 0.36, 0.8, 0.56, 2.3, 0.5, 3.4, 0.34, 4.9].slice(2 * (i % 5));
+      return [(r + 0.07 * y) * Math.cos(a), y, -(r + 0.07 * y) * Math.sin(a)] as const;
     };
     b.quad(at(0, 0.5), at(1, 0.5), at(2, 0.5), at(3, 0.5), { color: C.tintable, tint: true }, 2, 2, 0.8, 0.8);
     b.tri(at(0, 0.5), at(3, 0.5), at(4, 0.5), { color: C.tintable, tint: true }, undefined, [0.8, 0.8, 0.8]);

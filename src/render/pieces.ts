@@ -12,7 +12,7 @@ const GRAVITY = 7;
 const LEFT = [1, 0.26, 0.06, 0];
 const UP = new Vector3(0, 1, 0);
 
-/** Its whole way is settled when it breaks off. Slabs fall steeply, hardly bounce and raise dust. */
+/** Its whole way is settled when it breaks off. Slabs fall steeply, hardly bounce, raise dust and show windows. */
 interface Piece {
   look: Instance;
   size: Vector3;
@@ -61,17 +61,13 @@ export class Pieces {
     const isRoof = out.y > 0.7;
     if (isRoof) out.set(at.x - b.x, 0, at.z - b.z);
     const [slow, fast, up] = !heavy ? [0.1, 0.4, 0.5] : isSlab ? [0.3, 0.8, 1] : [0.4, 2, 2.4];
-    const v = out
-      .setY(0)
-      .setLength(between(slow, fast))
-      .applyAxisAngle(UP, between(-0.7, 0.7))
-      .addScaledVector(tips, 0.4);
+    const v = out.setY(0).setLength(between(slow, fast));
+    v.applyAxisAngle(UP, between(-0.7, 0.7)).addScaledVector(tips, 0.4).setY(between(0, up));
     const [red, green, blue] = b.tint.map((k, j) => color.getComponent(n, j) * (wall.getW(n) ? k : 1));
-    // Bits are too small for windows. Those of slabs are dark, like all of the building by now.
     const facade = isSlab && wall.getZ(n) < Facade.beacon ? wall.getZ(n) : Facade.none;
     const p: Piece = {
       look: { ...b, tint: [red, green, blue], powered: 0, sunk: facade },
-      size: new Vector3(x, x * between(0.18, 0.4), x * between(0.45, 1)),
+      size: new Vector3(x, x * between(0.14, 0.32), x * between(0.45, 1)),
       isSlab,
       path: [at],
       times: [now],
@@ -80,7 +76,6 @@ export class Pieces {
       flat: new Quaternion(),
       sinksAt: 0,
     };
-    v.y = between(0, up);
     // If a building is in the way, it falls closer to its own.
     if ([1, 0.45, 0.15, 0].some((k) => this.fly(p, new Vector3(k * v.x, v.y, k * v.z)))) this.live.push(p);
     return true;
@@ -105,11 +100,14 @@ export class Pieces {
       const up = level === WATER_Y ? 0 : (GRAVITY * t - v.y) * (p.isSlab ? 0.2 : 0.33);
       v.multiplyScalar(up && 0.45).setY(up);
     }
-    // It ends up almost flat, also on a slope.
+    // It ends up almost flat, also on a slope, and sometimes on its face.
     const { x, z } = p.path[3];
     const fall = (dx: number, dz: number) => (this.floor(x - dx, z - dz) - this.floor(x + dx, z + dz)) / 0.06 || 0;
     const normal = new Vector3(fall(0.03, 0) + between(-0.2, 0.2), 1, fall(0, 0.03) + between(-0.2, 0.2));
-    p.flat.setFromUnitVectors(UP, normal.normalize()).multiply(new Quaternion().setFromAxisAngle(UP, between(0, 6.3)));
+    const over = Math.random() < 0.4;
+    if (over) p.angle += Math.PI;
+    const yaw = new Quaternion().setFromAxisAngle(UP, between(0, 6.3));
+    p.flat.setFromUnitVectors(UP, normal.setLength(over ? -1 : 1)).multiply(yaw);
     for (let i = 1; i <= 3; i++) p.path[i].y = this.floor(p.path[i].x, p.path[i].z) + lift(p, LEFT[i]);
     p.sinksAt = p.times[3] + (level === WATER_Y ? 0 : between(1.2, 3.2));
     return true;
