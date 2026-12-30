@@ -26,10 +26,11 @@ export function createCloudTexture(): DataTexture {
     const y = Math.floor(i / TEXELS);
     return 255 * (lumps(x, y, 16) * 0.7 + lumps(x, y, 37) * 0.2 + lumps(x, y, 64) * 0.1);
   });
-  const fall = (i: number, step: number) => 128 + 1.5 * (noise.at(i - step)! - noise[(i + step) % noise.length]);
-  const data = Uint8ClampedArray.from({ length: noise.length * 4 }, (_, k) => {
-    const i = k >> 2;
-    return [noise[i], fall(i, 2), fall(i, 2 * TEXELS), 255][k % 4];
+  const at = (x: number, y: number) => noise[(x & (TEXELS - 1)) + (y & (TEXELS - 1)) * TEXELS];
+  const data = new Uint8ClampedArray(noise.length * 4);
+  noise.forEach((n, i) => {
+    const [x, y] = [i % TEXELS, Math.floor(i / TEXELS)];
+    data.set([n, 128 + 1.5 * (at(x - 2, y) - at(x + 2, y)), 128 + 1.5 * (at(x, y - 2) - at(x, y + 2))], i * 4);
   });
   const t = new DataTexture(data, TEXELS, TEXELS);
   t.wrapS = RepeatWrapping;
@@ -73,20 +74,21 @@ vec3 mist(vec3 light, vec3 glow, vec3 at, vec3 sun) {
   // instead of sticking to them, and no step of the land squeezes or cuts them.
   vec2 view = vec2(viewMatrix[0].z, viewMatrix[2].z);
   vec2 q = at.xz + view * ${(1 / Math.sin(ELEVATION)).toFixed(4)} * (land.g * LEVEL + 0.3 - at.y);
-  // Long banks across the wind and finer, turned wisps that drift a little faster.
+  // Long banks across the wind and finer, turned wisps that drift another way.
   vec2 p = mat2(0.0055, -0.0034, 0.002, 0.0094) * q - uWind * vec2(0.0021, 0.0005);
   vec3 broad = texture2D(tClouds, p).rgb;
   vec3 wisp = texture2D(tClouds, mat2(0.0177, -0.027, 0.027, 0.0177) * q + uWind * vec2(-0.005, 0.0105)).rgb;
   // It gathers over water first and stays there longest.
   float bank = min(1.0, 3.0 * uMist) * smoothstep(1.0, 1.42, broad.r * 0.6 + wisp.r * 0.4 + 0.55 * land.b + 0.44 * uMist);
   if (bank == 0.0) return light;
-  float rest = max(0.0, 1.0 - high / (0.3 + 0.6 * bank));
+  float rest = max(0.0, 1.0 - high / (0.3 + 0.5 * bank));
   float depth = bank * rest * rest;
   // Sides of a bank that face the sun are bright. The sun always stands on the same side of the view.
-  float lit = 0.45 + dot(broad.gb - 0.5, mat2(1.6, 2.8, -1.65, 2.7) * view) + dot(wisp.gb - 0.5, mat2(1.0, -1.0, 1.0, 1.0) * view);
-  vec3 colour = hemisphereLights[0].skyColor * 0.29 + directionalLights[0].color * sun * (0.37 * clamp(lit, 0.1, 1.0));
-  // Lamps and windows below still light it up.
-  return mix(light, colour + 0.8 * glow, depth / (depth + 0.8));
+  float lit = 0.6 + dot(broad.gb - 0.5, mat2(1.5, 4.0, -2.3, 2.6) * view) + dot(wisp.gb - 0.5, mat2(1.4, 0.5, -0.5, 1.4) * view);
+  vec3 rose = vec3(0.43, 0.36, 0.34);
+  vec3 colour = hemisphereLights[0].skyColor * 0.29 + directionalLights[0].color * sun * rose * clamp(lit, 0.2, 1.1);
+  // Lamps and windows below still light it up. It never hides them, least of all away from water.
+  return mix(light, colour + 0.8 * glow, depth / (depth + 1.5 - 0.8 * land.b));
 }
 #endif`.replaceAll("LEVEL", ((STEP * 255) / 8).toFixed(4));
 
@@ -100,8 +102,7 @@ export function underClouds(shader: WebGLProgramParametersWithUniforms, shared: 
       /* glsl */ `#include <lights_fragment_end>
 // The sun is the only direct light. Its shadows are in here already, so a cloud can't darken them again.
 vec3 place = cameraPosition - vViewPosition * mat3(viewMatrix);
-// No clouds while the mist is thick, see CityView.render.
-vec3 sunlight = uMist > 0.5 ? vec3(1.0) : cloudShade(place.xz);
+vec3 sunlight = cloudShade(place.xz);
 reflectedLight.directDiffuse *= sunlight;`,
     )
     // Added after all other light, so that a city without a fire keeps every colour to the last bit.

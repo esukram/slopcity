@@ -816,15 +816,15 @@ export class CityView {
     const settled = now === before || (now > 8 && now < 9.2) || (now > 15.8 && now < 16.9);
     if (running && settled) u.uStir.value += dt;
     const mist = mistAt(hour);
-    // Gone before an overlay or the underground view is all there.
-    u.uMist.value = mist * Math.max(0, 1 - 1.1 * Math.max(u.uFlatten.value, u.uUnderground.value));
+    // Gone before the underground view opens, and soon in an overlay.
+    u.uMist.value = mist * Math.max(0, 1 - 2 * Math.max(u.uFlatten.value, u.uUnderground.value));
     if (u.uMist.value > 0 && this.newLand) {
       paintMist(u.tMist.value, c.height, c.stream);
       this.newLand = false;
     }
     // Clouds stay through dusk, while the sun is still strong. In the morning they come when the mist goes.
     const sky = (1 - u.uNight.value ** 3) * Math.max(0, 1 - 2.2 * mist);
-    u.uClouds.value += ((plan ? 0 : sky) - u.uClouds.value) * ease;
+    u.uClouds.value = mist > 0.5 ? 0 : u.uClouds.value + ((plan ? 0 : sky) - u.uClouds.value) * ease;
     const surface = u.uUnderground.value < 0.5;
     this.buildings.group.visible = surface;
     this.works.group.visible = surface;

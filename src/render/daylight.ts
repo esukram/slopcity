@@ -37,11 +37,11 @@ const DUSK: Mood = {
   background: new Color(0xd9b3a0),
 };
 const DAWN: Mood = {
-  sun: new Color(0xffca9e),
-  sunPower: 2.9,
-  sky: new Color(0x9dbcf2),
-  bounce: new Color(0x6f7f86),
-  fill: 1.3,
+  sun: new Color(0xffd4b2),
+  sunPower: 2.85,
+  sky: new Color(0x98bcf4),
+  bounce: new Color(0x6c8a80),
+  fill: 1.28,
   background: new Color(0xdccdd2),
 };
 const NIGHT: Mood = {
@@ -79,22 +79,23 @@ export class Daylight {
   update(hour: number, view: CityCamera, width: number, height: number): void {
     const day = smooth(5.5, 8, hour) * (1 - smooth(17.5, 20, hour));
     const dusk = Math.max(0, 1 - Math.abs(hour - 18.6) / 1.5);
-    const dawn = smooth(4.8, 6.1, hour) * (1 - smooth(6.2, 8.9, hour));
-    const blend = (pick: (m: Mood) => Color, out: Color) =>
+    // The colours of the morning come before its light does.
+    const dawn = (from: number, to: number) => smooth(from, to, hour) * (1 - smooth(7, 8.9, hour));
+    const blend = (pick: (m: Mood) => Color, out: Color, morning = dawn(4.6, 5.8)) =>
       out
         .copy(pick(NIGHT))
         .lerp(pick(DAY), day)
         .lerp(pick(DUSK), dusk * 0.8)
-        .lerp(pick(DAWN), dawn);
+        .lerp(pick(DAWN), morning);
     const value = (pick: (m: Mood) => number) => {
       const base = pick(NIGHT) + (pick(DAY) - pick(NIGHT)) * day;
       const lit = base + (pick(DUSK) - base) * dusk * 0.6;
-      return lit + (pick(DAWN) - lit) * dawn;
+      return lit + (pick(DAWN) - lit) * dawn(4.8, 7);
     };
     blend((m) => m.sun, this.sun.color);
     blend((m) => m.sky, this.sky.color);
     blend((m) => m.bounce, this.sky.groundColor);
-    blend((m) => m.background, this.background);
+    blend((m) => m.background, this.background, dawn(4.8, 7));
     this.sun.intensity = value((m) => m.sunPower);
     this.sky.intensity = value((m) => m.fill);
     this.shared.uNight.value = 1 - smooth(5.8, 7.2, hour) * (1 - smooth(17.8, 19.4, hour));

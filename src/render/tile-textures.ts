@@ -109,7 +109,10 @@ function around(from: Float32Array, reach: number, lowest = false): Float32Array
 /** Red: height of the ground or water. Green: the same without bumps. Blue: how readily morning mist gathers there. */
 export function paintMist(texture: DataTexture, height: Uint8Array, stream: Uint8Array): void {
   const land = Float32Array.from(height, (h) => Math.max(SEA_LEVEL - 0.3, h));
-  const wet = land.map((h, v) => (h < SEA_LEVEL ? 1 : stream[tileAt(v % VSIZE, Math.floor(v / VSIZE))] ? 2.5 : 0));
+  const wet = land.map((h, v) => {
+    const tile = tileAt(Math.min(v % VSIZE, SIZE - 1), Math.min(Math.floor(v / VSIZE), SIZE - 1));
+    return h < SEA_LEVEL ? 1 : stream[tile] ? 2.5 : 0;
+  });
   const level = around(around(land, 4), 4);
   const low = around(around(land, 4, true), 4);
   const damp = around(around(wet, 3), 3);
@@ -117,10 +120,10 @@ export function paintMist(texture: DataTexture, height: Uint8Array, stream: Uint
   for (let v = 0; v < land.length; v++) {
     const [x, y] = [v % VSIZE, Math.floor(v / VSIZE)];
     // It loves water and avoids what rises above its surroundings. It ends before the edge of the map does.
-    const ready = 0.5 + 0.4 * Math.min(1, damp[v]) - 0.09 * (level[v] - low[v]);
+    const ready = 0.47 + 0.43 * Math.min(1, damp[v]) - 0.09 * (level[v] - low[v]);
     data[v * 4] = 8 * land[v];
     data[v * 4 + 1] = 8 * level[v];
-    data[v * 4 + 2] = 255 * clamp(ready, 0, 1) * Math.min(1, Math.min(x, y, SIZE - x, SIZE - y) / 5);
+    data[v * 4 + 2] = 255 * clamp(ready, 0, 1) * Math.min(1, Math.min(x, y, SIZE - x, SIZE - y) / 3);
   }
   texture.needsUpdate = true;
 }
