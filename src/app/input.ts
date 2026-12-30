@@ -45,6 +45,8 @@ export class MapInput {
     private readonly target: PointerTarget,
   ) {
     canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+    // Without this the browser makes a fling of a quick slide, and the next tap only stops the fling: no click.
+    canvas.addEventListener("touchstart", (e) => e.preventDefault(), { passive: false });
     const touch = (e: PointerEvent) => e.pointerType === "touch";
     canvas.addEventListener("pointerdown", (e) => (touch(e) ? this.touchDown(e) : this.down(e)));
     canvas.addEventListener("pointermove", (e) => (touch(e) ? this.touchMove(e) : this.move(e)));
