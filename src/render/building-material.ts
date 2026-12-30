@@ -71,10 +71,10 @@ transformed.y -= step(0.001, gone);
 const BREAK = /* glsl */ `
 if (vGone > 0.7 * vnoise(vLocal.xz * 5.0) + 0.3 * vnoise(vLocal.xz * 27.0) || (vGone >= 0.0 && !gl_FrontFacing)) discard;
 if (vGone < 0.0) {
-  vec2 at = (vLocal.xz + vLocal.y * vec2(1.3, -0.9)) * 3.5 + vState.x * 50.0;
-  float left = 0.65 * vnoise(at) + 0.35 * vnoise(at * 3.1) + 0.5 * vGone;
+  vec2 at = (vLocal.xz + vLocal.y * vec2(1.3, -0.9)) * 2.3 + vState.x * 50.0;
+  float left = 0.75 * vnoise(at) + 0.25 * vnoise(at * 3.1) + 0.54 * vGone;
   if (left < 0.0) discard;
-  diffuseColor.rgb = gl_FrontFacing ? mix(vec3(0.36, 0.32, 0.27), diffuseColor.rgb, smoothstep(0.0, 0.05, left)) : vec3(0.035);
+  diffuseColor.rgb = gl_FrontFacing ? mix(vec3(0.36, 0.32, 0.27), diffuseColor.rgb, smoothstep(0.0, 0.05, left)) : vec3(0.2, 0.17, 0.14);
 }`;
 
 /** Depth pass for the shadows of the same models, so that the shadow of a tree sways with it. */
