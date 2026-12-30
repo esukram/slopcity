@@ -1,7 +1,8 @@
-import { Color, type DataTexture, type IUniform, Vector2 } from "three";
+import { Color, type DataTexture, type IUniform, Vector2, Vector4 } from "three";
 import { createCloudTexture } from "./clouds.ts";
 import { createFireTexture } from "./fire-light.ts";
-import { createMistTexture } from "./tile-textures.ts";
+import { createGlowTexture } from "./lamp-glow.ts";
+import { createMistTexture, tileTexture } from "./tile-textures.ts";
 
 /** Uniforms shared by all materials. */
 export interface SharedUniforms {
@@ -32,6 +33,11 @@ export interface SharedUniforms {
   /** Strength of the morning mist, 0 to 1. 0 for most of the day. */
   uMist: IUniform<number>;
   tMist: IUniform<DataTexture>;
+  /** Street lamps with power: position of the head in its tile, place in the switching order and height of the ground. */
+  tLamp: IUniform<DataTexture>;
+  tGlow: IUniform<DataTexture>;
+  /** From pixels to the patches of `tGlow`: shift and scale. Last, the strength of the glow, 0 by day. */
+  uGlow: IUniform<Vector4>;
   uSky: IUniform<Color>;
   /** Touchdown point for the soft shadow. Negative when the storm is hidden. */
   uTornado: IUniform<Vector2>;
@@ -54,6 +60,9 @@ export function createUniforms(): SharedUniforms {
     tFire: { value: createFireTexture() },
     uMist: { value: 0 },
     tMist: { value: createMistTexture() },
+    tLamp: { value: tileTexture() },
+    tGlow: { value: createGlowTexture() },
+    uGlow: { value: new Vector4(0, 0, 0, 0) },
     uSky: { value: new Color(0x9fc4dd) },
     uTornado: { value: new Vector2(-1, -1) },
   };

@@ -45,7 +45,6 @@ function createWaterMaterial(shared: SharedUniforms, tiles: TileTextures): MeshL
   material.onBeforeCompile = (shader) => {
     underClouds(shader, shared);
     Object.assign(shader.uniforms, { tGround: { value: tiles.ground }, tHeight: { value: tiles.height } });
-    shader.uniforms.tLamp = { value: tiles.lamp };
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vPos;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvPos = position;");
@@ -205,7 +204,6 @@ function createFloodMaterial(shared: SharedUniforms, tiles: TileTextures): MeshL
   material.onBeforeCompile = (shader) => {
     underClouds(shader, shared);
     Object.assign(shader.uniforms, { tGround: { value: tiles.ground }, tHeight: { value: tiles.height } });
-    shader.uniforms.tLamp = { value: tiles.lamp };
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vPos;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvPos = position;");

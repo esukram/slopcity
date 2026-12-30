@@ -37,6 +37,7 @@ import { type Fire, FireLight } from "./fire-light.ts";
 import { Forest } from "./forest.ts";
 import { Ground } from "./ground.ts";
 import { type Instance, Instances } from "./instances.ts";
+import { LampGlow } from "./lamp-glow.ts";
 import { type OverlayKey, paintOverlay } from "./overlays.ts";
 import { type IconKind, Icons, Particles } from "./particles.ts";
 import { Streams } from "./streams.ts";
@@ -147,6 +148,7 @@ export class CityView {
   private turbines: { x: number; y: number; z: number; speed: number }[] = [];
   private readonly fires: Fire[] = [];
   private readonly fireLight = new FireLight(this.shared);
+  private readonly lampGlow = new LampGlow(this.shared);
   private marks: Marks = { tiles: [], refused: [] };
   private overlay: OverlayKey = "none";
   private power: PowerSurvey | null = null;
@@ -171,7 +173,7 @@ export class CityView {
     const shadow = createBuildingShadow(this.shared);
     this.ground = new Ground(this.shared, this.tiles);
     this.water = new Water(this.shared, this.tiles);
-    this.streams = new Streams(this.shared, this.tiles);
+    this.streams = new Streams(this.shared);
     this.flood = new Flood(this.shared, this.tiles);
     this.light = new Daylight(this.shared);
     this.buildings = new Instances(material, modelFor, undefined, shadow);
@@ -481,7 +483,8 @@ export class CityView {
 
   /** Places a lamp on every second tile of normal roads. Post, head and pool of light all follow from this. */
   private syncLamps(c: City, out: Instances): void {
-    const heads = bytesOf(this.tiles.lamp).fill(0);
+    const before = bytesOf(this.shared.tLamp.value).slice();
+    const heads = bytesOf(this.shared.tLamp.value).fill(0);
     for (let t = 0; t < TILES; t++) {
       const tx = xOf(t);
       const ty = yOf(t);
@@ -499,12 +502,14 @@ export class CityView {
       const z = (bend ? (links & S) / S : 0.5) + uz * shift;
       const powered = c.power[t] === 1 ? 0 : 1;
       const order = Math.floor(256 * hash2(tx, ty, 8));
-      if (powered) heads.set([255 * (x + 0.196 * ux), 255 * (z + 0.196 * uz), order], t * 4);
+      const [hx, hz] = [x + 0.196 * ux, z + 0.196 * uz];
+      const level = 8 * surfaceHeight(c.height, tx + hx, ty + hz) + 0.5;
+      if (powered) heads.set([255 * hx, 255 * hz, order, level], t * 4);
       const at = { x: tx + x, y: surfaceHeight(c.height, tx + x, ty + z) * STEP, z: ty + z, turn: Math.atan2(ux, uz) };
       const tilt = slopeTilt(slopeDirection(c.height, tx, ty));
       out.add("streetlight", { ...at, tilt, tint: WHITE, seed: order / 255, powered, abandoned: 0, occupancy: 0 });
     }
-    this.tiles.lamp.needsUpdate = true;
+    if (heads.some((n, i) => n !== before[i])) this.shared.tLamp.value.needsUpdate = true;
   }
 
   private syncBuildings(c: City): void {
@@ -846,6 +851,7 @@ export class CityView {
     this.animate(c, running ? dt : 0);
     this.burn(dt);
     this.fireLight.update(dt, this.fires);
+    this.lampGlow.update(this.camera, this.width, this.height, this.renderer.getPixelRatio(), show);
     this.camera.camera.getWorldDirection(this.away);
     this.particles.update(dt, running ? dt : 0, this.camera.zoom * this.renderer.getPixelRatio(), this.away);
     this.icons.update(this.camera.zoom, this.renderer.getPixelRatio());

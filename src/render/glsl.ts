@@ -18,7 +18,10 @@ float fbm(vec2 p) { return vnoise(p) * 0.55 + vnoise(p * 2.1 + 7.0) * 0.3 + vnoi
 
 /** `streetLamp` gives the light of a street lamp. `turn`, 0 to 1, is its place in the order in which they switch. */
 export const STREET_LAMP = /* glsl */ `
+uniform sampler2D tLamp;
 uniform float uSinceNoon;
+uniform float uPixel;
+uniform float uNight;
 vec3 streetLamp(float turn) {
   // On between 17:57 and 18:40, off between 6:04 and 6:47. Each lamp takes over two seconds to warm up or cool down.
   float heat = clamp((uSinceNoon - 5.95 - 0.53 * turn) / 0.18, 0.0, 1.0) * clamp((18.25 + 0.53 * turn - uSinceNoon) / 0.18, 0.0, 1.0);
@@ -26,11 +29,8 @@ vec3 streetLamp(float turn) {
 }`;
 
 /** Water in the light of dusk and night, with all it needs. By day nothing changes. */
-export const WATER_LIGHT = /* glsl */ `${NOISE}${STREET_LAMP}
-uniform sampler2D tLamp;
+export const WATER_LIGHT = /* glsl */ `${NOISE}
 uniform float uTime;
-uniform float uPixel;
-uniform float uNight;
 uniform float uDusk;
 /** Average tilt towards the light, for ripples too small to draw. */
 const float CALM = 0.07;

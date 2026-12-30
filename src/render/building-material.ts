@@ -2,7 +2,7 @@ import { Color, DoubleSide, FrontSide, MeshDepthMaterial, MeshLambertMaterial } 
 import { Facade } from "../models/kit.ts";
 import { C } from "../models/palette.ts";
 import { underClouds } from "./clouds.ts";
-import { NOISE, STREET_LAMP } from "./glsl.ts";
+import { NOISE } from "./glsl.ts";
 import type { SharedUniforms } from "./uniforms.ts";
 
 /** `windSway` gives the bend of a foliage vertex in model space, and in w how much a gust turns its leaves. */
@@ -110,7 +110,10 @@ export function createBuildingMaterial(shared: SharedUniforms, standing = false,
   // Open-bottomed roofs, canopies and tree branches can cast a shadow from either face.
   material.shadowSide = DoubleSide;
   material.onBeforeCompile = (shader) => {
-    underClouds(shader, shared);
+    // On the whole map, countless tiny triangles would pay for a glow that nobody can tell from that on the ground.
+    // Lamps, poles and wires keep it, or they would be dark spots in it. They have no occupants, and no leaves.
+    const slim = `vState.w == 0.0 && int(vWall.z + 0.5) != ${Facade.foliage}`;
+    underClouds(shader, shared, `${slim} ? 1.0 : 1.0 - smoothstep(0.05, 0.1, uPixel)`);
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
@@ -152,11 +155,9 @@ vColor.rgb *= 1.0 + 0.3 * sway.w;`,
       .replace(
         "#include <common>",
         /* glsl */ `#include <common>
-uniform float uNight;
 uniform float uStir;
 uniform float uTime;
 uniform float uFlatten;
-uniform float uPixel;
 varying vec4 vWall;
 varying vec3 vLocal;
 varying vec3 vTint;
@@ -164,7 +165,6 @@ varying vec4 vState;
 flat varying vec2 vKey;
 ${rising ? "varying float vGone;" : ""}
 ${NOISE}
-${STREET_LAMP}
 float band(float lo, float hi, float x, float w) {
   return smoothstep(lo - w, lo + w, x) * (1.0 - smoothstep(hi - w, hi + w, x));
 }
@@ -274,7 +274,14 @@ if (style == ${Facade.tiles}) {
   // Every room is brighter near the ceiling and a little uneven, and warmer while there is still daylight.
   float room = 0.8 + 0.5 * (f.y - 0.5 * (box.z + box.w)) + 0.4 * vnoise(f * vec2(3.0, 2.0) + own * 97.0);
   lamp *= mix(room, 1.0, far) * mix(vec3(1.1, 0.88, 0.58), vec3(1.0), uNight);
-  glow = lamp * mask * on * (0.5 + 0.5 * fract(own * 31.7));
+  lamp *= on * (0.5 + 0.5 * fract(own * 31.7));
+  glow = lamp * mask;
+  if (uNight > 0.0) {
+    // A little of it falls on the wall around the pane, most of it below. It ends before the next window begins.
+    vec2 off = max(max(box.xz - f, f - box.yw), 0.0) / vec2(box.x, f.y < box.z ? box.z : 1.0 - box.w);
+    float spill = max(0.0, 1.0 - length(off));
+    glow += uNight * (0.95 - 0.9 * f.y) * lamp * diffuseColor.rgb * (1.0 - mask) * mix(spill * spill, 0.25, far);
+  }
 }
 float grey = dot(diffuseColor.rgb, vec3(0.33));
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(grey * 0.75, grey * 0.68, grey * 0.58), vState.z * 0.75);

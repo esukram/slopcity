@@ -3,6 +3,8 @@ import { VSIZE } from "../sim/grid.ts";
 import { hash2 } from "../sim/rng.ts";
 import { ELEVATION, STEP } from "./constants.ts";
 import { FIRE_LIGHT } from "./fire-light.ts";
+import { STREET_LAMP } from "./glsl.ts";
+import { LAMP_GLOW } from "./lamp-glow.ts";
 import type { SharedUniforms } from "./uniforms.ts";
 
 const TEXELS = 256;
@@ -65,6 +67,8 @@ vec3 cloudShade(vec2 at) {
 const MIST = /* glsl */ `
 uniform sampler2D tMist;
 uniform float uMist;
+/** How thick the banks are along the view, 0 to 1. */
+float haze = 0.0;
 #if NUM_HEMI_LIGHTS > 0
 vec3 mist(vec3 light, vec3 glow, vec3 at) {
   vec3 land = texture2D(tMist, (at.xz + 0.5) / ${VSIZE}.0).rgb;
@@ -89,6 +93,7 @@ vec3 mist(vec3 light, vec3 glow, vec3 at) {
   float body = broad.r * 0.6 + wisp.r * 0.4 + 0.55 * land.b + 0.44 * uMist;
   if (body <= 1.0) return light;
   float bank = min(1.0, 3.0 * uMist) * smoothstep(1.0, 1.42, body);
+  haze = bank;
   float rest = max(0.0, 1.0 - 1.25 * high);
   float depth = bank * rest * rest;
   vec3 colour = hemisphereLights[0].skyColor * 0.31 + directionalLights[0].color * vec3(0.42, 0.385, 0.375) * clamp(0.65 + lean, 0.3, 1.1);
@@ -97,11 +102,12 @@ vec3 mist(vec3 light, vec3 glow, vec3 at) {
 }
 #endif`.replaceAll("LEVEL", ((STEP * 255) / 8).toFixed(4));
 
-/** Lets cloud shadows and the light of fires fall on a Lambert material. The sky still lights the shade. */
-export function underClouds(shader: WebGLProgramParametersWithUniforms, shared: SharedUniforms): void {
+/** Lets cloud shadows, fires and a share of the `glow` of lamps reach a Lambert material. The sky still lights the shade. */
+export function underClouds(shader: WebGLProgramParametersWithUniforms, shared: SharedUniforms, glow = "1.0"): void {
   Object.assign(shader.uniforms, shared);
   shader.fragmentShader = shader.fragmentShader
-    .replace("#include <lights_pars_begin>", `#include <lights_pars_begin>\n${CLOUDS}${FIRE_LIGHT}${MIST}`)
+    .replace("#include <common>", `${STREET_LAMP}\n#include <common>`)
+    .replace("#include <lights_pars_begin>", `#include <lights_pars_begin>\n${CLOUDS}${FIRE_LIGHT}${MIST}${LAMP_GLOW}`)
     .replace(
       "#include <lights_fragment_end>",
       /* glsl */ `#include <lights_fragment_end>
@@ -120,6 +126,7 @@ reflectedLight.directDiffuse *= cloudShade(place.xz);`,
 #if NUM_HEMI_LIGHTS > 0
 if (uMist > 0.0) outgoingLight = mist(outgoingLight, totalEmissiveRadiance, place);
 #endif
+if (uGlow.w > 0.0) outgoingLight += lampGlow(place, ${glow}, diffuseColor.rgb) * (1.0 - min(outgoingLight, 1.0));
 #include <opaque_fragment>`,
     );
 }
