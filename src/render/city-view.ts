@@ -822,9 +822,7 @@ export class CityView {
     const show = plan ? 0 : Math.max(0, 1 - 2 * Math.max(u.uFlatten.value, u.uUnderground.value));
     u.uRain.value = shower.rain * show;
     u.uWet.value = shower.wet * show;
-    u.uFall.value = u.uRain.value > 0 ? u.uFall.value + (running ? dt : 0) : 0;
-    // The clouds come before the rain and stay a little longer.
-    const cover = u.uRain.value * (2 - u.uRain.value);
+    const cover = u.uRain.value;
     const before = u.uSinceNoon.value;
     this.light.update(plan ? 12 : hour, cover, this.camera, this.width, this.height);
     this.trees.shade(this.light.casting);
@@ -836,7 +834,7 @@ export class CityView {
     const mist = mistAt(hour) * (1 - 0.7 * cover);
     // A little thinner where the whole map is in view.
     u.uMist.value = mist * show * (0.75 + 0.25 * Math.min(1, this.camera.zoom / 25));
-    if (u.uMist.value > 0 && this.newLand) {
+    if (u.uMist.value + cover > 0 && this.newLand) {
       paintMist(u.tMist.value, c.height, c.stream);
       this.newLand = false;
     }

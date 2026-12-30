@@ -180,7 +180,7 @@ if (net.x > 0) {
     float reach = max(0.0, 1.0 - dot(d, d) / 1.48);
     // On a wet road the light also smears towards the viewer.
     vec2 smear = vec2(dot(d, vec2(viewer.y, -viewer.x)), dot(d, viewer) - 0.55);
-    float shine = uWet * (1.0 - far) * exp(-dot(smear * smear, vec2(70.0, 5.0)));
+    float shine = uWet * (1.0 - far) * (0.3 + 1.4 * fine) * exp(-dot(smear * smear, vec2(70.0, 5.0)));
     if (lamp.x > 0.0 && reach > 0.0) glow += streetLamp(lamp.z) * reach * (mix(reach / (1.0 + 16.0 * dot(d, d)), 0.17, far) + shine);
   }
   glow *= (0.28 + 0.2 * ground) * (1.0 - smoothstep(0.29, 0.45, r.x));

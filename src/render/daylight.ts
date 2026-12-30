@@ -54,7 +54,7 @@ const NIGHT: Mood = {
   background: new Color(0x1b2436),
 };
 /** All light under rain clouds. */
-const RAIN = new Color(0xb4c4d4);
+const RAIN = new Color(0xc2c8cc);
 
 /**
  * Sun, sky and shadows. The light turns with the camera, so the left walls on screen are always
@@ -84,19 +84,18 @@ export class Daylight {
     const dusk = Math.max(0, 1 - Math.abs(hour - 18.6) / 1.5);
     // The colours of the morning come before its light does.
     const dawn = (from: number, to: number) => smooth(from, to, hour) * (1 - smooth(6.4, 8.3, hour));
-    const grey = cover * (0.15 + 0.85 * day);
     const blend = (pick: (m: Mood) => Color, out: Color, morning = dawn(4.6, 5.8)) =>
       out
         .copy(pick(NIGHT))
         .lerp(pick(DAY), day)
         .lerp(pick(DUSK), dusk * 0.8)
         .lerp(pick(DAWN), morning)
-        .lerp(RAIN, grey);
+        .lerp(RAIN, cover * day);
     const value = (pick: (m: Mood) => number) => {
       const base = pick(NIGHT) + (pick(DAY) - pick(NIGHT)) * day;
       const lit = base + (pick(DUSK) - base) * dusk * 0.6;
       const clear = lit + (pick(DAWN) - lit) * dawn(4.8, 6.6);
-      return clear + (2.2 - clear) * grey;
+      return clear + (2.2 - clear) * cover * (0.12 + 0.88 * day);
     };
     blend((m) => m.sun, this.sun.color);
     blend((m) => m.sky, this.sky.color);
@@ -173,11 +172,13 @@ export const mistAt = (hour: number): number => smooth(4.5, 6, hour) * (1 - smoo
 
 /** How hard it rains and how wet the ground is, each 0 to 1. */
 export const DRY = { rain: 0, wet: 0 };
+/** Seconds of play from one shower to the next, on average. */
+export const CYCLE = 480;
 
-/** A shower of 72 seconds in every eight minutes of play, after two to four of them. The ground dries half a minute later. */
+/** A shower of 72 seconds in every cycle, after two to four minutes. The ground dries half a minute later. */
 export function showerAt(seconds: number): typeof DRY {
-  const turn = Math.floor(seconds / 480);
-  const t = seconds - turn * 480 - 120 - 120 * hash2(turn, 0, 13);
+  const turn = Math.floor(seconds / CYCLE);
+  const t = seconds - turn * CYCLE - 120 - 120 * hash2(turn, 0, 13);
   return { rain: smooth(0, 14, t) * (1 - smooth(56, 72, t)), wet: smooth(4, 24, t) * (1 - smooth(62, 102, t)) };
 }
 

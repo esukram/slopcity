@@ -58,7 +58,7 @@ vec3 cloudShade(vec2 at) {
   vec2 q = mat2(0.8, -0.6, 0.6, 0.8) * p * 1.55 + vec2(uWind * 0.0009, 0.3);
   float cover = texture2D(tClouds, p).r * 0.62 + texture2D(tClouds, q).r * 0.38;
   // Before a shower they grow until no gap is left.
-  cover += 0.5 * uRain * (2.0 - uRain);
+  cover += 0.45 * uRain;
   // The gaps are a little brighter, so the city keeps its overall brightness.
   vec3 light = mix(vec3(1.15), vec3(0.21, 0.25, 0.33), smoothstep(0.53, 0.625, cover));
   return mix(vec3(1.0), light, uClouds);
@@ -128,7 +128,7 @@ reflectedLight.directDiffuse *= cloudShade(place.xz);`,
   outgoingLight += lit / (1.0 + 1.3 * lit.r);
 }
 #if NUM_HEMI_LIGHTS > 0
-if (uWet > 0.0) outgoingLight = soak(outgoingLight, totalEmissiveRadiance, place, normal, ${seal});
+if (uRain + uWet > 0.0) outgoingLight = soak(outgoingLight, totalEmissiveRadiance, place, normal, ${seal});
 if (uMist > 0.0) outgoingLight = mist(outgoingLight, totalEmissiveRadiance, place);
 #endif
 if (uGlow.w > 0.0) outgoingLight += lampGlow(place, ${glow}, diffuseColor.rgb) * (1.0 - min(outgoingLight, 1.0));
