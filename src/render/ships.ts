@@ -43,7 +43,12 @@ export class Ships {
 
   constructor(shared: SharedUniforms) {
     const material = forShips(createBuildingMaterial(shared));
-    this.hulls = new Instances(material, modelFor, undefined, forShips(createBuildingShadow(shared)));
+    // Sails are so thin that they would shade themselves.
+    const shadow = Object.assign(forShips(createBuildingShadow(shared)), {
+      polygonOffset: true,
+      polygonOffsetFactor: 6,
+    });
+    this.hulls = new Instances(material, modelFor, undefined, shadow);
     // Hulls too small to see get the shaders ready now, or the first port would make the game stutter.
     const state = { turn: 0, scale: 0, tint: [1, 1, 1] as const, seed: 0, powered: 0, abandoned: 0, occupancy: 0 };
     this.hulls.add("fleet", { x: 0, y: 0, z: 0, ...state });
