@@ -135,11 +135,12 @@ function highway(mask: number): Builder {
     const ew = links === 10;
     b.slab(0, 0, ew ? 1 : 0.04, ew ? 0.04 : 1, 0.3, 0.045, C.concreteDark);
     for (const side of [-1, 1]) {
-      for (const [at, color] of [
-        [0.048, C.yellow],
-        [0.417, C.white],
-      ] as const) {
-        b.patch(ew ? 0 : side * at, ew ? side * at : 0, ew ? 1 : 0.014, ew ? 0.014 : 1, 0.304, color);
+      b.patch(ew ? 0 : side * 0.048, ew ? side * 0.048 : 0, ew ? 1 : 0.014, ew ? 0.014 : 1, 0.304, C.yellow);
+      const bit = ew ? (side > 0 ? 4 : 1) : side > 0 ? 2 : 8;
+      if ((mask >> 4) & bit) {
+        for (const end of [-1, 1]) curvedShoulder(b, ew ? end : side, ew ? side : end);
+      } else {
+        b.patch(ew ? 0 : side * 0.417, ew ? side * 0.417 : 0, ew ? 1 : 0.014, ew ? 0.014 : 1, 0.304, C.white);
       }
     }
   }
@@ -151,7 +152,7 @@ function highway(mask: number): Builder {
       }
     } else {
       // Where a ramp arrives, the barrier only fills the gap between its two lanes.
-      const length = (mask >> 4) & bit ? 0.5 : 1;
+      const length = (mask >> 4) & bit ? 0.48 : 1;
       b.box({
         x: dx * 0.485,
         y: 0.3,
@@ -164,6 +165,110 @@ function highway(mask: number): Builder {
       });
     }
   }
+  return b;
+}
+
+/** Turn the white shoulder stripe into a slip road, leaving the merge open. */
+function curvedShoulder(b: Builder, sx: number, sz: number): void {
+  const corner = (step: number, radius: number) => {
+    const angle = (step * Math.PI) / 10;
+    return [sx * (0.5 - radius * Math.cos(angle)), 0.304, sz * (0.5 - radius * Math.sin(angle))] as const;
+  };
+  for (let i = 0; i < 5; i++) {
+    const [l, r] = sx === sz ? [i, i + 1] : [i + 1, i];
+    b.quad(corner(l, 0.076), corner(r, 0.076), corner(r, 0.09), corner(l, 0.09), plain(C.white));
+  }
+}
+
+export const OUTER_LANE = 0.32;
+export const TURN_LENGTH = ((0.5 - OUTER_LANE) * Math.PI) / 2;
+
+/** Distance from the surface road centre and height along a slip road, measured uphill. */
+export function rampProfile(t: number) {
+  const shift = OUTER_LANE - 0.115;
+  const turn = Math.min(1, t * 2);
+  const rise = Math.max(0, (t - 0.2) / 0.8);
+  return {
+    lane: 0.115 + shift * turn * turn * (3 - 2 * turn),
+    height: 0.3 * rise * rise * (3 - 2 * rise),
+    steer: shift * 12 * turn * (1 - turn),
+    grade: (0.3 * 6 * rise * (1 - rise)) / 0.8,
+  };
+}
+
+/** A pair of slip roads climbing along +x. The road passes between them. */
+function slipRoad(): Builder {
+  const b = new ModelBuilder();
+  const lit = { color: C.cream, facade: Facade.lamp };
+  for (const side of [-1, 1]) {
+    const section = (t: number) => {
+      const { lane, height } = rampProfile(t);
+      const x = t - 0.5;
+      const y = 0.004 * (1 - t) + height;
+      const inner = Math.max(0.17, lane - 0.1);
+      const outer = lane + 0.15;
+      const low = Math.max(0, y - 0.08);
+      const top = y + 0.078 * Math.min(1, t * 2);
+      const lip = y + 0.078 * Math.max(0, (t - 0.4) / 0.6);
+      const at = (z: number, h = y) => [x, h, side * z] as const;
+      return {
+        inner: at(inner),
+        foot: at(inner, low),
+        rim: at(inner, lip),
+        lip: at(inner + 0.02, lip),
+        lane: at(inner + 0.02),
+        outer: at(outer),
+        base: at(outer + 0.03, low),
+        rail: at(outer, top),
+        cap: at(outer + 0.03, top),
+        stripe: at(lane + 0.09, y + 0.003),
+        edge: at(lane + 0.104, y + 0.003),
+      };
+    };
+    for (let i = 0; i < 10; i++) {
+      const l = section((side > 0 ? i : i + 1) / 10);
+      const r = section((side > 0 ? i + 1 : i) / 10);
+      b.quad(l.outer, r.outer, r.inner, l.inner, plain(C.asphalt));
+      b.quad(r.foot, l.foot, l.rim, r.rim, plain(C.concreteDark));
+      if (i >= 4) {
+        b.quad(l.lane, r.lane, r.lip, l.lip, plain(C.concrete));
+        b.quad(l.lip, r.lip, r.rim, l.rim, plain(C.white));
+      }
+      b.quad(l.base, r.base, r.cap, l.cap, plain(C.concrete), 0, 0, 0.7, 1);
+      b.quad(r.outer, l.outer, l.rail, r.rail, plain(C.concrete));
+      b.quad(l.cap, r.cap, r.rail, l.rail, plain(C.white));
+      b.quad(l.edge, r.edge, r.stripe, l.stripe, plain(C.white));
+    }
+    const end = section(1);
+    const [left, right] = side > 0 ? [end.rail, end.base] : [end.base, end.rail];
+    b.quad(end.outer, left, end.cap, right, plain(C.concrete));
+    b.slab(0.25, side * 0.35, 0.09, 0.14, 0, 0.18, C.concreteDark);
+    b.props(() => {
+      // Recessed markers follow the slope of the outer parapet.
+      for (const i of [3, 5, 7, 9]) {
+        const l = section((i + (side > 0 ? 0.25 : 0.75)) / 10);
+        const r = section((i + (side > 0 ? 0.75 : 0.25)) / 10);
+        const lamp = ([x, y, z]: readonly number[]) => [x, y + 0.005, z] as const;
+        b.quad(lamp(l.cap), lamp(r.cap), lamp(r.rail), lamp(l.rail), lit);
+      }
+      // One-way arrows on the straight part of each slope.
+      const paint = (along: number, across: number) => {
+        const t = 0.65 + side * along;
+        return [t - 0.5, rampProfile(t).height + 0.007, side * (OUTER_LANE + across)] as const;
+      };
+      b.quad(paint(-0.1, 0.012), paint(0.02, 0.012), paint(0.02, -0.012), paint(-0.1, -0.012), plain(C.white));
+      b.tri(paint(0.02, 0.05), paint(0.1, 0), paint(0.02, -0.05), plain(C.white));
+    });
+  }
+  // Mount the direction board on the parapet above the underpass.
+  b.slab(0.49, 0, 0.03, 0.32, 0.32, 0.13, 0x236955);
+  b.props(() => {
+    for (const y of [0.37, 0.4]) b.box({ x: 0.47, z: -0.05, w: 0.01, d: 0.14, y, h: 0.012, wall: lit });
+    for (const s of [-1, 1]) {
+      const y = 0.39 + s * 0.035;
+      b.quad([0.47, 0.4, 0.12], [0.47, y + 0.01, 0.08], [0.47, y - 0.01, 0.08], [0.47, 0.38, 0.12], lit);
+    }
+  });
   return b;
 }
 
@@ -261,33 +366,7 @@ export const structures: Record<string, (v: number) => Builder> = {
   /** Lowest bit: rail instead of road; next two: ends on a bank. */
   deck: (v) => deck(v & 1 ? "rail" : "road", v >> 1),
   highway,
-  /** On-ramp and off-ramp beside the road, climbing along +x to highway level. The road passes between them. */
-  slip: () => {
-    const b = new ModelBuilder();
-    for (const side of [-1, 1]) {
-      const near = side * 0.26;
-      const far = side * 0.47;
-      const [front, rear] = side > 0 ? [far, near] : [near, far];
-      b.quad([-0.5, 0.014, front], [0.5, 0.302, front], [0.5, 0.302, rear], [-0.5, 0.014, rear], plain(C.asphalt));
-      b.quad([-0.5, 0, front], [0.5, 0, front], [0.5, 0.33, front], [-0.5, 0.04, front], plain(C.concrete));
-      b.quad([0.5, 0, rear], [-0.5, 0, rear], [-0.5, 0.04, rear], [0.5, 0.33, rear], plain(C.concrete));
-      const edge = side * 0.433;
-      b.quad(
-        [-0.5, 0.016, edge + 0.008],
-        [0.5, 0.304, edge + 0.008],
-        [0.5, 0.304, edge - 0.008],
-        [-0.5, 0.016, edge - 0.008],
-        plain(C.white),
-      );
-      rod(b, [-0.5, 0.04, far], [0.5, 0.33, far], 0.018, 0.018, C.steel, 4);
-    }
-    // Exit board, two reflective bars and a chevron on the approach side.
-    b.slab(0.24, 0.257, 0.028, 0.028, 0, 0.61, C.steelDark);
-    b.slab(0.24, 0.27, 0.035, 0.35, 0.5, 0.175, 0x236955);
-    for (const y of [0.566, 0.61]) b.slab(0.22, 0.32, 0.01, 0.145, 0.015 + y, 0.015, C.white);
-    for (const s of [-1, 1]) rod(b, [0.218, 0.585, 0.13], [0.218, 0.585 + s * 0.042, 0.18], 0.011, 0.011, C.white, 4);
-    return b;
-  },
+  slip: slipRoad,
   /** Boulder of unit size, half sunk into the ground. */
   rock: () => {
     const b = new ModelBuilder();
