@@ -36,6 +36,9 @@ export function button(label: Child, onclick: () => void, props: Props = {}): HT
   return b;
 }
 
+/** True on phones, where the stylesheet moves the tools to the bottom. Keep the query equal to the one in style.css. */
+export const isCompact = (): boolean => matchMedia("(max-width: 700px), (max-height: 500px)").matches;
+
 export interface Slider {
   row: HTMLElement;
   set(value: number): void;

@@ -1,6 +1,6 @@
 import type { City } from "../sim/city.ts";
 import { unavailable } from "../sim/commands.ts";
-import { button, el } from "./dom.ts";
+import { button, el, isCompact } from "./dom.ts";
 import { icon } from "./icons.ts";
 import { GROUPS, QUERY, SCULPT_GROUPS, type Tool, type ToolGroup } from "./tools.ts";
 
@@ -94,7 +94,9 @@ export class Toolbar {
         null,
         () => {
           this.select(tool);
-          this.fill(group);
+          // On a phone the list covers the map that the tool is for.
+          if (isCompact()) this.closeFlyout();
+          else this.fill(group);
         },
         { class: `tool${tool.key === this.tool.key ? " chosen" : ""}` },
       );

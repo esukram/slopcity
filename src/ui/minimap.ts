@@ -46,6 +46,10 @@ export class Minimap {
   private readonly legend = el("div", { class: "legend" });
   private readonly select: HTMLSelectElement;
   private readonly under: HTMLButtonElement;
+  /** Only visible on phones, where the map is folded away. */
+  private readonly toggle = button("Map", () => this.fold(!this.root.classList.contains("open")), {
+    class: "map-toggle",
+  });
 
   constructor(
     private readonly session: Session,
@@ -75,7 +79,9 @@ export class Minimap {
     };
     sheet.addEventListener("pointerdown", jump);
     sheet.addEventListener("pointermove", jump);
+    this.fold(false);
     this.root.append(
+      this.toggle,
       sheet,
       this.legend,
       this.select,
@@ -90,6 +96,11 @@ export class Minimap {
     );
   }
 
+  private fold(open: boolean): void {
+    this.root.classList.toggle("open", open);
+    this.toggle.setAttribute("aria-expanded", String(open));
+  }
+
   show(key: OverlayKey): void {
     this.overlay = key;
     this.select.value = key;
@@ -100,6 +111,7 @@ export class Minimap {
   mark(underground: boolean): void {
     this.under.classList.toggle("active", underground);
     this.under.setAttribute("aria-pressed", String(underground));
+    this.toggle.classList.toggle("active", underground || this.overlay !== "none");
   }
 
   refresh(): void {
