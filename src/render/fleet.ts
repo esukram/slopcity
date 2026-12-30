@@ -5,7 +5,7 @@ import { surfaceHeight } from "../sim/terrain.ts";
 import { BOAT, FREIGHTER, fits, type Hull, openWater, type Pose, wayFrom } from "./seaways.ts";
 
 /** Most ships under way at once, and most of one port. */
-const MOST = 12;
+export const MOST = 12;
 const MOST_OF_ONE = 2;
 /** Speed of a freighter, a motor boat and a sailing boat, in tiles per second. */
 export const CRUISE = [0.5, 0.85, 0.6];
@@ -23,6 +23,8 @@ export interface Ship {
   /** The way it is on, where that changes from astern to ahead, and how far it has come, counted in poses. */
   way: Pose[] | null;
   cusp: number;
+  /** The way it will take as soon as the others are out of it. */
+  plan: Pose[] | null;
   at: number;
   speed: number;
   /** Seconds until the next voyage. */
@@ -49,8 +51,8 @@ export function poseOf(s: Ship): Pose {
 
 /** Slow near every stop. A freighter takes long to gather speed. */
 function paceOf(s: Ship): number {
-  const left = Math.min(s.at + reachOf(s), Math.abs(s.at - s.cusp), s.way!.length + reachOf(s) - s.at);
-  return Math.min(CRUISE[s.kind], Math.sqrt(((s.kind ? 0.05 : 0.0055) * Math.max(0, left)) / s.hull.fine) + 0.02);
+  const left = Math.min(s.at + reachOf(s), Math.abs(s.at - s.cusp) + reachOf(s), s.way!.length + reachOf(s) - s.at);
+  return Math.min(CRUISE[s.kind], Math.sqrt(((s.kind ? 0.05 : 0.008) * Math.max(0, left)) / s.hull.fine) + 0.04);
 }
 
 /** Where its wake begins. */
@@ -79,11 +81,16 @@ export class Fleet {
     this.revision = c.revision;
     const known = new Set(this.ships.map((s) => s.home));
     for (const b of c.buildings) if (b && kindOf(b).siting === "shore" && !known.has(b)) this.moor(c, b);
-    if (this.ships.length) this.water = openWater(c);
+    if (this.ships.length === 0) return;
+    const before = this.water;
+    this.water = openWater(c);
+    if (this.water.every((room, t) => room === before[t])) return;
     for (const s of this.ships) {
-      if (!s.way) continue;
-      const water = this.waterFor(s);
-      s.lost ||= s.way.some((p, i) => i > s.at && i % 4 === 0 && !fits(water, s.hull, ...p));
+      s.plan = null;
+      // Only what is new can close a way.
+      const isClosed = (p: Pose, i: number) =>
+        i > s.at && i % 4 === 0 && fits(before, s.hull, ...p) && !fits(this.water, s.hull, ...p);
+      s.lost ||= s.way?.some(isClosed) ?? false;
     }
   }
 
@@ -107,7 +114,7 @@ export class Fleet {
       const sails = z < -0.8 && isAfloat(x, z, (dx * hull.length) / 2, (dz * hull.length) / 2);
       const berth: Pose = [...place(x, z), dx * cos + dz * sin, dz * cos - dx * sin];
       const own = sails ? row.map(([u, v]) => tileAt(Math.floor(u), Math.floor(v))) : [];
-      const still = { pose: berth, way: null, cusp: 0, at: 0, speed: 0, shown: 0, lost: false };
+      const still = { pose: berth, way: null, cusp: 0, plan: null, at: 0, speed: 0, shown: 0, lost: false };
       this.ships.push({ hull, home: b, kind, seed, berth, own, wait: 6 + (kind ? 90 : 8) * seed, ...still });
     };
     // In shallow water the freighter lies a little further out, still in reach of the cranes.
@@ -144,8 +151,9 @@ export class Fleet {
     s.wait = 8;
     const out = this.ships.filter((o) => o.way);
     if (out.length >= MOST || out.filter((o) => o.home === s.home).length >= MOST_OF_ONE) return;
-    const [seed, back] = [this.trips++, !isHere(s)];
-    const way = wayFrom(this.waterFor(s), s.hull, back ? s.berth : s.pose, seed, back);
+    const back = !isHere(s);
+    const seed = s.plan ? 0 : this.trips++;
+    const way = s.plan ?? wayFrom(this.waterFor(s), s.hull, back ? s.berth : s.pose, seed, back);
     // If the way in is closed, a ship is just there one day.
     if (!way) Object.assign(s, { wait: 60, lost: back });
     // It waits as long as its way comes near that of another one.
@@ -154,8 +162,10 @@ export class Fleet {
       const rest = o.way!.filter((_, i) => i % 5 === 0 && i > o.at - 5);
       return way?.some((p, i) => i % 5 === 0 && rest.some((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < room));
     };
+    s.plan = way;
     if (!way || out.some(isNear)) return;
-    const cusp = way.findIndex(isAhead) - 1 || -reachOf(s);
-    Object.assign(s, { way, cusp, at: -reachOf(s), seed: back ? hash2(seed, 0, 4) : s.seed });
+    const first = way.findIndex(isAhead);
+    const cusp = first > 1 ? first - 1 : -reachOf(s);
+    Object.assign(s, { way, cusp, plan: null, at: -reachOf(s), seed: back ? hash2(this.trips, 0, 4) : s.seed });
   }
 }

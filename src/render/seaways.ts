@@ -31,7 +31,7 @@ const MOVES = COURSES.map(([dx, dz], h) =>
       const far = Math.hypot(ux, uz);
       return [2 * t * (1 - t) * cx + t * t * x, 2 * t * (1 - t) * cz + t * t * z, ux / far, uz / far];
     });
-    const checks = poses.filter((_, i) => (count - 1 - i) % 11 === 0);
+    const checks = poses.filter((_, i) => (count - 1 - i) % 6 === 0);
     return { x, z, heading, poses, checks, cost: Math.hypot(x, z) + (turn ? 0.6 : 0) };
   }),
 );
@@ -68,7 +68,7 @@ export function fits(
   if (roomAt(water, x, z) > 2) return true;
   for (let i = -3; i <= 3; i++)
     for (let j = -1; j <= 1; j++) {
-      const [u, v] = [(i / 3) * (length / 2 + 0.14), j * (width / 2 + 0.14)];
+      const [u, v] = [(i / 3) * (length / 2 + 0.1), j * (width / 2 + 0.1)];
       if (!roomAt(water, x + u * dx - v * dz, z + u * dz + v * dx)) return false;
     }
   return true;
@@ -108,6 +108,10 @@ function explore(water: Uint8Array, hull: Hull, from: Pose, starts: readonly num
         const { x, z, heading, checks, cost: way } = MOVES[s & 7][k];
         const inside = i + x >= 0 && j + z >= 0 && i + x < side && j + z < side;
         if (!inside && (k || s & 8 || !leaves)) continue;
+        // A boat leaves its pier, and comes back to it, straight ahead. Its neighbours lie beside it.
+        const [ex, ez] = [px + x / fine - from[0], pz + z / fine - from[1]];
+        const isAtPier = ex * from[2] + ez * from[3] > -0.4 && Math.hypot(ex, ez) < 3;
+        if (!leaves && (isAtPier || (k && last[s] < 0))) continue;
         const next = ((j + z) * side + i + x) * 16 + (s & 8) + heading;
         // Ships like the middle of the water best.
         const total = cost[s] + way * (1 + 0.9 / room ** 2) * (s & 8 ? 2 : 1);

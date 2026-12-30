@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import { Fleet, poseOf } from "../src/render/fleet.ts";
 import { BOAT, FREIGHTER, fits, type Hull, openWater, type Pose, wayFrom } from "../src/render/seaways.ts";
 import type { City } from "../src/sim/city.ts";
-import { tileAt } from "../src/sim/grid.ts";
 import { hashCity } from "../src/sim/save.ts";
 import { flatCity, line, must } from "./helpers.ts";
 
@@ -121,11 +120,23 @@ test("a ship halts and vanishes when its way is closed or its port is gone or da
   expect(gone.fleet.ships).toEqual([]);
 });
 
-test("boats of a marina go out and come back, and never more than two at once", () => {
+test("building elsewhere leaves ships alone", () => {
+  const c = lake(40, 40, 55, 66);
+  must(c, { type: "place", key: "seaport", x: 49, y: 63 });
+  c.buildings[1]!.powered = true;
+  const fleet = new Fleet();
+  fleet.sync(c);
+  for (let t = 0; t < 75; t += 0.1) fleet.advance(c, 0.1);
+  expect(fleet.ships[0].way).not.toBeNull();
+  must(c, line("road", 2, 3, 6, 3));
+  fleet.sync(c);
+  expect(fleet.ships[0].lost).toBe(false);
+});
+
+test("boats of a marina go out and come back past the piers, and never more than two at once", () => {
   const c = lake(40, 40, 72, 66);
   must(c, { type: "place", key: "marina", x: 54, y: 64 });
   c.buildings[1]!.powered = true;
-  expect(c.building[tileAt(54, 64)]).toBe(1);
   const fleet = new Fleet();
   fleet.sync(c);
   expect(fleet.ships.length).toBe(18);
@@ -134,7 +145,11 @@ test("boats of a marina go out and come back, and never more than two at once", 
     fleet.advance(c, 0.1);
     const out = fleet.ships.filter((s) => s.way);
     expect(out.length).toBeLessThanOrEqual(2);
-    for (const s of out) been.add(s.seed);
+    for (const s of out) {
+      been.add(s.seed);
+      const [x, z] = s.pose;
+      for (const pier of [54.5, 55.5, 56.5]) expect(z > 64.4 && Math.abs(x - pier) < 0.1).toBe(false);
+    }
   }
   expect(been.size).toBeGreaterThan(3);
 });

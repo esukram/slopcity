@@ -11,12 +11,12 @@ import {
 import { modelFor } from "../models/catalogue.ts";
 import { SHIP_GAP } from "../models/structures.ts";
 import type { City } from "../sim/city.ts";
-import { inMap, SIZE } from "../sim/grid.ts";
+import { SIZE } from "../sim/grid.ts";
 import { surfaceHeight } from "../sim/terrain.ts";
 import { createBuildingMaterial, createBuildingShadow } from "./building-material.ts";
 import { underClouds } from "./clouds.ts";
 import { STEP, WATER_Y } from "./constants.ts";
-import { CRUISE, Fleet, poseOf, type Ship, startOf } from "./fleet.ts";
+import { CRUISE, Fleet, MOST, poseOf, type Ship, startOf } from "./fleet.ts";
 import { NOISE } from "./glsl.ts";
 import { Instances } from "./instances.ts";
 import type { Particles } from "./particles.ts";
@@ -27,8 +27,7 @@ const PAINT = [0x2f4f78, 0x7d3a30, 0x2c5f58, 0x3d434d, 0xf3eee2, 0x2f5f8f, 0xc95
   const { r, g, b } = new Color(hex);
   return [r, g, b] as const;
 });
-/** Wakes at once, and pairs of points along each. */
-const WAKES = 12;
+/** Pairs of points along each wake. */
 const PAIRS = 32;
 
 /** Draws the fleet: one draw for all hulls, one for their shadows and one for their wakes. */
@@ -37,8 +36,8 @@ export class Ships {
   readonly fleet = new Fleet();
   private readonly hulls: Instances;
   private readonly wakes: Mesh<BufferGeometry>;
-  private readonly place = new BufferAttribute(new Float32Array(WAKES * PAIRS * 6), 3);
-  private readonly foam = new BufferAttribute(new Float32Array(WAKES * PAIRS * 8), 4);
+  private readonly place = new BufferAttribute(new Float32Array(MOST * PAIRS * 6), 3);
+  private readonly foam = new BufferAttribute(new Float32Array(MOST * PAIRS * 8), 4);
   private time = 0;
 
   constructor(shared: SharedUniforms) {
@@ -54,7 +53,7 @@ export class Ships {
     this.hulls.add("fleet", { x: 0, y: 0, z: 0, ...state });
     this.hulls.end();
     const g = new BufferGeometry().setAttribute("position", this.place).setAttribute("foam", this.foam);
-    const strip = Array.from({ length: WAKES * PAIRS }, (_, i) =>
+    const strip = Array.from({ length: MOST * PAIRS }, (_, i) =>
       (i + 1) % PAIRS ? [0, 2, 1, 1, 2, 3].map((k) => 2 * i + k) : [],
     );
     g.setIndex(strip.flat());
@@ -104,7 +103,8 @@ export class Ships {
       occupancy: s.shown,
     });
     const [px, pz] = [x - 1.02 * dx, z - 1.02 * dz];
-    if (!isFreighter || !s.way || s.shown < 1 || !inMap(Math.floor(px), Math.floor(pz))) return;
+    // None near the edge of the map, where it would stay behind over nothing.
+    if (!isFreighter || !s.way || s.shown < 1 || Math.min(px, pz, SIZE - px, SIZE - pz) < 3) return;
     if (Math.floor(4 * this.time) > Math.floor(4 * (this.time - dt)))
       particles.emit("smoke", px, WATER_Y + 0.78, pz, 0.3 + 0.2 * go);
   }
@@ -122,7 +122,8 @@ export class Ships {
       const ends = Math.min(1, 0.25 + (1.5 * far) / length) * Math.min(1, Math.max(0, come - far));
       const power = ((s.shown * s.speed) / CRUISE[s.kind]) * (1 - far / long) ** 1.3 * ends;
       for (const side of [0, 1]) {
-        const across = (2 * side - 1) * wide;
+        // Going astern, the wake runs the other way.
+        const across = (s.at < s.cusp ? 1 - 2 * side : 2 * side - 1) * wide;
         this.place.setXYZ((slot * PAIRS + i) * 2 + side, x - dz * across, WATER_Y + 0.012, z + dx * across);
         this.foam.setXYZW((slot * PAIRS + i) * 2 + side, across, wide, power, width);
       }
@@ -175,14 +176,14 @@ function wakeMaterial(shared: SharedUniforms): MeshLambertMaterial {
     shader.fragmentShader = shader.fragmentShader
       .replace(
         "#include <common>",
-        `#include <common>\nuniform float uFlatten, uTime;\nvarying vec4 vFoam;\nvarying vec2 vPlace;\n${NOISE}`,
+        `#include <common>\nuniform float uFlatten;\nvarying vec4 vFoam;\nvarying vec2 vPlace;\n${NOISE}`,
       )
       .replace(
         "#include <color_fragment>",
         /* glsl */ `// Aside of the way, half as wide as here, strength, beam of the hull.
 float aside = abs(vFoam.x), wide = vFoam.y, power = vFoam.z, beam = vFoam.w;
 vec2 grain = vPlace * 3.2 / sqrt(beam);
-float froth = 0.6 * vnoise(grain + 0.25 * uTime) + 0.4 * vnoise(grain * 2.3 - 0.35 * uTime);
+float froth = 0.6 * vnoise(grain + 0.25 * uWind) + 0.4 * vnoise(grain * 2.3 - 0.35 * uWind);
 float churn = 1.0 - smoothstep(0.3 * beam, 0.95 * beam, aside + 0.5 * beam * (froth - 0.5));
 churn *= smoothstep(0.75, 0.3, froth * (1.7 - power));
 float crest = (aside - 0.86 * wide) / (0.09 * beam + 0.06 * wide);

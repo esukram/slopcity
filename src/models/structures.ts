@@ -43,8 +43,8 @@ function freighter(b: Builder): void {
   const paint = [C.rust, C.blue, C.teal, C.orange, C.red, C.white, C.steel];
   for (let i = 0; i < 15; i++)
     for (let k = 0; k <= (i * 5 + Math.floor(i / 3)) % 3; k++) {
-      const at = { x: 0.145 * (i % 3) - 0.145, y: 0.17 + 0.105 * k, z: 0.31 * Math.floor(i / 3) - 0.56 };
-      b.box({ ...at, w: 0.135, d: 0.28, h: 0.1, wall: plain(paint[(i * 3 + k * 5) % 7]) });
+      const at = { x: 0.14 * (i % 3) - 0.14, y: 0.17 + 0.105 * k, z: 0.285 * Math.floor(i / 3) - 0.56 };
+      b.box({ ...at, w: 0.13, d: 0.26, h: 0.1, wall: plain(paint[(i * 3 + k * 5) % 7]) });
     }
 }
 
