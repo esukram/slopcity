@@ -158,7 +158,9 @@ depth buffer, one directional light with a PCF shadow map, hemisphere fill light
 - **Buildings and vehicles** share instanced meshes for each model and its close-up details. Each instance
   carries a colour scheme, a seed, power and abandonment flags, and occupancy.
 - **New buildings** rise out of the ground through their scaffold. Until they stand they live in a pool of their own that is
-  refilled every frame. The simulation knows nothing about it.
+  refilled every frame. The simulation knows nothing about it. Buildings that have left the city sink back through the
+  same pool: at once and cleanly for the bulldozer, slowly at first and then with growing speed in a collapse. Their dust
+  has particle slots of its own.
 - **Forest** instances are grouped by species in 32×32 tile chunks so the camera can skip distant stands.
   A single-channel texture stores canopy shade at four samples per tile along each axis. Branch details
   appear above 34 pixels per tile.

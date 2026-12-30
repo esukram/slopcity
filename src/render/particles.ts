@@ -17,11 +17,15 @@ import { FIRE_LIGHT } from "./fire-light.ts";
 import { NOISE } from "./glsl.ts";
 import type { SharedUniforms } from "./uniforms.ts";
 
-/** Plumes have the first slots to themselves, so a fire that burns on during a pause never uses them up. */
-const PLUMES = 5000;
-const MAX = PLUMES + 1400;
+/**
+ * Slots end here for plumes, for fires and small dust, and for the dust of falling buildings. So a fire that burns on
+ * during a pause never uses up the plumes, and an earthquake never uses up the flames.
+ */
+const ENDS = [5000, 6400, 7600];
+const PLUMES = ENDS[0];
+const MAX = ENDS[2];
 
-export type PuffKind = "smoke" | "steam" | "soot" | "flame" | "dust" | "grit";
+export type PuffKind = "smoke" | "steam" | "soot" | "flame" | "dust" | "grit" | "burst";
 /** Colours are linear light, so they look much brighter on screen than the numbers suggest. */
 const LOOK: Record<
   PuffKind,
@@ -36,6 +40,8 @@ const LOOK: Record<
   dust: { color: [0.62, 0.52, 0.4], life: 1.1, rise: 0.25, size: 0.2, grow: 0.5, alpha: 0.6 },
   // What a rising building stirs up at its foot.
   grit: { color: [0.44, 0.37, 0.27], life: 0.9, rise: 0.12, size: 0.3, grow: 0.5, alpha: 0.3 },
+  // What rolls away from a falling one. It is lit like a plume.
+  burst: { color: [0.5, 0.44, 0.35], life: 1.7, rise: 0.16, size: 0.62, grow: 0.5, alpha: 0.7 },
 };
 
 const isPlume = (kind: PuffKind) => kind === "smoke" || kind === "steam";
@@ -53,8 +59,7 @@ export class Particles {
   /** Slots in drawing order: plumes from back to front, then everything else. */
   private readonly order = new Uint16Array(MAX);
   private readonly depth = new Float32Array(PLUMES);
-  private nextPlume = 0;
-  private nextOther = PLUMES;
+  private readonly next = [0, ENDS[0], ENDS[1]];
   private readonly scale = { value: 30 };
   private readonly wind: { value: number };
 
@@ -115,6 +120,8 @@ void main() {
     // Then it turns upright, like the plume it belongs to: its foot lies behind the stacks in front of it.
     vTilt = min(1.0, vAge * 5.0) * shape.x * ${Math.tan(ELEVATION).toFixed(3)} * -0.5 * projectionMatrix[2][2];
   }
+  // Dust lies flat, so that the ground doesn't cut it off.
+  if (shape.y == 3.0) vTilt = shape.x * ${(0.5 / Math.tan(ELEVATION)).toFixed(3)} * projectionMatrix[2][2];
   gl_Position = projectionMatrix * seen;
   // Flames never shrink below a few pixels, so a fire is visible from any height.
   gl_PointSize = max(shape.x * uScale, shape.y == 1.0 ? 7.0 : 0.0);
@@ -205,27 +212,28 @@ void main() {
     this.points.renderOrder = 5;
   }
 
-  emit(kind: PuffKind, x: number, y: number, z: number, size = 1): void {
-    let i: number;
-    if (isPlume(kind)) {
-      i = this.nextPlume;
-      this.nextPlume = (i + 1) % PLUMES;
-    } else {
-      i = this.nextOther;
-      this.nextOther = i + 1 < MAX ? i + 1 : PLUMES;
-    }
+  /** `push` is a speed in x and z that dies down soon. */
+  emit(kind: PuffKind, x: number, y: number, z: number, size = 1, push = [0, 0]): void {
+    const ring = isPlume(kind) ? 0 : kind === "burst" ? 2 : 1;
+    const i = this.next[ring];
+    this.next[ring] = i + 1 < ENDS[ring] ? i + 1 : (ENDS[ring - 1] ?? 0);
     const jitter = () => (Math.random() - 0.5) * (isPlume(kind) ? 0.06 : 0.12);
     this.position.set([x + jitter(), y, z + jitter()], i * 3);
     const { rise } = LOOK[kind];
     const spread = isPlume(kind) ? 0.16 : 0.4;
-    this.speed.set([0.1 + jitter() * 0.6, rise * (1 + (Math.random() - 0.5) * spread), 0.07 + jitter() * 0.6], i * 3);
+    const [vx, vz] = [push[0] + 0.1 + jitter() * 0.6, push[1] + 0.07];
+    this.speed.set([vx, rise * (1 + (Math.random() - 0.5) * spread), vz + jitter() * 0.6], i * 3);
     this.kind[i] = kind;
-    // Small chimneys have slender plumes.
-    this.grow[i] = LOOK[kind].grow * (isPlume(kind) ? Math.min(1, size) : 1);
+    // Small chimneys have slender plumes, and the bulldozer raises thinner dust than a collapse.
+    this.grow[i] = LOOK[kind].grow * (ring !== 1 ? Math.min(1, size) : 1);
     this.age[i] = 0;
     this.look.set([...LOOK[kind].color, 0], i * 4);
     this.shape.set(
-      [Math.max(isPlume(kind) ? 0.22 : 0, LOOK[kind].size * size), kind === "flame" ? 1 : isPlume(kind) ? 2 : 0, 0],
+      [
+        Math.max(isPlume(kind) ? 0.22 : 0, LOOK[kind].size * size),
+        kind === "flame" ? 1 : isPlume(kind) ? 2 : ring === 2 ? 3 : 0,
+        0,
+      ],
       i * 3,
     );
   }
@@ -241,6 +249,7 @@ void main() {
    */
   update(dt: number, plumeDt: number, pixelsPerUnit: number, away: Vector3): void {
     this.scale.value = pixelsPerUnit;
+    const drag = Math.exp(-2.6 * dt);
     let plumes = 0;
     let live = 0;
     for (let i = 0; i < MAX; i++) {
@@ -252,11 +261,14 @@ void main() {
       if (t >= 1) continue;
       this.order[live++] = i;
       if (plume && step > 0) this.blow(i, step);
+      const burst = this.kind[i] === "burst";
+      if (burst) for (let k = 0; k < 3; k += 2) this.speed[i * 3 + k] *= drag;
       for (let k = 0; k < 3; k++) this.position[i * 3 + k] += this.speed[i * 3 + k] * step;
       this.shape[i * 3] = Math.max(0.02, this.shape[i * 3] + this.grow[i] * step);
       this.shape[i * 3 + 2] = t;
-      const fade = plume ? Math.min(1, 0.15 + t * 20) * (1 - t) ** 2 * (1 + 2 * t) : Math.min(1, t * 6) * (1 - t);
-      this.look[i * 4 + 3] = l.alpha * fade;
+      const fade =
+        plume || burst ? Math.min(1, 0.15 + t * 20) * (1 - t) ** 2 * (1 + 2 * t) : Math.min(1, t * 6) * (1 - t);
+      this.look[i * 4 + 3] = l.alpha * fade * (burst ? Math.min(1, this.grow[i] / l.grow) : 1);
       if (!plume) continue;
       const p = this.position;
       this.depth[i] = p[i * 3] * away.x + p[i * 3 + 1] * away.y + p[i * 3 + 2] * away.z;
