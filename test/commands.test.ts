@@ -199,4 +199,4 @@ test("a plan changes nothing, and applying it does exactly what it announced", (
     expect(illegal).toBe(-1);
   }
   expect(applied).toBeGreaterThan(100);
-}, 60_000);
+});
