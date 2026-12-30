@@ -112,7 +112,7 @@ export function paintMist(texture: DataTexture, height: Uint8Array, stream: Uint
   for (let v = 0; v < land.length; v++) {
     const [x, y] = [v % VSIZE, Math.floor(v / VSIZE)];
     // It loves water and avoids what rises above its surroundings. It ends at the edge of the map.
-    const ready = 0.37 + 0.43 * Math.min(1, damp[v]) - 0.05 * (level[v] - wide[v]);
+    const ready = 0.33 + 0.47 * Math.min(1, damp[v]) - 0.05 * (level[v] - wide[v]);
     data[v * 4] = 8 * land[v];
     data[v * 4 + 1] = 8 * level[v];
     data[v * 4 + 2] = 255 * clamp(ready, 0, 1) * Math.min(1, Math.min(x, y, SIZE - x, SIZE - y) / 1.5);

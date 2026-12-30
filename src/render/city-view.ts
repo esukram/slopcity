@@ -816,8 +816,9 @@ export class CityView {
     const settled = now === before || (now > 8 && now < 9.2) || (now > 15.8 && now < 16.9);
     if (running && settled) u.uStir.value += dt;
     const mist = mistAt(hour);
-    // Gone before the underground view opens, and soon in an overlay.
-    u.uMist.value = mist * Math.max(0, 1 - 2 * Math.max(u.uFlatten.value, u.uUnderground.value));
+    // Gone at once with the light of the morning, and back slowly. A little thinner where the whole map is in view.
+    const show = plan ? 0 : Math.max(0, 1 - 2 * Math.max(u.uFlatten.value, u.uUnderground.value));
+    u.uMist.value = mist * show * (0.75 + 0.25 * Math.min(1, this.camera.zoom / 25));
     if (u.uMist.value > 0 && this.newLand) {
       paintMist(u.tMist.value, c.height, c.stream);
       this.newLand = false;

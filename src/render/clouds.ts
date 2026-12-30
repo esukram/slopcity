@@ -68,7 +68,12 @@ uniform float uMist;
 #if NUM_HEMI_LIGHTS > 0
 vec3 mist(vec3 light, vec3 glow, vec3 at) {
   vec3 land = texture2D(tMist, (at.xz + 0.5) / ${VSIZE}.0).rgb;
+#ifdef FLOOD
+  // Every flooded tile has a level of its own. Its steps would cut the mist into tiles.
+  float high = 0.0;
+#else
   float high = max(0.0, at.y - land.r * LEVEL - 0.1);
+#endif
   if (high > 0.8 || land.b == 0.0) return light;
   // The banks are looked up where the view crosses a smooth layer above the ground. So they pass in front of walls
   // instead of sticking to them, and no step of the land squeezes or cuts them.
@@ -80,15 +85,15 @@ vec3 mist(vec3 light, vec3 glow, vec3 at) {
   vec3 wisp = texture2D(tClouds, mat2(0.0177, -0.027, 0.027, 0.0177) * q + uWind * vec2(-0.005, 0.0105)).rgb;
   // Sides of a bank that face the sun are bright. The sun always stands on the same side of the view.
   float lean = dot(broad.gb + 0.35 * wisp.gb - 0.675, mat2(1.5, 4.0, -2.3, 2.6) * view);
-  // It gathers over water first and stays there longest. The second value is for the shadow below the bank.
-  vec2 body = broad.r * 0.6 + wisp.r * 0.4 + 0.55 * land.b + 0.44 * uMist - vec2(0.0, 0.16 * lean);
-  if (max(body.x, body.y) <= 1.0) return light;
-  vec2 bank = min(1.0, 3.0 * uMist) * smoothstep(1.0, 1.42, body);
+  // It gathers over water first and stays there longest.
+  float body = broad.r * 0.6 + wisp.r * 0.4 + 0.55 * land.b + 0.44 * uMist;
+  if (body <= 1.0) return light;
+  float bank = min(1.0, 3.0 * uMist) * smoothstep(1.0, 1.42, body);
   float rest = max(0.0, 1.0 - 1.25 * high);
-  float depth = bank.x * rest * rest;
+  float depth = bank * rest * rest;
   vec3 colour = hemisphereLights[0].skyColor * 0.31 + directionalLights[0].color * vec3(0.42, 0.385, 0.375) * clamp(0.65 + lean, 0.3, 1.1);
   // Lamps and windows below still light it up. It never hides them, least of all away from water.
-  return mix(light * (1.0 - (0.25 - 0.31 * high) * bank.y), colour + 0.8 * glow, depth / (depth + 1.5 - 0.8 * land.b));
+  return mix(light, colour + 0.8 * glow, depth / (depth + 2.1 - 1.6 * land.b));
 }
 #endif`.replaceAll("LEVEL", ((STEP * 255) / 8).toFixed(4));
 
