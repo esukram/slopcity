@@ -113,6 +113,36 @@ try {
   await page.keyboard.press("Space");
   check(true, "people move in");
 
+  // This window is too narrow for the widest panel beside the details card.
+  await press(page, "Budget");
+  await page.mouse.click(300, 610);
+  const details = await page.evaluate(() => {
+    const card = document.querySelector<HTMLElement>(".card");
+    return { shown: card?.hidden === false, covered: document.querySelector(".panel:not([hidden])") !== null };
+  });
+  check(details.shown && !details.covered, "selecting a tile closes the panel that would cover its details");
+  await page.keyboard.press("Escape");
+
+  // The details card refreshes while the mouse button is down, and the click still has to count.
+  await page.evaluate(() => window.slopCity.view.camera.centreOn(60.5, 60.5));
+  await cameraAtRest(page);
+  const place = await page.evaluate(() => window.slopCity.view.project(60.5, 60.5));
+  await page.mouse.click(place.x, place.y);
+  const close = await page.waitForSelector('.card:not([hidden]) button[aria-label="Close"]', PATIENCE);
+  const box = await close?.boundingBox();
+  if (!box) throw new Error("the details card has no close button");
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.evaluate(() => {
+    window.slopCity.session.run({ type: "line", net: "road", ax: 60, ay: 60, bx: 61, by: 60 });
+  });
+  await page.waitForFunction(() => document.querySelector(".card h2")?.textContent === "Road", PATIENCE);
+  await page.mouse.up();
+  check(
+    await page.evaluate(() => document.querySelector<HTMLElement>(".card")?.hidden === true),
+    "the details card closes although it refreshed during the click",
+  );
+
   // Fight a fire with the mouse.
   const fire = await page.evaluate(() => {
     const { session, view } = window.slopCity;
