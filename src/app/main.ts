@@ -498,7 +498,7 @@ const hourAt = (seconds: number): number =>
 
 let last = performance.now();
 let clock = 0;
-/** Seconds in which the city was running, for the weather. */
+/** Seconds in which the city was running. The wind in the view counts the same ones. */
 let played = 0;
 let sinceSync = 0;
 let sinceUi = 0;

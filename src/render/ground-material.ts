@@ -177,12 +177,14 @@ if (net.x > 0) {
     vec4 lamp = texelFetch(tLamp, cell + side, 0);
     vec2 d = p + 0.5 - vec2(side) - lamp.xy;
     float reach = max(0.0, 1.0 - dot(d, d) / 1.48);
-    // On a wet road the light also smears towards the viewer.
-    vec2 smear = (viewMatrix * vec4(d.x, 0.0, d.y, 0.0)).xy + vec2(0.0, 0.32);
-    float shine = uWet * (1.0 - far) * (0.3 + 1.4 * fine) * exp(-dot(smear * smear, vec2(70.0, 15.0)));
-    if (lamp.x > 0.0 && reach > 0.0) glow += streetLamp(lamp.z) * reach * (mix(reach / (1.0 + 16.0 * dot(d, d)), 0.17, far) + shine);
+    if (lamp.x > 0.0 && reach > 0.0) glow += streetLamp(lamp.z) * reach * mix(reach / (1.0 + 16.0 * dot(d, d)), 0.17, far);
+    if (uWet * lamp.x * (1.0 - far) == 0.0) continue;
+    // On a wet road the light breaks into dashes that reach towards the viewer.
+    vec2 q = (viewMatrix * vec4(d.x, 0.0, d.y, 0.0)).xy + vec2(0.0, 0.34);
+    float dash = smoothstep(0.3, 0.7, vnoise(q * vec2(7.0, 26.0) + vec2(lamp.z * 99.0, uWind)));
+    glow += streetLamp(lamp.z) * reach * uWet * (1.0 - far) * 2.6 * dash * exp(-dot(q * q, vec2(130.0, 9.0)));
   }
-  glow *= (0.28 + 0.2 * ground) * (1.0 - smoothstep(0.29, 0.45, r.x));
+  glow *= (0.28 + 0.2 * ground) * (1.0 - 0.4 * uWet) * (1.0 - smoothstep(0.29, 0.45, r.x));
 }
 
 // Ballast and sleepers stop at a level crossing. The steel rails continue through the asphalt.

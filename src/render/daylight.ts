@@ -94,18 +94,16 @@ export class Daylight {
     const value = (pick: (m: Mood) => number) => {
       const base = pick(NIGHT) + (pick(DAY) - pick(NIGHT)) * day;
       const lit = base + (pick(DUSK) - base) * dusk * 0.6;
-      const clear = lit + (pick(DAWN) - lit) * dawn(4.8, 6.6);
-      return clear + (2.2 - clear) * cover * (0.12 + 0.88 * day);
+      return lit + (pick(DAWN) - lit) * dawn(4.8, 6.6);
     };
     blend((m) => m.sun, this.sun.color);
     blend((m) => m.sky, this.sky.color);
     blend((m) => m.bounce, this.sky.groundColor);
     blend((m) => m.background, this.background, dawn(4.8, 6.6));
     this.sun.intensity = value((m) => m.sunPower);
-    this.sky.intensity = value((m) => m.fill);
+    // The clouds take the sun, see CLOUDS, and scatter its light.
+    this.sky.intensity = value((m) => m.fill) * (1 + (0.25 + 0.15 * day) * cover);
     this.shared.uNight.value = 1 - smooth(5.8, 7.2, hour) * (1 - smooth(17.8, 19.4, hour));
-    // No cloud shadows cross the night, so the rain clouds dim the moon here.
-    this.sun.intensity *= 1 - 0.75 * cover * this.shared.uNight.value ** 3;
     this.shared.uDusk.value = (dusk + Math.max(0, 1 - Math.abs(hour - 6.4) / 1.2)) * (1 - 0.8 * cover);
     this.shared.uSinceNoon.value = (hour + 12) % 24;
     this.shared.uSky.value.copy(this.sky.color);

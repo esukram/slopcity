@@ -206,7 +206,7 @@ export class CityView {
       this.tornado.group,
       this.below.group,
       this.particles.points,
-      createRain(this.shared),
+      createRain(this.shared, this.tiles),
       this.icons.points,
     );
     const none = new Float32Array(TILES);
@@ -822,25 +822,24 @@ export class CityView {
     const show = plan ? 0 : Math.max(0, 1 - 2 * Math.max(u.uFlatten.value, u.uUnderground.value));
     u.uRain.value = shower.rain * show;
     u.uWet.value = shower.wet * show;
-    const cover = u.uRain.value;
     const before = u.uSinceNoon.value;
-    this.light.update(plan ? 12 : hour, cover, this.camera, this.width, this.height);
+    this.light.update(plan ? 12 : hour, u.uRain.value, this.camera, this.width, this.height);
     this.trees.shade(this.light.casting);
     // Single windows switch only while no building lights up or goes dark. Both at once would make a lamp blink.
     // The hours are the calm ones of evening() in the building shader, less six seconds at either end.
     const now = u.uSinceNoon.value;
     const settled = now === before || (now > 8 && now < 9.2) || (now > 15.8 && now < 16.9);
     if (running && settled) u.uStir.value += dt;
-    const mist = mistAt(hour) * (1 - 0.7 * cover);
+    const mist = mistAt(hour) * (1 - 0.7 * u.uRain.value);
     // A little thinner where the whole map is in view.
     u.uMist.value = mist * show * (0.75 + 0.25 * Math.min(1, this.camera.zoom / 25));
-    if (u.uMist.value + cover > 0 && this.newLand) {
+    if (u.uMist.value > 0 && this.newLand) {
       paintMist(u.tMist.value, c.height, c.stream);
       this.newLand = false;
     }
     // Clouds stay through dusk, while the sun is still strong. In the morning they show when the mist goes.
     this.clouds += ((plan ? 0 : 1 - u.uNight.value ** 3) - this.clouds) * ease;
-    u.uClouds.value = this.clouds * (plan ? 1 : Math.max(0, cover, 1 - 2.2 * mist));
+    u.uClouds.value = Math.max(u.uRain.value, this.clouds * (plan ? 1 : Math.max(0, 1 - 2.2 * mist)));
     const surface = u.uUnderground.value < 0.5;
     this.buildings.group.visible = surface;
     this.works.group.visible = surface;

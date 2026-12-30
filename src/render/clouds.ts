@@ -57,10 +57,11 @@ vec3 cloudShade(vec2 at) {
   // A second, turned layer lags a little, so clouds change shape on their way.
   vec2 q = mat2(0.8, -0.6, 0.6, 0.8) * p * 1.55 + vec2(uWind * 0.0009, 0.3);
   float cover = texture2D(tClouds, p).r * 0.62 + texture2D(tClouds, q).r * 0.38;
-  // Before a shower they grow until no gap is left.
-  cover += 0.45 * uRain;
+  // Before a shower they grow, and the light in the gaps fades.
+  cover += 0.2 * uRain;
   // The gaps are a little brighter, so the city keeps its overall brightness.
   vec3 light = mix(vec3(1.15), vec3(0.21, 0.25, 0.33), smoothstep(0.53, 0.625, cover));
+  light = mix(light, vec3(0.21, 0.25, 0.33), uRain);
   return mix(vec3(1.0), light, uClouds);
 }`;
 
