@@ -1,14 +1,13 @@
 import { BufferAttribute, InstancedBufferGeometry, Mesh, ShaderMaterial } from "three";
 import { SEA_LEVEL, SIZE, VSIZE } from "../sim/grid.ts";
 import { DISTANCE } from "./camera.ts";
-import { ELEVATION, STEP } from "./constants.ts";
+import { STEP } from "./constants.ts";
 import { CYCLE } from "./daylight.ts";
 import { STREET_LAMP } from "./glsl.ts";
 import { LAMP_GLOW } from "./lamp-glow.ts";
 import type { SharedUniforms } from "./uniforms.ts";
 
 const DROPS = 9500;
-const f = (n: number) => n.toFixed(4);
 
 /** Rain in one draw. Nothing is uploaded: the shader works out where every drop is. */
 export function createRain(shared: SharedUniforms): Mesh {
@@ -24,12 +23,17 @@ uniform float uRain, uWind, uPixel;
 uniform sampler2D tMist;
 varying vec3 vPlace;
 varying vec4 vDrop;
+const float SEA = ${(SEA_LEVEL * STEP).toFixed(4)};
 void main() {
   uvec4 k = uint(gl_InstanceID + 1) * uvec4(3266489917u, 668265263u, 374761393u, 2654435761u);
   vec4 seed = vec4(((k ^ (k >> 15u)) * 2246822519u) >> 8u) / 16777216.0;
+  // The way to the viewer, and the ground in the middle of the view.
+  vec3 view = vec3(viewMatrix[0].z, viewMatrix[1].z, viewMatrix[2].z);
+  vec3 middle = cameraPosition - ${DISTANCE}.0 * view;
   // Every drop has a box of its own that repeats through the world, so panning and turning leave it where it is.
   // While the view zooms in the drop comes closer, until it fades out and starts again in a box a quarter as wide.
-  float zoom = log2(2.2 * max(1.0 / projectionMatrix[0].x, ${f(1 / Math.sin(ELEVATION))} / projectionMatrix[1].y)) * 0.5 - seed.w;
+  float span = min(190.0, 2.2 * max(1.0 / projectionMatrix[0].x, 1.0 / projectionMatrix[1].y / view.y));
+  float zoom = log2(span) * 0.5 - seed.w;
   float near = ceil(zoom) - zoom;
   float wide = exp2(2.0 * (ceil(zoom) + seed.w));
   float high = clamp(0.2 * wide, 10.0, 120.0);
@@ -39,27 +43,25 @@ void main() {
   vec3 speed = vec3(0.36, 0.13, -1.0) * (0.5 + 0.1 * seed.x) * wide;
   vec3 fall = (speed * vec3(vec2(1.0 + 0.6 * sin(gust)), 1.0)).xzy;
   vec3 p = seed.xyz * vec3(wide, high, wide) + (speed * vec3(vec2(t - 0.86 * cos(gust)), t)).xzy;
-  // Most of the box stands above the ground in the middle of the view.
-  float low = cameraPosition.y - ${f(DISTANCE * Math.sin(ELEVATION))} - 0.2 * high;
-  float rise = fract((p.y - low) / high);
-  p.y = low + rise * high;
-  // The boxes stand diagonally, like the camera when it does not turn, so few drops are out of view.
+  float rise = fract((p.y - middle.y) / high + 0.2);
+  p.y = middle.y + (rise - 0.2) * high;
+  // The boxes stand diagonally, like the camera when it does not turn, and none is needed beyond the map.
   mat2 turn = mat2(0.70711, 0.70711, -0.70711, 0.70711);
-  vec2 back = normalize(vec2(viewMatrix[0].z, viewMatrix[2].z)) * ${f(1 / Math.tan(ELEVATION))};
-  p.xz += turn * wide * floor((cameraPosition.xz - p.xz + back * (p.y - cameraPosition.y)) * turn / wide + 0.5);
+  vec2 back = view.xz / view.y;
+  vec2 centre = clamp((middle.xz - ${SIZE / 2}.0) * turn, 0.5 * span - 95.0, 95.0 - 0.5 * span);
+  p.xz += turn * wide * floor((centre - (p.xz - ${SIZE / 2}.0 - back * (p.y - middle.y)) * turn) / wide + 0.5);
   // The clouds come first: a shower begins and ends with few drops. From far away they are finer.
   float far = smoothstep(0.03, 0.12, uPixel);
   float strength = clamp(9.0 * uRain * uRain - 8.0 * fract(97.0 * seed.x), 0.0, 1.0) * min(1.0, 5.0 - 5.0 * rise);
   strength *= min(1.0, 6.0 * near * (1.0 - near)) * (0.6 + 0.4 * near - 0.2 * far);
   // The shape is much wider than the streak, so that all pixels to blend lie well inside. Blending at its edges is slow.
-  vec3 view = vec3(viewMatrix[0].z, viewMatrix[1].z, viewMatrix[2].z);
   p += normalize(cross(view, fall)) * position.x * 5.0 * uPixel - fall * position.y * (0.036 - 0.018 * far);
   // Drops in front of a lamp catch its light as well as those behind it.
   vPlace = p - 7.0 * view;
   // The last one is negative beside the map and in front of its cut sides, which are as high as the land there.
-  vec2 ground = p.xz - back * (p.y - ${f(SEA_LEVEL * STEP)});
-  float land = texture2D(tMist, (ground + 0.5) / ${VSIZE}.0).r * ${f((STEP * 255) / 8)};
-  ground = abs(p.xz - back * (p.y - max(land, ${f(SEA_LEVEL * STEP)})) - ${SIZE / 2}.0);
+  vec2 ground = p.xz - back * (p.y - SEA);
+  float land = max(SEA, texture2D(tMist, (ground + 0.5) / ${VSIZE}.0).r * ${((STEP * 255) / 8).toFixed(4)});
+  ground = abs(p.xz - back * (p.y - land) - ${SIZE / 2}.0);
   vDrop = vec4(position.x * 5.0, position.y, strength, ${SIZE / 2}.0 - max(ground.x, ground.y));
   // Hardly visible ones would cost as much as the others.
   gl_Position = strength < 0.1 ? vec4(2.0) : projectionMatrix * viewMatrix * vec4(p, 1.0);

@@ -170,7 +170,6 @@ if (net.x > 0) {
   // Street lamps on this tile and around it. Their pools end within reach of these nine tiles, and melt into a line
   // of the same brightness when the whole map is in view.
   float far = smoothstep(0.04, 0.1, uPixel);
-  vec2 viewer = normalize(vec2(viewMatrix[0].z, viewMatrix[2].z));
   for (int i = 0; i < 9; i++) {
     ivec2 side = ivec2(i % 3, i / 3) - 1;
     // Lamps stand on every second tile.
@@ -179,8 +178,8 @@ if (net.x > 0) {
     vec2 d = p + 0.5 - vec2(side) - lamp.xy;
     float reach = max(0.0, 1.0 - dot(d, d) / 1.48);
     // On a wet road the light also smears towards the viewer.
-    vec2 smear = vec2(dot(d, vec2(viewer.y, -viewer.x)), dot(d, viewer) - 0.55);
-    float shine = uWet * (1.0 - far) * (0.3 + 1.4 * fine) * exp(-dot(smear * smear, vec2(70.0, 5.0)));
+    vec2 smear = (viewMatrix * vec4(d.x, 0.0, d.y, 0.0)).xy + vec2(0.0, 0.32);
+    float shine = uWet * (1.0 - far) * (0.3 + 1.4 * fine) * exp(-dot(smear * smear, vec2(70.0, 15.0)));
     if (lamp.x > 0.0 && reach > 0.0) glow += streetLamp(lamp.z) * reach * (mix(reach / (1.0 + 16.0 * dot(d, d)), 0.17, far) + shine);
   }
   glow *= (0.28 + 0.2 * ground) * (1.0 - smoothstep(0.29, 0.45, r.x));
