@@ -80,6 +80,11 @@ const STAYS = { at: Infinity, time: 1, heavy: false };
 /** When a building is done with rising or falling. */
 const endOf = (r: Riser): number => (r.fall ? r.fall.at + r.fall.time : r.born + r.time);
 
+/** When the rubble of a falling building shows: its lot breaks up, and its dust hides the ground where it has none. */
+const rubbleAt = (r: Riser): number => (r.fall ? r.fall.at + 0.55 * r.fall.time : -Infinity);
+
+const tilesOf = ({ instance: { x, z }, size }: Riser) => footprint(x - size / 2, z - size / 2, size);
+
 /** How far a building has come down, 0 to 1, after a share `t` of its time. The last quarter is for the lot. */
 function descent(t: number, heavy: boolean): number {
   const s = MathUtils.clamp(t / 0.75, 0, 1);
@@ -305,10 +310,8 @@ export class CityView {
     this.idle = idle;
     const now = this.shared.uTime.value;
     // Finished buildings want their smoke and warnings, and in a pause no other sync would come.
-    if (!idle && this.risers.every((r) => now >= endOf(r))) {
-      this.syncBuildings(c);
-      this.syncGround();
-    }
+    if (!idle && this.risers.every((r) => now >= endOf(r))) this.syncBuildings(c);
+    if (this.risers.some((r) => now >= rubbleAt(r) && now - dt < rubbleAt(r))) this.syncGround();
     this.fresh.begin();
     for (const r of this.risers) {
       this.pose(r, now);
@@ -337,18 +340,20 @@ export class CityView {
     // It leaves bare soil, which breaks up in the end.
     const clear = MathUtils.clamp((past - 0.55) / 0.45, 0, 1);
     const soil = Math.max(grown ? 1 - Math.min(1, up) ** 4 : 0, 1 - (1 - down) ** 4) + clear;
-    // It also shudders and goes dark.
+    // It also breaks open, shudders and goes dark.
+    const broken = MathUtils.clamp(1.56 * frail * past - 0.12, 0, 1);
     const tip = heavy && past > 0 ? 0.26 * frail * past + 0.012 * Math.sin(now * 50) * (1 - down) : 0;
     const lean = [tip * Math.cos(instance.seed * 40), tip * Math.sin(instance.seed * 40)] as const;
     const powered = instance.powered * (heavy ? Math.max(0, 1 - 4 * past) : 1);
     // The lot ends up a hair lower, below that of whatever is built there next.
     const lot = y - 0.02 * past;
-    if (past < 1) this.fresh.add(key, { ...instance, y: lot, sunk: sunk / tall, tall, soil, lean, powered });
+    if (past < 1) this.fresh.add(key, { ...instance, y: lot, sunk: sunk / tall, tall, soil, lean, powered, broken });
     if (fall !== STAYS && past < 1 && plinth) this.fresh.add("plinth", { ...instance, y, turn: 0 });
     for (const { it, height, least } of tops) {
       it.y = y + Math.max(least, height * tall - sunk);
+      // The blades of a rotor are not crushed, so they go deeper than the mast.
+      if (past > 0) it.y -= (1 - tall) * (reach - height);
       if (past > 0) [it.x, it.z] = [x + lean[0] * (it.y - y), z + lean[1] * (it.y - y)];
-      if (down === 1) it.y -= 9;
     }
     if (grown && t < 1 && past < 1) {
       const site = `site:${size}`;
@@ -388,8 +393,7 @@ export class CityView {
   private fell(c: City): void {
     const now = this.shared.uTime.value;
     // One that makes way for a new site is gone at once, or it would show between the storeys of the scaffold.
-    const free = ({ instance: { x, z }, size }: Riser) =>
-      ![...footprint(x - size / 2, z - size / 2, size)].some((t) => c.building[t]);
+    const free = (r: Riser) => ![...tilesOf(r)].some((t) => c.building[t]);
     this.risers = this.risers.filter((r) => r.fall && now < endOf(r) && free(r));
     // Only the shock itself. What burns down later goes at once.
     const quake = c.emergency?.kind === "earthquake" && c.emergency.tick < 3 ? c.emergency : null;
@@ -445,17 +449,15 @@ export class CityView {
     if (!c) return;
     const net = bytesOf(this.tiles.net);
     const info = bytesOf(this.tiles.ground);
-    // A turbine has no lot to hide its rubble until the dust does.
     const now = this.shared.uTime.value;
-    const early = this.risers.filter((r) => r.key.startsWith("wind") && r.fall && now < r.fall.at + 0.6 * r.fall.time);
-    const bare = new Set(early.map((r) => tileAt(Math.floor(r.instance.x), Math.floor(r.instance.z))));
+    const covered = new Set(this.risers.filter((r) => now < rubbleAt(r)).flatMap((r) => [...tilesOf(r)]));
     for (let t = 0; t < TILES; t++) {
       const bridge = (c.surface[t] & BRIDGE) !== 0;
       net[t * 4] = bridge ? 0 : this.maps.road[t];
       net[t * 4 + 1] = bridge ? 0 : this.maps.rail[t];
       net[t * 4 + 3] = this.maps.highway[t];
       let flags = 0;
-      if (c.rubble[t] && !bare.has(t)) flags |= GroundFlag.rubble;
+      if (c.rubble[t] && !covered.has(t)) flags |= GroundFlag.rubble;
       if (c.building[t]) flags |= GroundFlag.built;
       if (bridge) flags |= GroundFlag.bridge;
       if (c.water[t] !== 2) flags |= GroundFlag.pipeDry;

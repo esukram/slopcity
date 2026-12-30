@@ -34,6 +34,8 @@ export interface Instance {
   sunk?: number;
   /** How much of its lot is bare soil, 0 to 1. From there to 2 the soil breaks up and leaves the ground free. */
   soil?: number;
+  /** How far a collapsing building is broken open, 0 to 1. */
+  broken?: number;
   tint: readonly [number, number, number];
   seed: number;
   powered: number;
@@ -120,7 +122,8 @@ export class Instances {
     this.m.toArray(pool.matrix, pool.count * 16);
     const rise = (i.sunk ?? 0) + 16 * Math.floor(64 * (i.soil ?? 0));
     pool.tint.setXYZW(pool.count, i.tint[0], i.tint[1], i.tint[2], rise);
-    pool.state.setXYZW(pool.count, i.seed, i.powered, i.abandoned, i.occupancy);
+    const power = i.powered + 2 * Math.floor(64 * (i.broken ?? 0));
+    pool.state.setXYZW(pool.count, i.seed, power, i.abandoned, i.occupancy);
     pool.count++;
   }
 

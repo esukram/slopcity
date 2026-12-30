@@ -55,12 +55,13 @@ if (normal.y < 0.99 || abs(position.y - 0.031) > 0.008 || int(wall.z + 0.5) == $
   // A collapsing one tips over: the side it leans to goes down first. A negative value breaks it open.
   vec2 lean = instanceMatrix[1].xz;
   transformed.y -= dot(lean, (mat3(instanceMatrix) * vec3(position.x, 0.0, position.z)).xz);
-  gone = -min(1.0, 6.0 * max(0.0, length(lean) - 0.02));
+  gone = -floor(iState.y / 2.0) / 64.0;
   // A flat roof or deck passes the ground in a single frame, so it looks like the soil around it by then.
   soil *= normal.y > 0.99 ? 1.0 - clamp(transformed.y / min(0.15, depth + 1e-4), 0.0, 1.0) : 0.0;
 }
 #ifdef USE_COLOR
 vGone = gone;
+vState.y = mod(iState.y, 2.0);
 vColor.rgb = mix(vColor.rgb, vec3(${new Color(C.soil).toArray().join()}), soil);
 #else
 // Soil that breaks up casts no shadow on the ground below it.
