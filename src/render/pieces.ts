@@ -40,7 +40,6 @@ function lift(p: Piece, left: number, normal = UP): number {
 /** Chunks that break off falling buildings, fly in arcs, tumble, bounce and sink into the rubble. */
 export class Pieces {
   live: Piece[] = [];
-
   /** `floor` gives the height of what a piece can fall on: `WATER_Y` for water, where it sinks, NaN for a building. */
   constructor(private readonly floor: (x: number, z: number) => number) {}
 
@@ -50,21 +49,22 @@ export class Pieces {
     const { position, color, wall } = main.attributes;
     const n = 3 * Math.floor((Math.random() * position.count) / 3);
     const t = new Triangle().setFromAttributeAndIndices(position, n, n + 1, n + 2);
-    if (wall.getZ(n) === Facade.foliage || Math.max(t.a.y, t.b.y, t.c.y) < 0.08) return false;
+    if (wall.getZ(n) === Facade.foliage || Math.max(t.a.y, t.b.y, t.c.y) < 0.08 || Math.random() > 4 * t.getArea())
+      return false;
     for (const p of [t.a, t.b, t.c]) place(p);
     const at = new Vector3().lerpVectors(t.a, t.b, Math.random()).lerp(t.c, 1 - Math.sqrt(Math.random()));
     const out = t.getNormal(new Vector3());
     const high = at.y - this.floor(at.x, at.z);
-    const chance = (4 * t.getArea() * Math.max(0.15, 1 + 0.8 * out.dot(tips) - 0.5 * out.y)) / (0.6 + high);
+    const chance = Math.max(0.15, 1 + 0.8 * out.dot(tips) - 0.5 * out.y) / (0.6 + high);
     if (!(high > 0.03 && Math.random() < chance)) return false;
     const isSlab = heavy && Math.random() < 0.3;
-    const x = Math.min(0.9 * Math.sqrt(t.getArea()), 0.3 * height, isSlab ? between(0.2, 0.42) : between(0.06, 0.15));
+    const x = Math.min(0.9 * Math.sqrt(t.getArea()), 0.45 * height, isSlab ? between(0.2, 0.42) : between(0.06, 0.15));
     const isRoof = out.y > 0.7;
     if (isRoof) out.set(at.x - b.x, 0, at.z - b.z);
     const [slow, fast, up] = !heavy ? [0.1, 0.4, 0.5] : isSlab ? [0.3, 0.8, 1] : [0.4, 2, 2.4];
     const v = out.setY(0).setLength(between(slow, fast));
     v.applyAxisAngle(UP, between(-0.7, 0.7)).addScaledVector(tips, 0.4).setY(between(0, up));
-    const time = (v.y + Math.sqrt(v.y ** 2 + 2 * GRAVITY * high)) / GRAVITY;
+    const turns = (v.y + Math.sqrt(v.y ** 2 + 2 * GRAVITY * high)) * (isSlab ? 0.13 : between(0.17, 0.37));
     const [red, green, blue] = b.tint.map((k, j) => color.getComponent(n, j) * (wall.getW(n) ? k : 1));
     const facade = isSlab && wall.getZ(n) < Facade.beacon ? wall.getZ(n) : Facade.none;
     const p: Piece = {
@@ -74,7 +74,7 @@ export class Pieces {
       path: [at],
       times: [now],
       axis: UP.clone().cross(v).normalize(),
-      angle: (isRoof ? 0 : Math.PI / 2) - 2 * Math.PI * Math.round(time * (isSlab ? 0.9 : between(1.2, 2.6))),
+      angle: (isRoof ? 0 : Math.PI / 2) - 2 * Math.PI * Math.round(turns),
       flat: new Quaternion(),
       level: 0,
       sinksAt: 0,
