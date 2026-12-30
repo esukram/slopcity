@@ -15,7 +15,7 @@ const f = (n: number) => n.toFixed(4);
 export function createGroundMaterial(shared: SharedUniforms, tiles: TileTextures): MeshLambertMaterial {
   const material = new MeshLambertMaterial();
   material.onBeforeCompile = (shader) => {
-    underClouds(shader, shared);
+    underClouds(shader, shared, "paved");
     Object.assign(shader.uniforms, {
       tNet: { value: tiles.net },
       tGround: { value: tiles.ground },
@@ -98,6 +98,7 @@ ivec4 info = ivec4(texelFetch(tGround, cell, 0) * 255.0 + 0.5);
 vec4 over = texelFetch(tOverlay, cell, 0);
 vec2 p = vPos.xz - vTile - 0.5;
 vec3 glow = vec3(0.0);
+float paved = 0.0;
 
 // Terrain.
 float broad = fbm(vPos.xz * 0.16);
@@ -142,7 +143,8 @@ if (net.x > 0) {
   vec3 r = network(p, mask, 0.16);
   float joint = stripe(fract(r.y*5.0),0.5,0.038);
   vec3 paving = vec3(0.55,0.52,0.47) * (0.95 + fine*0.1 - 0.29*detail*joint);
-  ground = mix(ground, paving, inside(r.x, 0.36));
+  paved = inside(r.x, 0.36);
+  ground = mix(ground, paving, paved);
   ground = mix(ground, vec3(0.72,0.69,0.61), stripe(r.x,0.302,0.011));
   ground = mix(ground, vec3(0.054,0.049,0.05), inside(r.x,0.291));
   // Two worn tracks per lane, with a little aggregate showing through.
@@ -176,8 +178,13 @@ if (net.x > 0) {
     vec2 d = p + 0.5 - vec2(side) - lamp.xy;
     float reach = max(0.0, 1.0 - dot(d, d) / 1.48);
     if (lamp.x > 0.0 && reach > 0.0) glow += streetLamp(lamp.z) * reach * mix(reach / (1.0 + 16.0 * dot(d, d)), 0.17, far);
+    if (uWet * lamp.x * (1.0 - far) == 0.0) continue;
+    // On a wet road the light breaks into dashes that reach towards the viewer.
+    vec2 q = (viewMatrix * vec4(d.x, 0.0, d.y, 0.0)).xy + vec2(0.0, 0.34);
+    float dash = smoothstep(0.3, 0.7, vnoise(q * vec2(7.0, 26.0) + vec2(lamp.z * 99.0, uWind)));
+    glow += streetLamp(lamp.z) * reach * uWet * (1.0 - far) * 2.6 * dash * exp(-dot(q * q, vec2(130.0, 9.0)));
   }
-  glow *= (0.28 + 0.2 * ground) * (1.0 - smoothstep(0.29, 0.45, r.x));
+  glow *= (0.28 + 0.2 * ground) * (1.0 - 0.4 * uWet) * (1.0 - smoothstep(0.29, 0.45, r.x));
 }
 
 // Ballast and sleepers stop at a level crossing. The steel rails continue through the asphalt.

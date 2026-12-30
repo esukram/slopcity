@@ -1,10 +1,11 @@
-import { DataTexture, LinearFilter, RepeatWrapping, type WebGLProgramParametersWithUniforms } from "three";
+import { DataTexture, LinearFilter, type WebGLProgramParametersWithUniforms as Program, RepeatWrapping } from "three";
 import { VSIZE } from "../sim/grid.ts";
 import { hash2 } from "../sim/rng.ts";
 import { ELEVATION, STEP } from "./constants.ts";
 import { FIRE_LIGHT } from "./fire-light.ts";
 import { STREET_LAMP } from "./glsl.ts";
 import { LAMP_GLOW } from "./lamp-glow.ts";
+import { WET } from "./rain.ts";
 import type { SharedUniforms } from "./uniforms.ts";
 
 const TEXELS = 256;
@@ -48,6 +49,7 @@ export const CLOUDS = /* glsl */ `
 uniform sampler2D tClouds;
 uniform float uWind;
 uniform float uClouds;
+uniform float uRain;
 vec3 cloudShade(vec2 at) {
   if (uClouds <= 0.0) return vec3(1.0);
   // Drift with the wind of trees and smoke, slightly across it so that every place gets its share of shade.
@@ -55,8 +57,11 @@ vec3 cloudShade(vec2 at) {
   // A second, turned layer lags a little, so clouds change shape on their way.
   vec2 q = mat2(0.8, -0.6, 0.6, 0.8) * p * 1.55 + vec2(uWind * 0.0009, 0.3);
   float cover = texture2D(tClouds, p).r * 0.62 + texture2D(tClouds, q).r * 0.38;
+  // Before a shower they grow, and the light in the gaps fades.
+  cover += 0.2 * uRain;
   // The gaps are a little brighter, so the city keeps its overall brightness.
   vec3 light = mix(vec3(1.15), vec3(0.21, 0.25, 0.33), smoothstep(0.53, 0.625, cover));
+  light = mix(light, vec3(0.21, 0.25, 0.33), uRain);
   return mix(vec3(1.0), light, uClouds);
 }`;
 
@@ -64,7 +69,7 @@ vec3 cloudShade(vec2 at) {
  * `mist` lays the morning mist between a point of the map and the viewer.
  * Its density falls evenly from the ground to its top, so the depth along the view is the square of the rest of the way.
  */
-const MIST = /* glsl */ `
+const MIST = /* glsl */ `${WET}
 uniform sampler2D tMist;
 uniform float uMist;
 /** How thick the banks are along the view, 0 to 1. */
@@ -102,8 +107,8 @@ vec3 mist(vec3 light, vec3 glow, vec3 at) {
 }
 #endif`.replaceAll("LEVEL", ((STEP * 255) / 8).toFixed(4));
 
-/** Lets cloud shadows, fires and a share of the `glow` of lamps reach a Lambert material. The sky still lights the shade. */
-export function underClouds(shader: WebGLProgramParametersWithUniforms, shared: SharedUniforms, glow = "1.0"): void {
+/** Lets clouds, rain, fires and a share of the `glow` of lamps reach a Lambert material. For `seal` see `WET`. */
+export function underClouds(shader: Program, shared: SharedUniforms, seal = "2.0", glow = "1.0"): void {
   Object.assign(shader.uniforms, shared);
   shader.fragmentShader = shader.fragmentShader
     .replace("#include <common>", `${STREET_LAMP}\n#include <common>`)
@@ -124,6 +129,7 @@ reflectedLight.directDiffuse *= cloudShade(place.xz);`,
   outgoingLight += lit / (1.0 + 1.3 * lit.r);
 }
 #if NUM_HEMI_LIGHTS > 0
+if (uRain + uWet > 0.0) outgoingLight = soak(outgoingLight, totalEmissiveRadiance, place, normal, ${seal});
 if (uMist > 0.0) outgoingLight = mist(outgoingLight, totalEmissiveRadiance, place);
 #endif
 if (uGlow.w > 0.0) outgoingLight += lampGlow(place, ${glow}, diffuseColor.rgb) * (1.0 - min(outgoingLight, 1.0));

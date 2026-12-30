@@ -38,6 +38,9 @@ export interface SharedUniforms {
   tGlow: IUniform<DataTexture>;
   /** From pixels to the patches of `tGlow`: shift and scale. Last, the strength of the glow, 0 by day. */
   uGlow: IUniform<Vector4>;
+  /** Strength of the rain and how wet the ground is, 0 to 1. */
+  uRain: IUniform<number>;
+  uWet: IUniform<number>;
   uSky: IUniform<Color>;
   /** Touchdown point for the soft shadow. Negative when the storm is hidden. */
   uTornado: IUniform<Vector2>;
@@ -63,6 +66,8 @@ export function createUniforms(): SharedUniforms {
     tLamp: { value: tileTexture() },
     tGlow: { value: createGlowTexture() },
     uGlow: { value: new Vector4(0, 0, 0, 0) },
+    uRain: { value: 0 },
+    uWet: { value: 0 },
     uSky: { value: new Color(0x9fc4dd) },
     uTornado: { value: new Vector2(-1, -1) },
   };

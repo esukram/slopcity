@@ -113,7 +113,10 @@ export function createBuildingMaterial(shared: SharedUniforms, standing = false,
     // On the whole map, countless tiny triangles would pay for a glow that nobody can tell from that on the ground.
     // Lamps, poles and wires keep it, or they would be dark spots in it. They have no occupants, and no leaves.
     const slim = `vState.w == 0.0 && int(vWall.z + 0.5) != ${Facade.foliage}`;
-    underClouds(shader, shared, `${slim} ? 1.0 : 1.0 - smoothstep(0.05, 0.1, uPixel)`);
+    // Decks and simple roofs have no style. Neither have sports fields, but those are green.
+    const plain = `vWall.z == 0.0 && vColor.g < 1.3 * max(vColor.r, vColor.b)`;
+    const seal = `${plain} || int(vWall.z + 0.5) == ${Facade.flatRoof} || int(vWall.z + 0.5) == ${Facade.paving} ? 1.0 : 0.0`;
+    underClouds(shader, shared, seal, `${slim} ? 1.0 : 1.0 - smoothstep(0.05, 0.1, uPixel)`);
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",

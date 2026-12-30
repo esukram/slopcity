@@ -173,7 +173,7 @@ export const waterEdgeGeometry = (h: Uint8Array): BufferGeometry =>
 function createSoilMaterial(shared: SharedUniforms): MeshLambertMaterial {
   const material = new MeshLambertMaterial();
   material.onBeforeCompile = (shader) => {
-    underClouds(shader, shared);
+    underClouds(shader, shared, "0.0");
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vPos;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvPos = position;");

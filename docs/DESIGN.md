@@ -185,6 +185,9 @@ depth buffer, one directional light with a PCF shadow map, hemisphere fill light
   fades softly on walls, trees and slopes and needs no draw call. A small texture lists, for every patch of the view,
   the lamps whose glow reaches it. It is redrawn only when lamps change or the camera turns. Mist widens the glow. From
   far away only the ground, poles and wires show it. Lit windows spill a little light on the wall around them, in the window shader.
+- **Showers** depend on nothing but the time played (`showerAt`) and only fall in the automatic daylight. Every drop has a box
+  of its own that repeats through the world and grows with the view, so rain looks alike at every zoom and never sticks to the
+  screen. A single value, `uWet`, darkens all lit materials and lets the light of lamps smear on roads.
 - **Map edge:** the terrain is cut open to show soil layers and the water body, like a model on a table.
 - **Underground view:** terrain becomes a dark contour sheet, buildings become ghost footprints, roads stay
   as faint lines for orientation. Pipes and tunnels are coloured by state (supplied, dry, overloaded). Stations carry their monthly passengers, trains run where

@@ -32,7 +32,7 @@ import { nearestRoad } from "../sim/traffic.ts";
 import { createBuildingMaterial, createBuildingShadow } from "./building-material.ts";
 import { CityCamera } from "./camera.ts";
 import { STEP, WATER_Y } from "./constants.ts";
-import { Daylight, mistAt } from "./daylight.ts";
+import { Daylight, DRY, mistAt } from "./daylight.ts";
 import { type Fire, FireLight } from "./fire-light.ts";
 import { Forest } from "./forest.ts";
 import { Ground } from "./ground.ts";
@@ -40,6 +40,7 @@ import { type Instance, Instances } from "./instances.ts";
 import { LampGlow } from "./lamp-glow.ts";
 import { type OverlayKey, paintOverlay } from "./overlays.ts";
 import { type IconKind, Icons, Particles } from "./particles.ts";
+import { createRain } from "./rain.ts";
 import { Streams } from "./streams.ts";
 import { bytesOf, createTileTextures, GroundFlag, IN_USE, PRESENT, paintMist } from "./tile-textures.ts";
 import { Tornado } from "./tornado.ts";
@@ -205,6 +206,7 @@ export class CityView {
       this.tornado.group,
       this.below.group,
       this.particles.points,
+      createRain(this.shared, this.tiles),
       this.icons.points,
     );
     const none = new Float32Array(TILES);
@@ -803,8 +805,8 @@ export class CityView {
     return base - deckSag(along, bridgeEnds(c, tile));
   }
 
-  /** Draws one frame. `hour` is the cosmetic time of day, `running` animates the city. */
-  render(dt: number, hour: number, running: boolean): void {
+  /** Draws one frame. `hour` is the cosmetic time of day, `running` animates the city. `shower` is cosmetic too. */
+  render(dt: number, hour: number, running: boolean, shower = DRY): void {
     const c = this.city;
     if (!c) return;
     const u = this.shared;
@@ -816,17 +818,20 @@ export class CityView {
     this.camera.update(dt, c.height);
     u.uPixel.value = 1 / this.camera.zoom;
     const plan = this.overlay !== "none" || this.underground;
+    // Weather is gone at once with the light of the hour, and back slowly.
+    const show = plan ? 0 : Math.max(0, 1 - 2 * Math.max(u.uFlatten.value, u.uUnderground.value));
+    u.uRain.value = shower.rain * show;
+    u.uWet.value = shower.wet * show;
     const before = u.uSinceNoon.value;
-    this.light.update(plan ? 12 : hour, this.camera, this.width, this.height);
+    this.light.update(plan ? 12 : hour, u.uRain.value, this.camera, this.width, this.height);
     this.trees.shade(this.light.casting);
     // Single windows switch only while no building lights up or goes dark. Both at once would make a lamp blink.
     // The hours are the calm ones of evening() in the building shader, less six seconds at either end.
     const now = u.uSinceNoon.value;
     const settled = now === before || (now > 8 && now < 9.2) || (now > 15.8 && now < 16.9);
     if (running && settled) u.uStir.value += dt;
-    const mist = mistAt(hour);
-    // Gone at once with the light of the morning, and back slowly. A little thinner where the whole map is in view.
-    const show = plan ? 0 : Math.max(0, 1 - 2 * Math.max(u.uFlatten.value, u.uUnderground.value));
+    const mist = mistAt(hour) * (1 - 0.7 * u.uRain.value);
+    // A little thinner where the whole map is in view.
     u.uMist.value = mist * show * (0.75 + 0.25 * Math.min(1, this.camera.zoom / 25));
     if (u.uMist.value > 0 && this.newLand) {
       paintMist(u.tMist.value, c.height, c.stream);
@@ -834,7 +839,7 @@ export class CityView {
     }
     // Clouds stay through dusk, while the sun is still strong. In the morning they show when the mist goes.
     this.clouds += ((plan ? 0 : 1 - u.uNight.value ** 3) - this.clouds) * ease;
-    u.uClouds.value = this.clouds * (plan ? 1 : Math.max(0, 1 - 2.2 * mist));
+    u.uClouds.value = Math.max(u.uRain.value, this.clouds * (plan ? 1 : Math.max(0, 1 - 2.2 * mist)));
     const surface = u.uUnderground.value < 0.5;
     this.buildings.group.visible = surface;
     this.works.group.visible = surface;
