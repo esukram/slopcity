@@ -729,8 +729,10 @@ export class CityView {
       });
     }
     const up = this.maps.ramp[t] - 1;
-    if (up >= 0)
-      this.works.add("slip", { ...plain, x, y: ground, z, turn: [Math.PI / 2, 0, -Math.PI / 2, Math.PI][up], tilt });
+    if (up >= 0) {
+      const turn = [Math.PI / 2, 0, -Math.PI / 2, Math.PI][up];
+      this.works.add("slip", { ...plain, x, y: ground, z, turn, tilt, powered: c.power[t] === 1 ? 0 : 1 });
+    }
     if (s & LINE) {
       if (this.spanOver(c, t)) return;
       const links = plainLinks(c.surface, t, LINE);
@@ -853,6 +855,7 @@ export class CityView {
     const details = this.camera.zoom > 24 && u.uFlatten.value < 0.5;
     this.buildings.showProps(details);
     this.fresh.showProps(details);
+    this.works.showProps(details);
     this.trees.showProps(this.camera.zoom > 34);
 
     this.raise(c, dt);

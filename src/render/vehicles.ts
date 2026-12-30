@@ -1,4 +1,5 @@
 import { Color } from "three";
+import { OUTER_LANE, rampProfile, TURN_LENGTH } from "../models/structures.ts";
 import { DX, DY, inMap, NEXT, SIZE, TILES, tileAt, xOf, yOf } from "../sim/grid.ts";
 import type { Instances } from "./instances.ts";
 import type { SharedUniforms } from "./uniforms.ts";
@@ -34,6 +35,7 @@ export interface Vehicle {
   t: number;
   speed: number;
   seed: number;
+  inner: boolean;
   /** 1 on the way up a ramp, -1 on the way down. */
   climb: -1 | 0 | 1;
 }
@@ -45,7 +47,7 @@ const PAINT = [0xd3493b, 0x3f7fbe, 0xf3eee2, 0x3b424d, 0xf0bd45, 0x8fa3ad, 0x5c8
 
 const LIMITS: Record<Net, number> = { road: 700, highway: 260, rail: 40, subway: 40 };
 const EXTRA_PER_NET = 4;
-const LANE: Record<Net, number> = { road: 0.115, highway: 0.32, rail: 0, subway: 0 };
+const LANE: Record<Net, number> = { road: 0.115, highway: OUTER_LANE, rail: 0, subway: 0 };
 
 /** Cars, trucks and trains that follow the simulated load. They show traffic but do not affect it. */
 export class Vehicles {
@@ -124,6 +126,7 @@ export class Vehicles {
       t: Math.random(),
       speed: net === "highway" ? 2.6 : onTracks(net) ? 1.7 : 1.1 + Math.random() * 0.4,
       seed: Math.random(),
+      inner: net === "highway" && Math.random() < 0.5,
       climb: 0,
     });
   }
@@ -133,41 +136,53 @@ export class Vehicles {
     const next = NEXT[v.tile * 4 + v.to];
     if (next < 0) return false;
     const back = (v.to + 2) % 4;
-    if (v.climb === 1) {
-      v.net = "highway";
-      v.speed = 2.6;
-    } else if (v.net === "highway" && maps.ramp[next] - 1 === back && !(maps.highway[next] & 15)) {
-      v.net = "road";
-      v.speed = 1.3;
-      v.climb = -1;
-    }
-    const down = v.climb === -1 && v.net === "road" && maps.ramp[next] - 1 === back;
-    v.climb = down ? -1 : 0;
+    const remaining = (v.t - 1) / v.speed;
+    const joining = v.climb === 1;
+    const leaving = v.net === "highway" && maps.ramp[next] - 1 === back;
+    if (joining) v.net = "highway";
+    if (leaving) v.net = "road";
+    v.climb = leaving ? -1 : 0;
     const mask = maps[v.net][next] & 15;
     if (mask === 0) return false;
-    const load = this.loadOf(maps, v.net);
-    let to = pickArm(mask, back, (d) => 1 + load[Math.max(0, NEXT[next * 4 + d])]);
-    // At the edge of the map vehicles drive on to the neighbours.
-    if (to < 0 || (to === back && isBorder(next))) return false;
-    if (v.net === "road" && !down) {
-      const up = maps.ramp[next] - 1;
-      if (up >= 0 && up !== back && Math.random() < this.rampShare(maps, next, NEXT[next * 4 + up])) {
-        to = up;
-        v.climb = 1;
+    const right = (v.to + 1) % 4;
+    let to: number;
+    if (joining || leaving) {
+      // Join the near carriageway or continue straight at a highway end.
+      to = joining && mask & (1 << right) ? right : v.to;
+      if (!(mask & (1 << to))) return false;
+      if (leaving) v.speed = 1.3;
+    } else {
+      const load = this.loadOf(maps, v.net);
+      to = pickArm(mask, back, (d) => 1 + load[Math.max(0, NEXT[next * 4 + d])]);
+      if (to < 0 || (to === back && isBorder(next))) return false;
+      if (v.net === "road" && maps.ramp[next] - 1 === v.to) {
+        const highway = NEXT[next * 4 + v.to];
+        const onward = (1 << right) | (1 << v.to);
+        if (maps.highway[highway] & onward && Math.random() < this.rampShare(maps, next, highway)) {
+          to = v.to;
+          v.climb = 1;
+        }
+      } else if (v.net === "highway" && !v.inner) {
+        const ahead = NEXT[next * 4 + v.to];
+        const exit = to === back && ahead >= 0 && maps.ramp[ahead] - 1 === back ? v.to : right;
+        const ramp = NEXT[next * 4 + exit];
+        if (
+          ramp >= 0 &&
+          maps.ramp[ramp] - 1 === (exit + 2) % 4 &&
+          maps.road[ramp] & (1 << exit) &&
+          Math.random() < this.rampShare(maps, ramp, next)
+        )
+          to = exit;
       }
-    } else if (v.net === "highway") {
-      const exit = [0, 1, 2, 3].find((d) => {
-        const n = NEXT[next * 4 + d];
-        return (
-          d !== back && n >= 0 && maps.ramp[n] - 1 === (d + 2) % 4 && Math.random() < this.rampShare(maps, n, next)
-        );
-      });
-      if (exit !== undefined) to = exit;
+    }
+    if (v.net === "highway") {
+      // The short outside arc takes only a fraction of a tile even at ramp speed.
+      v.speed = to === right && !v.inner ? 1.2 / TURN_LENGTH : 2.6;
     }
     v.tile = next;
     v.from = back;
     v.to = to;
-    v.t -= 1;
+    v.t = remaining * v.speed;
     return true;
   }
 
@@ -191,23 +206,38 @@ export class Vehicles {
     const l = Math.hypot(dx, dy) || 1;
     dx /= l;
     dy /= l;
-    let lane = v.climb === 0 ? LANE[v.net] : rampLane(v.climb === 1 ? s : 1 - s);
-    if (v.net === "highway" && v.seed < 0.5) {
-      // Use the inner lane on straight runs. Merge into the outer lane at a slip road.
-      const fromRamp = maps.ramp[NEXT[v.tile * 4 + v.from]];
-      const toRamp = maps.ramp[NEXT[v.tile * 4 + v.to]];
-      const merge = fromRamp ? s : toRamp ? 1 - s : 1;
-      lane -= 0.18 * merge;
+    const lane = v.inner ? 0.14 : LANE[v.net];
+    let x = xOf(v.tile) + 0.5 + px - dy * lane;
+    let z = yOf(v.tile) + 0.5 + py + dx * lane;
+    let height = 0;
+    let grade = 0;
+    if (v.climb) {
+      // Both slip roads use the same uphill profile, mirrored about the road.
+      const ramp = rampProfile(v.climb === 1 ? s : 1 - s);
+      x -= dy * (ramp.lane - lane);
+      z += dx * (ramp.lane - lane);
+      const turn = v.climb * ramp.steer;
+      const length = Math.hypot(1, turn);
+      [dx, dy] = [(dx - dy * turn) / length, (dy + dx * turn) / length];
+      height = ramp.height;
+      grade = (v.climb * ramp.grade) / length;
+    } else if (v.net === "highway" && v.to === (v.from + 3) % 4) {
+      // A circle about the shared corner meets both lanes with the correct tangent.
+      const angle = (s * Math.PI) / 2;
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
+      dx = -DX[v.from] * cos + DX[v.to] * sin;
+      dy = -DY[v.from] * cos + DY[v.to] * sin;
+      x = xOf(v.tile) + 0.5 + ax + bx + dy * (0.5 - lane);
+      z = yOf(v.tile) + 0.5 + ay + by - dx * (0.5 - lane);
     }
-    const x = xOf(v.tile) + 0.5 + px - dy * lane;
-    const z = yOf(v.tile) + 0.5 + py + dx * lane;
     if (onTracks(v.net)) {
       this.drawTrain(v, maps, out, x, z, dx, dy);
       return;
     }
     const { y, rise } = this.rest(v, maps, x, z, dx, dy, v.model === "car" ? 0.075 : 0.135);
-    const height = y + (v.climb === 0 ? 0 : RAMP_RISE * (v.climb === 1 ? s : 1 - s));
-    const grade = v.climb === 0 ? rise : v.climb * RAMP_RISE;
+    height += y;
+    grade += rise;
     this.lights.add(v, maps, x, height, z, dx, grade, dy);
     this.place(v, out, x, height, z, dx, dy, grade);
   }
@@ -271,16 +301,6 @@ export class Vehicles {
       occupancy: 1,
     });
   }
-}
-
-/** Height of the highway deck above the road. */
-const RAMP_RISE = 0.3;
-
-/** Distance from the middle of the road on a ramp: out to the slip lane and back into the highway lane. */
-function rampLane(height: number): number {
-  const out = Math.min(1, height / 0.22);
-  const back = Math.max(0, (height - 0.82) / 0.18);
-  return LANE.road + (0.365 - LANE.road) * out + (LANE.highway - 0.365) * back;
 }
 
 const isBorder = (t: number): boolean => xOf(t) === 0 || yOf(t) === 0 || xOf(t) === SIZE - 1 || yOf(t) === SIZE - 1;

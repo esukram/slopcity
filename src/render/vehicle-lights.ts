@@ -6,7 +6,8 @@ import {
   Mesh,
   ShaderMaterial,
 } from "three";
-import { clamp, NEXT } from "../sim/grid.ts";
+import { rampProfile } from "../models/structures.ts";
+import { clamp, DX, DY, NEXT, xOf, yOf } from "../sim/grid.ts";
 import type { SharedUniforms } from "./uniforms.ts";
 import type { NetworkMaps, Vehicle } from "./vehicles.ts";
 
@@ -62,28 +63,23 @@ void main() {
   if (part < 3) {
     vEnd = 0.0;
     // Break the beam at the tile edge, just above the paint and ramp deck.
-    float edge = clamp(iRoad.x, iCentre.w, ${REACH});
-    vec2 span = part == 0 ? vec2(iCentre.w, edge) : vec2(edge, ${REACH});
+    float reach = iRoad.w;
+    float edge = clamp(iRoad.x, iCentre.w, reach);
+    vec2 span = part == 0 ? vec2(iCentre.w, edge) : vec2(edge, reach);
     float d = position.x < 0.0 ? span.x : span.y;
-    vPoint = vec2((d - iCentre.w) / (${REACH} - iCentre.w), position.y);
+    vPoint = vec2((d - iCentre.w) / (reach - iCentre.w), position.y);
     if (part == 2) {
       vPoint.x = 0.5*position.x - 0.5;
       d = -rear + 0.16*vPoint.x;
     }
-    // Narrow before an exit and ease back to full width at the end of the ramp.
-    float ramp = iRoad.w == 2.0 ? 1.0 - iRoad.x : abs(iRoad.w)*4.0*iRoad.x;
-    if (iRoad.w == 1.0) ramp = min(ramp, 4.0*(1.0 - iRoad.x));
-    float width = mix(0.18 + min(0.05, 2.0*uPixel), 0.10, smoothstep(0.0, 1.0, ramp));
-    float merge = iRoad.w < 0.0 && part < 2 ? 0.15*smoothstep(-0.17, 0.30, d - edge)*smoothstep(0.0, 0.22, iRoad.x) : 0.0;
-    p += iForward.xyz * d - right * (width*vPoint.y + merge);
+    float width = (0.18 + min(0.05, 2.0*uPixel)) * reach / ${REACH};
+    p += iForward.xyz * d - right * width*vPoint.y;
     p.y += 0.019 + max(0.0, d - iRoad.x) * (iRoad.y - iForward.y);
     gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
   } else {
     vEnd = part < 5 ? 1.0 : -1.0;
     vPoint = position.xy;
-    // On sloping ramps the model only tilts with the ramp itself.
     vec3 heading = iForward.xyz;
-    if (abs(iRoad.w) == 1.0) heading.y = 0.3*iRoad.w;
     p += heading * (vEnd > 0.0 ? iCentre.w : -rear);
     p += right * (part % 2 == 0 ? 0.026 : -0.026);
     p.y += 0.042 * (1.0 - 0.9*uFlatten);
@@ -142,7 +138,7 @@ void main() {
     const g = this.mesh.geometry;
     const i = g.instanceCount;
     if (i >= this.centre.count) return;
-    const edge = 1 - v.t;
+    let edge = 1 - v.t;
     const next = NEXT[v.tile * 4 + v.to];
     const exit = v.net === "highway" && next >= 0 && maps.ramp[next] - 1 === (v.to + 2) % 4;
     // Interpolate congestion so the tail glow carries across tile boundaries.
@@ -152,18 +148,33 @@ void main() {
     const brake = Math.max(2 * Math.abs(dx * dz), clamp((load - 55) / 95, 0, 0.74));
     // Bumper offsets follow wheeled() in models/structures.ts.
     this.centre.setXYZW(i, x, y, z, v.model === "car" ? 0.08 : v.model === "truck" ? 0.132 : 0.14);
-    // The slip deck inherits the terrain grade in addition to the vehicle tilt.
-    if (v.climb) {
-      const end = maps.surface(v.climb === 1 ? "highway" : "road", v.tile, x + dx * edge, z + dz * edge);
-      rise = (end - y) / Math.max(0.001, edge);
-    }
     this.forward.setXYZW(i, dx, rise, dz, brake);
+    // Keep the light on the pavement through tight turns and changes of grade.
+    const corner = v.net === "highway" && v.to === (v.from + 3) % 4;
+    const reach = v.climb || exit || corner ? 0.34 : REACH;
     let slope = 0;
-    if (edge < REACH - 0.001 && next >= 0) {
-      const tip = maps.surface(v.climb === 1 ? "highway" : v.net, next, x + dx * REACH, z + dz * REACH);
-      slope = (tip - y - edge * rise) / (REACH - edge) - (exit ? 0.3 : 0);
+    if (v.climb) {
+      const along = v.t + reach * (dx * DX[v.to] + dz * DY[v.to]);
+      const ramp = rampProfile(v.climb === 1 ? Math.min(1, along) : Math.max(0, 1 - along));
+      const tip = maps.surface("road", v.tile, x + dx * reach, z + dz * reach) + ramp.height;
+      // Bend near the bumper, before its tangent dips below the curved pavement.
+      edge = 0.1;
+      slope = (tip - y - edge * rise) / (reach - edge);
+    } else {
+      // On an exit the straight beam reaches the ramp later than the turning vehicle.
+      const forward = dx * DX[v.to] + dz * DY[v.to];
+      if (exit && corner) {
+        const across = (x - xOf(v.tile) - 0.5) * DX[v.to] + (z - yOf(v.tile) - 0.5) * DY[v.to];
+        edge = forward > 0 ? (0.5 - across) / forward : reach;
+      }
+      if (edge < reach - 0.001 && next >= 0) {
+        const tip = maps.surface(exit ? "road" : v.net, next, x + dx * reach, z + dz * reach);
+        const deck = exit ? rampProfile(1 - (reach - edge) * forward).height : 0;
+        if (exit) edge = Math.max(0.1, edge);
+        slope = (tip + deck - y - edge * rise) / (reach - edge);
+      }
     }
-    this.road.setXYZW(i, edge, slope, v.seed, exit ? 2 : v.climb);
+    this.road.setXYZW(i, edge, slope, v.seed, reach);
     g.instanceCount++;
   }
 }
