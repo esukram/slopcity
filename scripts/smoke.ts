@@ -105,6 +105,27 @@ try {
     const closed = await budgetState();
     check(!closed.open && closed.focused, `${key} on ${inside} closes the panel and returns the focus`);
   }
+  // Places that rebuild their buttons keep the focus.
+  const focusedText = () => page.evaluate(() => document.activeElement?.textContent ?? "");
+  await page.keyboard.press("Enter");
+  await page.focus(".borrow button");
+  await page.keyboard.press("Space");
+  check((await focusedText()).startsWith("Borrow"), "the focus stays on Borrow");
+  await page.keyboard.press("Escape");
+  await page.focus('.rail-button[aria-label="Roads"]');
+  await page.keyboard.press("Space");
+  await page.focus(".flyout .tool");
+  const tool = await focusedText();
+  await page.keyboard.press("Space");
+  check(tool !== "" && (await focusedText()) === tool, "the focus stays on the chosen tool");
+  await page.keyboard.press("Escape");
+  await page.mouse.click(470, 330);
+  await page.focus(".card button");
+  // The card refreshes four times a second.
+  await new Promise((done) => setTimeout(done, 600));
+  await page.keyboard.press("Space");
+  check(await page.evaluate(() => !document.querySelector(".card:not([hidden])")), "space closes the details card");
+
   await page.click(".menu-button");
   await page.click(".panel:not([hidden]) .panel-head button");
   await page.keyboard.press("Space");

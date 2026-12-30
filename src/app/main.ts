@@ -202,7 +202,14 @@ const offerBar = el(
   buildOffer,
 );
 offerBar.hidden = true;
-const card = el("section", { class: "card", attrs: { "aria-label": "Details" } });
+const cardTitle = el("h2");
+const cardHead = el(
+  "header",
+  {},
+  cardTitle,
+  iconButton("close", "Close", () => showCard(null), { class: "plain" }),
+);
+const card = el("section", { class: "card", attrs: { "aria-label": "Details" } }, cardHead);
 card.hidden = true;
 const toasts = el("div", { class: "toasts", attrs: { role: "log" } });
 const signs = el("div", { class: "signs" });
@@ -424,13 +431,10 @@ function showCard(at: Tile | null): void {
 function refreshCard(): void {
   if (!inspected) return;
   const r = inspect(session.city, tileAt(inspected.x, inspected.y));
-  card.replaceChildren(
-    el(
-      "header",
-      {},
-      el("h2", {}, r.title),
-      iconButton("close", "Close", () => showCard(null), { class: "plain" }),
-    ),
+  setText(cardTitle, r.title);
+  // The header stays, because a button that is replaced loses the focus.
+  while (cardHead.nextSibling) cardHead.nextSibling.remove();
+  card.append(
     r.problem ? el("p", { class: "problem" }, r.problem) : "",
     el("dl", {}, ...r.facts.flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)])),
     r.note ? el("p", { class: "note" }, r.note) : "",

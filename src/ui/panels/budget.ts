@@ -131,9 +131,16 @@ export class BudgetPanel extends Panel {
       return el("li", {}, el("span", {}, `${money(b.principal)} from ${b.year} at ${b.rate}%`), pay);
     });
     const none = open.length === 0 && el("span", {}, "The city has no debts.");
+    // Counted from the end, so that Borrow keeps the focus when a bond is added above it.
+    const buttons = () => [...this.bonds.querySelectorAll("button")].reverse();
+    const focused = buttons().findIndex((b) => b === document.activeElement);
     this.bonds.replaceChildren(
       section("Bonds", el("ul", { class: "rows" }, ...open, el("li", { class: "borrow" }, none, borrow))),
     );
+    if (focused < 0) return;
+    const next = buttons()[focused];
+    // Without a successor the focus goes to the Close button, where another key press costs no money.
+    (next && !next.disabled ? next : this.root.querySelector("button"))?.focus();
   }
 
   private act(cmd: Command): void {
