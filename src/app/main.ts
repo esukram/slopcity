@@ -263,6 +263,8 @@ function announce(s: Story): void {
     el("p", {}, s.text),
     at ? button("Go there", () => jump(at.x, at.y), { class: "quiet" }) : null,
   );
+  // On a phone it lies over the middle of the map, so a tap takes it away.
+  toast.addEventListener("click", () => isCompact() && toast.remove());
   toasts.append(toast);
   while (toasts.children.length > 3) toasts.firstElementChild?.remove();
   setTimeout(() => toast.remove(), s.urgent ? 14_000 : 9000);
@@ -389,7 +391,7 @@ function refreshCard(): void {
 const crewTool = (crew: "fireCrew" | "policeCrew", name: string): Tool => ({
   key: crew,
   name,
-  hint: "Click the fire to send a crew there. It works on all marked tiles.",
+  hint: "Select the fire to send a crew there. It works on all marked tiles.",
   price: "",
   gesture: "point",
   command: (_, at) => ({ type: "dispatch", crew, x: at.x, y: at.y }),

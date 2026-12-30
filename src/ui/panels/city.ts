@@ -334,7 +334,7 @@ export class HelpPanel extends Panel {
       el(
         "p",
         {},
-        "Dense zones also need water: a pump at the shore, with electricity, and pipes. Click any building to see what it is missing.",
+        "Dense zones also need water: a pump at the shore, with electricity, and pipes. Select any building to see what it is missing.",
       ),
       el("dl", { class: "keys" }, ...keys.flatMap(([k, t]) => [el("dt", {}, k), el("dd", {}, t)])),
     );
