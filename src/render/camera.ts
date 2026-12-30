@@ -49,6 +49,14 @@ export class CityCamera {
     this.goalZoom = this.zoom = clamp(zoom, MIN_ZOOM, MAX_ZOOM);
   }
 
+  /** Zooms at once and keeps the ground under a screen pixel in place. */
+  zoomAround(factor: number, px: number, py: number): void {
+    const before = this.zoom;
+    this.setZoom(before * factor);
+    const grown = this.zoom / before - 1;
+    this.pan((px - this.width / 2) * grown, (py - this.height / 2) * grown);
+  }
+
   /** Moves the view by screen pixels. */
   pan(dx: number, dy: number): void {
     const right = dx / this.zoom;
