@@ -1,4 +1,4 @@
-import { el } from "./dom.ts";
+import { el, releaseKeys } from "./dom.ts";
 
 export interface RateOptions {
   max: number;
@@ -17,11 +17,6 @@ export interface Rate {
 const COLUMNS = 3;
 const ARROWS: Partial<Record<string, number>> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: 1, ArrowDown: -1 };
 const MOVES: Partial<Record<string, number>> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -COLUMNS, ArrowDown: COLUMNS };
-
-/** After a mouse click the keyboard belongs to the map again. Not every browser gives a clicked button the focus. */
-function releaseKeys(e: MouseEvent): void {
-  if (e.detail > 0) (document.activeElement as HTMLElement | null)?.blur();
-}
 
 /** Shows a percentage. A click opens a card with all rates to choose from; the arrow keys change it without the card. */
 export function rate(title: string, o: RateOptions, change: (rate: number) => void): Rate {
@@ -108,9 +103,9 @@ export function rate(title: string, o: RateOptions, change: (rate: number) => vo
   pick.addEventListener("keydown", (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const by = ARROWS[e.key];
-    // The map uses the arrows and the space bar too.
-    if (by || e.key === " ") e.stopPropagation();
     if (!by) return;
+    // The map uses the arrows too.
+    e.stopPropagation();
     e.preventDefault();
     choose(Math.min(o.max, Math.max(0, current + by * o.step)));
   });

@@ -156,6 +156,10 @@ const cityPanel = new CityPanel(session, {
 });
 const panels: Panel[] = [budget, power, ordinances, graphs, advisors, news, help, cityPanel, newCity];
 
+newCity.onToggle = (open) => {
+  founding.hidden = session.city.founded || open;
+};
+
 const closeBudget = budget.close.bind(budget);
 budget.close = () => {
   closeBudget();
@@ -547,14 +551,18 @@ const unlock = () => {
 for (const type of ["pointerdown", "pointerup", "keydown"]) window.addEventListener(type, unlock, { once: true });
 
 window.addEventListener("keydown", (e) => {
-  const typing = e.target instanceof HTMLElement && e.target.matches("input, select, textarea");
-  if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const on = (selector: string) => e.target instanceof HTMLElement && e.target.matches(selector);
+  if (e.key !== "Escape" && on("input, select, textarea")) return;
+  // The browser presses the button.
+  if (e.key === " " && on("button")) return;
   if (e.key === "Escape") {
     if (input.dragging) input.reset();
     else {
       toolbar.closeFlyout();
       toolbar.select(QUERY);
       showCard(null);
+      panels.find((p) => p.isOpen)?.close();
     }
   } else if (e.key === " ") hud.setSpeed(session.speed === 0 ? resumeSpeed || 2 : 0);
   else if (/^[1-4]$/.test(e.key)) hud.setSpeed(Number(e.key));

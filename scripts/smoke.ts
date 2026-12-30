@@ -81,6 +81,37 @@ try {
   await page.keyboard.press("Space");
   check(await page.evaluate(() => window.slopCity.session.speed === 0), "space pauses the game");
 
+  // The same keys while a button or a field has the focus.
+  const budgetState = () =>
+    page.evaluate(() => {
+      const menu = [...document.querySelectorAll(".menu-button")].find((b) => b.textContent === "Budget");
+      return {
+        open: menu?.getAttribute("aria-expanded") === "true",
+        focused: document.activeElement === menu,
+        speed: window.slopCity.session.speed,
+      };
+    });
+  await page.focus(".menu-button");
+  await page.keyboard.press("Space");
+  const pressed = await budgetState();
+  check(pressed.open && pressed.speed === 0, "space presses the focused button and leaves the game alone");
+  for (const [inside, key] of [
+    [".panel-head button", "Space"],
+    [".panel-body .switch", "Escape"],
+  ] as const) {
+    if (!(await budgetState()).open) await page.keyboard.press("Enter");
+    await page.focus(`.panel:not([hidden]) ${inside}`);
+    await page.keyboard.press(key);
+    const closed = await budgetState();
+    check(!closed.open && closed.focused, `${key} on ${inside} closes the panel and returns the focus`);
+  }
+  await page.click(".menu-button");
+  await page.click(".panel:not([hidden]) .panel-head button");
+  await page.keyboard.press("Space");
+  const resumed = await budgetState();
+  check(!resumed.open && resumed.speed > 0, "space still controls the time after mouse clicks");
+  await page.keyboard.press("Space");
+
   await page.keyboard.press("r");
   await page.mouse.move(470, 330);
   await page.mouse.down();

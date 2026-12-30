@@ -27,11 +27,15 @@ export function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
+/** After a mouse click the keyboard belongs to the map again. Not every browser gives a clicked button the focus. */
+export function releaseKeys(e: MouseEvent): void {
+  if (e.detail > 0) (document.activeElement as HTMLElement | null)?.blur();
+}
+
 export function button(label: Child, onclick: () => void, props: Props = {}): HTMLButtonElement {
   const press = (e: MouseEvent) => {
     onclick();
-    // After a mouse click the keyboard belongs to the map again, so that space pauses the game.
-    if (e.detail > 0) b.blur();
+    releaseKeys(e);
   };
   const b = el("button", { ...props, onclick: press }, label);
   b.type = "button";

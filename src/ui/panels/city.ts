@@ -319,7 +319,7 @@ export class HelpPanel extends Panel {
       ["Q and E", "Turn the view"],
       ["M", "Fold the overview map"],
       ["Space, 1 to 4", "Pause and speed"],
-      ["Escape", "Put the tool away"],
+      ["Escape", "Put the tool away, close the panel"],
     ];
     const keys = matchMedia("(pointer: coarse)").matches ? touch : mouse;
     this.body.append(
