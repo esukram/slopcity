@@ -929,6 +929,12 @@ input[type="number"] {
     width: 340px;
   }
 
+  /* What the player opens lies above the messages. */
+  .rail,
+  .card {
+    z-index: 1;
+  }
+
   .toast:not(:last-child),
   .toasts:has(~ :is(.founding, .alarm):not([hidden])) {
     display: none;
@@ -1137,10 +1143,7 @@ input[type="number"] {
     display: block;
   }
 
-  /* What the player opens lies above the messages. */
-  .rail,
-  .map.open,
-  .card {
+  .map.open {
     z-index: 1;
   }
 
