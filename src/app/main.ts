@@ -364,7 +364,9 @@ function build(from: Tile, to: Tile): boolean {
 }
 
 const input = new MapInput(canvas, view, {
-  hover(at, drag) {
+  hover(at, drag, touch) {
+    // A mouse shows its own preview and builds at once, so nothing waits for a confirmation any more.
+    if (!touch && offer) dropPreview();
     if (!at) {
       restPreview();
       return;

@@ -3,7 +3,7 @@ import type { Tile } from "../ui/tools.ts";
 
 export interface PointerTarget {
   /** Pointer over the map, or null when it left it. `drag` is the tile where the button went down. */
-  hover(at: Tile | null, drag: Tile | null): void;
+  hover(at: Tile | null, drag: Tile | null, touch: boolean): void;
   /** Button or finger released: use the tool. Returns false while the preview has to stay. */
   use(from: Tile, to: Tile, touch: boolean): boolean;
   cancel(): void;
@@ -62,7 +62,7 @@ export class MapInput {
       // A finger leaves whenever it is lifted, and the reason for a refusal has to stay readable.
       if (touch(e)) return;
       this.at = null;
-      if (!this.drag) this.target.hover(null, null);
+      if (!this.drag) this.target.hover(null, null, false);
     });
     canvas.addEventListener(
       "wheel",
@@ -104,7 +104,7 @@ export class MapInput {
 
   /** Reports the tile under the pointer again, for example after the camera moved. */
   refresh(): void {
-    if (this.at && !this.pan) this.target.hover(this.tileAt(this.at.x, this.at.y), this.drag);
+    if (this.at && !this.pan) this.target.hover(this.tileAt(this.at.x, this.at.y), this.drag, this.fingers.size > 0);
   }
 
   reset(): void {
@@ -132,7 +132,7 @@ export class MapInput {
     this.canvas.setPointerCapture(e.pointerId);
     if (e.button === 0 && !this.pan) {
       this.drag = this.tileAt(e.clientX, e.clientY);
-      this.target.hover(this.drag, this.drag);
+      this.target.hover(this.drag, this.drag, false);
     } else {
       this.drag = null;
       this.pan = { x: e.clientX, y: e.clientY };
@@ -180,7 +180,7 @@ export class MapInput {
       if (this.target.aimsAtTile()) this.tap = p;
       this.at = p;
       this.drag = this.tileAt(p.x, p.y);
-      this.target.hover(this.drag, this.drag);
+      this.target.hover(this.drag, this.drag, true);
     }
   }
 
