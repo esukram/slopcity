@@ -15,7 +15,6 @@ const [WIDTH, HEIGHT] = [576, 384];
 /** Up to four lamps for every patch of the view: the numbers of their tiles plus 1, for those whose glow reaches it. */
 export function createGlowTexture(): DataTexture {
   const t = new DataTexture(new Uint16Array(WIDTH * HEIGHT * 4), WIDTH, HEIGHT, RGBAIntegerFormat, UnsignedShortType);
-  t.internalFormat = "RGBA16UI";
   t.needsUpdate = true;
   return t;
 }
@@ -27,7 +26,7 @@ export function createGlowTexture(): DataTexture {
 export const LAMP_GLOW = /* glsl */ `
 uniform highp usampler2D tGlow;
 uniform vec4 uGlow;
-vec3 lampGlow(vec3 at, float share) {
+vec3 lampGlow(vec3 at, float share, vec3 paint) {
   if (share == 0.0) return vec3(0.0);
   uvec4 near = texelFetch(tGlow, ivec2(gl_FragCoord.xy * uGlow.z + uGlow.xy), 0);
   // Seen from afar, the glow has no bright core that would shimmer.
@@ -39,17 +38,20 @@ vec3 lampGlow(vec3 at, float share) {
     vec3 d = mat3(viewMatrix) * (vec3(vec2(cell) + lamp.xy, lamp.w * ${((STEP * 255) / 8).toFixed(4)} + ${HEAD}).xzy - at);
     float far = dot(d.xy, d.xy);
     float left = max(0.0, 1.0 - far / ${(REACH * REACH).toFixed(4)});
-    if (left == 0.0 || d.z < -0.3) continue;
+    float front = smoothstep(-0.3, 0.3, d.z + 90.0 * uPixel * uPixel);
+    if (left * front == 0.0) continue;
     // Banks of mist spread the glow and dim its core.
-    float damp = 0.05 + 0.6 * haze;
-    float core = (0.08 + 0.0032 * tight) * (1.0 - 0.4 * haze) / (1.0 + tight * far);
-    light += streetLamp(lamp.z) * (core + damp * vec3(1.0, 0.85, 0.65)) * left * left * smoothstep(-0.3, 0.3, d.z);
+    float core = (0.04 + 0.0032 * tight) * (1.0 - 0.4 * haze) / (1.0 + tight * far);
+    vec3 air = (0.035 * left + 0.5 * haze) * vec3(1.0, 0.85, 0.65);
+    // No two lamps glow quite alike.
+    light += (0.75 + 0.5 * lamp.z) * streetLamp(lamp.z) * (core + air) * left * left * front;
   }
-  return light * uGlow.w * share;
+  // Dark things keep their shape in it, but thin wires in front of a distant lamp must not break it up.
+  return light * uGlow.w * share * (0.55 + max(paint, haze + 35.0 * uPixel * uPixel));
 }`;
 
 /** The patch of the view in which a point of the map lies. */
-function place(x: number, y: number, z: number, azimuth: number): [number, number] {
+function patchAt(x: number, y: number, z: number, azimuth: number): [number, number] {
   const [c, s] = [Math.cos(azimuth), Math.sin(azimuth)];
   const [dx, dz] = [x - SIZE / 2, z - SIZE / 2];
   const up = y * Math.cos(ELEVATION) - (dx * c + dz * s) * Math.sin(ELEVATION);
@@ -60,34 +62,37 @@ function place(x: number, y: number, z: number, azimuth: number): [number, numbe
 export class LampGlow {
   private azimuth = Number.NaN;
   private version = 0;
+  private readonly gaps = new Float32Array(WIDTH * HEIGHT * 4);
 
   constructor(private readonly shared: SharedUniforms) {}
 
-  update({ azimuth, target, zoom }: CityCamera, width: number, height: number, pixelRatio: number): void {
-    const { uNight, uFlatten, uUnderground, tLamp, tGlow, uGlow } = this.shared;
-    // Comes back slowly after an overlay, while the lamps rise again.
-    const show = Math.max(0, 1 - 2 * Math.max(uFlatten.value, uUnderground.value));
+  update({ azimuth, target, zoom }: CityCamera, width: number, height: number, pixelRatio: number, show: number): void {
+    const { uNight, tLamp, tGlow, uGlow } = this.shared;
     uGlow.value.w = uNight.value > 0 ? show : 0;
     if (uGlow.value.w === 0) return;
-    const [u, v] = place(target.x, target.y, target.z, azimuth);
+    const [u, v] = patchAt(target.x, target.y, target.z, azimuth);
     const scale = FINE / zoom;
     uGlow.value.set(u - (width / 2) * scale, v - (height / 2) * scale, scale / pixelRatio, show);
     if (Math.abs(azimuth - this.azimuth) < 2e-4 && tLamp.value.version === this.version) return;
     this.azimuth = azimuth;
     this.version = tLamp.value.version;
     const lamps = bytesOf(tLamp.value);
-    const lists = (tGlow.value.image.data as Uint16Array).fill(0);
     const reach = (REACH + 0.03) * FINE;
+    const lists = (tGlow.value.image.data as Uint16Array).fill(0);
+    this.gaps.fill(reach);
     for (let t = 0; t < TILES; t++) {
       if (!lamps[t * 4]) continue;
       const [dx, dz, , level] = lamps.subarray(t * 4);
-      const [u, v] = place(xOf(t) + dx / 255, (level / 8) * STEP + HEAD, yOf(t) + dz / 255, azimuth);
+      const [u, v] = patchAt(xOf(t) + dx / 255, (level / 8) * STEP + HEAD, yOf(t) + dz / 255, azimuth);
       for (let j = Math.floor(v - reach); j <= v + reach; j++)
         for (let i = Math.floor(u - reach); i <= u + reach; i++) {
-          if (Math.hypot(clamp(u, i, i + 1) - u, clamp(v, j, j + 1) - v) > reach) continue;
+          const gap = Math.hypot(clamp(u, i, i + 1) - u, clamp(v, j, j + 1) - v);
+          // The first free place, or that of the lamp furthest away.
           const list = (i + j * WIDTH) * 4;
-          const free = lists.subarray(list, list + 4).indexOf(0);
-          if (free >= 0) lists[list + free] = t + 1;
+          const worst = [1, 2, 3].reduce((k, n) => (this.gaps[list + n] > this.gaps[k] ? list + n : k), list);
+          if (gap >= this.gaps[worst]) continue;
+          lists[worst] = t + 1;
+          this.gaps[worst] = gap;
         }
     }
     tGlow.value.needsUpdate = true;

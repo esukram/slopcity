@@ -126,7 +126,7 @@ reflectedLight.directDiffuse *= cloudShade(place.xz);`,
 #if NUM_HEMI_LIGHTS > 0
 if (uMist > 0.0) outgoingLight = mist(outgoingLight, totalEmissiveRadiance, place);
 #endif
-if (uGlow.w > 0.0) outgoingLight += lampGlow(place, ${glow}) * (1.0 - min(outgoingLight, 1.0));
+if (uGlow.w > 0.0) outgoingLight += lampGlow(place, ${glow}, diffuseColor.rgb) * (1.0 - min(outgoingLight, 1.0));
 #include <opaque_fragment>`,
     );
 }

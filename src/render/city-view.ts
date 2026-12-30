@@ -483,6 +483,7 @@ export class CityView {
 
   /** Places a lamp on every second tile of normal roads. Post, head and pool of light all follow from this. */
   private syncLamps(c: City, out: Instances): void {
+    const before = bytesOf(this.shared.tLamp.value).slice();
     const heads = bytesOf(this.shared.tLamp.value).fill(0);
     for (let t = 0; t < TILES; t++) {
       const tx = xOf(t);
@@ -508,7 +509,7 @@ export class CityView {
       const tilt = slopeTilt(slopeDirection(c.height, tx, ty));
       out.add("streetlight", { ...at, tilt, tint: WHITE, seed: order / 255, powered, abandoned: 0, occupancy: 0 });
     }
-    this.shared.tLamp.value.needsUpdate = true;
+    if (heads.some((n, i) => n !== before[i])) this.shared.tLamp.value.needsUpdate = true;
   }
 
   private syncBuildings(c: City): void {
@@ -850,7 +851,7 @@ export class CityView {
     this.animate(c, running ? dt : 0);
     this.burn(dt);
     this.fireLight.update(dt, this.fires);
-    this.lampGlow.update(this.camera, this.width, this.height, this.renderer.getPixelRatio());
+    this.lampGlow.update(this.camera, this.width, this.height, this.renderer.getPixelRatio(), show);
     this.camera.camera.getWorldDirection(this.away);
     this.particles.update(dt, running ? dt : 0, this.camera.zoom * this.renderer.getPixelRatio(), this.away);
     this.icons.update(this.camera.zoom, this.renderer.getPixelRatio());
