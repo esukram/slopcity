@@ -84,7 +84,7 @@ const land = (key: "raise" | "lower" | "level", name: string, hint: string): Too
 const tunnel = (key: "road" | "rail" | "highway", name: string): Tool => ({
   key: `tunnel-${key}`,
   name,
-  hint: "Click a straight slope. The tunnel comes out at the matching slope on the other side.",
+  hint: "Select a straight slope. The tunnel comes out at the matching slope on the other side.",
   price: dollars(COST.tunnelTile, " a tile"),
   gesture: "point",
   command: (_, at) => ({ type: "tunnel", net: key, x: at.x, y: at.y }),
@@ -93,7 +93,7 @@ const tunnel = (key: "road" | "rail" | "highway", name: string): Tool => ({
 export const QUERY: Tool = {
   key: "query",
   name: "Look around",
-  hint: "Click anything to see how it is doing and why.",
+  hint: "Select anything to see how it is doing and why.",
   price: "",
   gesture: "point",
   command: null,
@@ -195,7 +195,7 @@ export const GROUPS: readonly ToolGroup[] = [
       {
         key: "ramp",
         name: "Highway ramp",
-        hint: "Click a road tile next to a highway. Cars need at least two places with ramps: one to get on, one to get off.",
+        hint: "Select a road tile next to a highway. Cars need at least two places with ramps: one to get on, one to get off.",
         price: dollars(COST.ramp),
         gesture: "point",
         command: (_, at) => ({ type: "ramp", x: at.x, y: at.y }),
