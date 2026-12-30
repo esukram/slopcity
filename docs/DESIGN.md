@@ -330,7 +330,9 @@ Two reviewers accepted plain DOM and one preferred Preact. Plain DOM is the smal
 **Phones** (width up to 700 px or height up to 500 px) get the same elements in another place: tools at the bottom, the
 minimap folded away, panels over the whole width or, on a phone on its side, next to the map. One finger uses the tool,
 or moves the map while looking around. Two fingers always move and zoom and never build, so a second finger also takes
-back a drag that has not ended.
+back a drag that has not ended. A finger hides what it points at, so a building, tunnel or ramp is only shown at first,
+above the finger while it slides, and built after a confirmation. News appears one message at a time under the status, and waits in the newspaper while a
+banner needs that place.
 
 ### 4.9 Tests
 

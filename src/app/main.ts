@@ -183,14 +183,20 @@ const toolbar = new Toolbar(
     return pictures;
   },
   () => {
-    hovered = null;
-    clearPreview();
+    dropPreview();
     applyMode();
-    describeTool();
   },
 );
 
 const hint = el("p", { class: "hint", attrs: { role: "status" } });
+const buildOffer = button("", () => acceptOffer(), { class: "primary" });
+const offerBar = el(
+  "div",
+  { class: "offer" },
+  button("Cancel", () => dropPreview()),
+  buildOffer,
+);
+offerBar.hidden = true;
 const card = el("section", { class: "card", attrs: { "aria-label": "Details" } });
 card.hidden = true;
 const toasts = el("div", { class: "toasts", attrs: { role: "log" } });
@@ -232,6 +238,7 @@ ui.append(
   hint,
   card,
   toasts,
+  offerBar,
   founding,
   alarm.root,
   ...panels.map((p) => p.root),
@@ -263,6 +270,8 @@ function announce(s: Story): void {
     el("p", {}, s.text),
     at ? button("Go there", () => jump(at.x, at.y), { class: "quiet" }) : null,
   );
+  // On a phone it lies over the middle of the map, so a tap takes it away.
+  toast.addEventListener("click", () => isCompact() && toast.remove());
   toasts.append(toast);
   while (toasts.children.length > 3) toasts.firstElementChild?.remove();
   setTimeout(() => toast.remove(), s.urgent ? 14_000 : 9000);
@@ -274,10 +283,34 @@ function announce(s: Story): void {
 let hovered: { at: Tile; drag: Tile | null; stamp: string } | null = null;
 const stamp = () => `${session.city.revision}/${session.city.steps}`;
 
-function clearPreview(): void {
+/** Where a finger put a building that the player still has to confirm. */
+let offer: Tile | null = null;
+
+/** Takes the preview away, and an open offer with it. */
+function dropPreview(): void {
+  offer = null;
+  showOffer(null);
   hovered = null;
   view.ghost = null;
   view.setMarks({ tiles: [], refused: [] });
+  describeTool();
+}
+
+/** The pointer is gone: only what waits for a confirmation stays. */
+function restPreview(): void {
+  if (offer) preview(offer, null);
+  else dropPreview();
+}
+
+/** The offer takes the place of the hint while it can be accepted. */
+function showOffer(price: string | null): void {
+  offerBar.hidden = price === null;
+  hint.hidden = price !== null;
+  if (price !== null) setText(buildOffer, `Build: ${price}`);
+}
+
+function acceptOffer(): void {
+  if (offer && build(offer, offer)) dropPreview();
 }
 
 function describeTool(): void {
@@ -306,6 +339,7 @@ function preview(at: Tile, drag: Tile | null): void {
     view.ghost = { key: b.key, x: cmd.x + b.size / 2, y: cmd.y + b.size / 2, size: b.size, ok: plan.ok };
   hint.className = plan.ok ? "hint good" : "hint bad";
   const price = plan.cost > 0 ? money(plan.cost) : "Free";
+  showOffer(offer && plan.ok ? price : null);
   if (plan.ok && cmd?.type === "dispatch") {
     hint.textContent = tool.hint;
     return;
@@ -315,18 +349,33 @@ function preview(at: Tile, drag: Tile | null): void {
     : `${tool.name}: ${plan.reason}${plan.cost > 0 ? ` (${price})` : ""}`;
 }
 
+/** Runs the tool. Returns false when the city refused. */
+function build(from: Tile, to: Tile): boolean {
+  const cmd = commandFor(toolbar.tool, from, to);
+  if (!cmd) return true;
+  const result = session.run(cmd);
+  if (!result.ok) sound.play("error");
+  // Show what the player did in this very frame.
+  else sinceSync = Infinity;
+  // After a refusal the whole drag stays marked, because the reason belongs to it.
+  preview(to, result.ok ? null : from);
+  refreshUi();
+  return result.ok;
+}
+
 const input = new MapInput(canvas, view, {
-  hover(at, drag) {
+  hover(at, drag, touch) {
+    // A mouse shows its own preview and builds at once, so nothing waits for a confirmation any more.
+    if (!touch && offer) dropPreview();
     if (!at) {
-      clearPreview();
-      describeTool();
+      restPreview();
       return;
     }
     const same =
       hovered && hovered.at.x === at.x && hovered.at.y === at.y && hovered.drag === drag && hovered.stamp === stamp();
     if (!same) preview(at, drag);
   },
-  use(from, to) {
+  use(from, to, touch) {
     const { tool } = toolbar;
     if (tool.key === QUERY.key) {
       showCard(to);
@@ -336,22 +385,17 @@ const input = new MapInput(canvas, view, {
       askSign(to);
       return true;
     }
-    const cmd = commandFor(tool, from, to);
-    if (!cmd) return true;
-    const result = session.run(cmd);
-    if (!result.ok) sound.play("error");
-    // Show what the player did in this very frame.
-    else sinceSync = Infinity;
-    // After a refusal the whole drag stays marked, because the reason belongs to it.
-    preview(to, result.ok ? null : from);
-    refreshUi();
-    return result.ok;
+    // A finger hides what it points at, so the player sees the building before paying. A crew has no time for that.
+    if (touch && tool.gesture === "point" && !tool.key.endsWith("Crew")) {
+      offer = to;
+      preview(to, null);
+      return false;
+    }
+    return build(from, to);
   },
-  cancel() {
-    clearPreview();
-    describeTool();
-  },
+  cancel: restPreview,
   looksOnly: () => toolbar.tool.key === QUERY.key,
+  aimsAtTile: () => toolbar.tool.gesture === "point",
 });
 
 function askSign(at: Tile): void {
@@ -389,7 +433,7 @@ function refreshCard(): void {
 const crewTool = (crew: "fireCrew" | "policeCrew", name: string): Tool => ({
   key: crew,
   name,
-  hint: "Click the fire to send a crew there. It works on all marked tiles.",
+  hint: "Select the fire to send a crew there. It works on all marked tiles.",
   price: "",
   gesture: "point",
   command: (_, at) => ({ type: "dispatch", crew, x: at.x, y: at.y }),
@@ -409,6 +453,7 @@ function refreshUi(): void {
   minimap.refresh();
   refreshCard();
   alarm.refresh();
+  if (offer && !input.dragging && hovered?.stamp !== stamp()) preview(offer, null);
   founding.hidden = session.city.founded || newCity.isOpen;
   for (const p of panels) if (p.isOpen) p.refresh();
 }

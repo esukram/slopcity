@@ -299,6 +299,7 @@ export class HelpPanel extends Panel {
     const touch: [string, string][] = [
       ["Tap", "Use the tool, or look at a tile"],
       ["Drag", "Draw areas and paths with the tool"],
+      ["Tap or slide with a building", "Show it there; then confirm"],
       ["Drag while looking around", "Move the map"],
       ["Two fingers", "Move and zoom the map"],
       ["Magnifier", "Put the tool away"],
@@ -334,7 +335,7 @@ export class HelpPanel extends Panel {
       el(
         "p",
         {},
-        "Dense zones also need water: a pump at the shore, with electricity, and pipes. Click any building to see what it is missing.",
+        "Dense zones also need water: a pump at the shore, with electricity, and pipes. Select any building to see what it is missing.",
       ),
       el("dl", { class: "keys" }, ...keys.flatMap(([k, t]) => [el("dt", {}, k), el("dd", {}, t)])),
     );
