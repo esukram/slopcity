@@ -54,7 +54,7 @@ export class Pieces {
     const out = t.getNormal(new Vector3());
     const wide = Math.sqrt(t.getArea());
     const high = at.y - this.floor(at.x, at.z);
-    const chance = (wide * Math.max(0.15, 1 + 0.8 * out.dot(tips) - 0.5 * out.y)) / (0.6 + high);
+    const chance = (2 * wide * Math.max(0.15, 1 + 0.8 * out.dot(tips) - 0.5 * out.y)) / (0.6 + high);
     if (!(high > 0.03 && Math.random() < chance)) return false;
     const isSlab = heavy && Math.random() < 0.3;
     const x = Math.min(0.9 * wide, isSlab ? between(0.2, 0.42) : between(0.06, 0.15));
@@ -124,7 +124,7 @@ export class Pieces {
       const t = Math.min(1, (now - p.times[hop]) / time);
       const at = p.path[hop].clone().lerp(p.path[hop + 1], t);
       at.y += (GRAVITY / 2) * time * time * t * (1 - t);
-      at.y -= Math.max(0, (now - p.sinksAt) / 1.2) ** 2 * (2.2 * lift(p, 0) + 0.03);
+      if (now > p.sinksAt) at.y -= ((now - p.sinksAt) / 1.2) ** 2 * (2.2 * lift(p, 0) + 0.03);
       const pose = { q: turned(p, LEFT[hop] + (LEFT[hop + 1] - LEFT[hop]) * t), size: p.size };
       out.add("piece", { ...p.look, x: at.x, y: at.y, z: at.z, pose });
       if (p.isSlab && hop === 1 && now - dt < p.times[1]) particles.emit("burst", at.x, at.y, at.z, 2 * p.size.x);
