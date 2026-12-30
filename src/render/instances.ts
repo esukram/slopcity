@@ -28,10 +28,14 @@ export interface Instance {
   roll?: number;
   /** Leans the model along the ground slope: rise per unit in x and z. */
   tilt?: readonly [number, number];
-  /** How deep a rising building still stands in the ground, before scaling. */
+  /** Tips a collapsing building over: shift per unit of height in x and z. */
+  lean?: readonly [number, number];
+  /** How deep a rising or falling building stands in the ground, before scaling. */
   sunk?: number;
-  /** How much of its lot is still bare soil, 0 to 1. */
+  /** How much of its lot is bare soil, 0 to 1. From there to 2 the soil breaks up and leaves the ground free. */
   soil?: number;
+  /** How far a collapsing building is broken open, 0 to 1. */
+  broken?: number;
   tint: readonly [number, number, number];
   seed: number;
   powered: number;
@@ -110,10 +114,16 @@ export class Instances {
       e[1] += i.tilt[0] * e[0] + i.tilt[1] * e[2];
       e[9] += i.tilt[0] * e[8] + i.tilt[1] * e[10];
     }
+    if (i.lean) {
+      const e = this.m.elements;
+      e[4] += i.lean[0] * e[5];
+      e[6] += i.lean[1] * e[5];
+    }
     this.m.toArray(pool.matrix, pool.count * 16);
     const rise = (i.sunk ?? 0) + 16 * Math.floor(64 * (i.soil ?? 0));
     pool.tint.setXYZW(pool.count, i.tint[0], i.tint[1], i.tint[2], rise);
-    pool.state.setXYZW(pool.count, i.seed, i.powered, i.abandoned, i.occupancy);
+    const power = i.powered + 2 * Math.floor(64 * (i.broken ?? 0));
+    pool.state.setXYZW(pool.count, i.seed, power, i.abandoned, i.occupancy);
     pool.count++;
   }
 
