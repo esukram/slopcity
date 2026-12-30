@@ -346,7 +346,8 @@ export class CityView {
         const far = size * (near + (0.5 - near) * Math.random());
         const [dx, dz] = [far * Math.cos(angle), far * Math.sin(angle)];
         const tile = tileAt(Math.floor(x + dx), Math.floor(z + dz));
-        if (c.stream[tile] || isWet(c.height, xOf(tile), yOf(tile))) continue;
+        // A dam stands in its stream, and comes down in dust all the same.
+        if ((c.stream[tile] && !push) || isWet(c.height, xOf(tile), yOf(tile))) continue;
         this.particles.emit(push ? "burst" : "grit", x + dx, y + 0.1, z + dz, power, [dx * push, dz * push]);
       }
     }
