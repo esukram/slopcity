@@ -76,10 +76,10 @@ export function fits(
 
 /** Finds the cheapest ways from a place, in the states it `starts` with. A state is a point, a direction of travel
  * and, in bit 3, whether the ship goes astern. That is slow, and it can only change to going ahead. */
-function explore(water: Uint8Array, hull: Hull, from: Pose, starts: readonly number[]) {
+function* explore(water: Uint8Array, hull: Hull, from: Pose, starts: readonly number[]) {
   const { fine, leaves } = hull;
   const side = SIZE * fine;
-  const cost = new Float32Array(side * side * 16).fill(Infinity);
+  const cost = new Float64Array(side * side * 16).fill(Infinity);
   const last = new Int32Array(cost.length).fill(-1);
   const exits: number[] = [];
   const queue: number[][] = [];
@@ -96,7 +96,8 @@ function explore(water: Uint8Array, hull: Hull, from: Pose, starts: readonly num
   };
   for (const h of starts) reach((j0 * side + i0) * 16 + h, h & 8 ? 4 : 0, -1);
   let { range } = hull;
-  for (let d = 0; d < Math.min(range, queue.length); d++)
+  for (let d = 0; d < Math.min(range, queue.length); d++) {
+    yield;
     for (const s of queue[d] ?? []) {
       // Nobody goes astern for long.
       if (Math.floor(cost[s]) !== d || (s & 8 && d > 24)) continue;
@@ -124,6 +125,7 @@ function explore(water: Uint8Array, hull: Hull, from: Pose, starts: readonly num
         if (!inside) range = Math.min(range, 1.3 * d + 5);
       }
     }
+  }
   /** All poses on the way to a state. */
   const trace = (s: number): Pose[] => {
     const [before, k] = [last[s] >> 2, last[s] & 3];
@@ -140,11 +142,11 @@ function explore(water: Uint8Array, hull: Hull, from: Pose, starts: readonly num
 const turned = ([x, z, dx, dz]: Pose): Pose => [x, z, -dx, -dz];
 
 /** The way from a berth over the edge of the map. If that is out of reach it is a round trip, or null without room.
- * The way `inward` is one over the edge, sailed backwards. */
-export function wayFrom(water: Uint8Array, hull: Hull, berth: Pose, seed: number, inward = false): Pose[] | null {
+ * The way `inward` is one over the edge, sailed backwards. The search comes in small steps, to be spread over frames. */
+export function* wayFrom(water: Uint8Array, hull: Hull, berth: Pose, seed: number, inward = false) {
   const heading = Math.round((Math.atan2(berth[3], berth[2]) * 4) / Math.PI) & 7;
   const start = (states: number[]) => explore(water, hull, berth, states);
-  const out = start(inward ? [heading, heading ^ 4] : [heading, (heading ^ 4) + 8]);
+  const out = yield* start(inward ? [heading, heading ^ 4] : [heading, (heading ^ 4) + 8]);
   if (out.exits.length > 0) {
     const way = out.trace(out.exits[Math.floor(hash2(seed, 5, 3) * out.exits.length)]);
     const [x, z, dx, dz] = way[way.length - 1];
@@ -154,7 +156,7 @@ export function wayFrom(water: Uint8Array, hull: Hull, berth: Pose, seed: number
   }
   if (inward) return null;
   // Freighters dock with either side, boats as they were.
-  const home = start(hull.leaves ? [heading, heading ^ 4] : [heading ^ 4]);
+  const home = yield* start(hull.leaves ? [heading, heading ^ 4] : [heading ^ 4]);
   let [best, far] = [0, -1];
   for (const s of out.reached) {
     const all = home.cost[s ^ 4] + out.cost[s];

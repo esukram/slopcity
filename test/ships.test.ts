@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { Fleet, poseOf } from "../src/render/fleet.ts";
-import { BOAT, FREIGHTER, fits, type Hull, openWater, type Pose, wayFrom } from "../src/render/seaways.ts";
+import { Fleet } from "../src/render/fleet.ts";
+import { BOAT, FREIGHTER, fits, type Hull, openWater, type Pose, wayFrom as search } from "../src/render/seaways.ts";
 import type { City } from "../src/sim/city.ts";
 import { hashCity } from "../src/sim/save.ts";
 import { flatCity, line, must } from "./helpers.ts";
@@ -10,6 +10,15 @@ const lake = (x0: number, y0: number, x1: number, y1: number): City =>
   flatCity(8, (x, y) => 8 - Math.max(0, Math.min(4, x - x0, x1 - x, y - y0, y1 - y)));
 
 const START: Pose = [50.5, 50.5, 1, 0];
+
+/** Runs a search to its end. */
+function wayFrom(...args: Parameters<typeof search>): Pose[] | null {
+  const steps = search(...args);
+  for (;;) {
+    const { done, value } = steps.next();
+    if (done) return value;
+  }
+}
 
 function expectClear(c: City, hull: Hull, way: Pose[] | null): void {
   expect(way).not.toBeNull();
@@ -85,7 +94,7 @@ test("a freighter sails, docks where it was and never touches the city", () => {
   for (const t of ship.own) water[t] ||= 1;
   for (let t = 0; t < 300 && ship.way; t += 0.1) {
     const last = ship.pose;
-    expect(fits(water, { ...ship.hull, length: 2.3, width: 0.3 }, ...poseOf(ship))).toBe(true);
+    expect(fits(water, { ...ship.hull, length: 2.3, width: 0.3 }, ...ship.pose)).toBe(true);
     fleet.advance(c, 0.1);
     expect(Math.hypot(ship.pose[0] - last[0], ship.pose[1] - last[1])).toBeLessThan(0.07);
   }
@@ -109,9 +118,15 @@ test("a ship halts and vanishes when its way is closed or its port is gone or da
 
   const dark = sailing();
   dark.c.buildings[1]!.powered = false;
+  const [ship] = dark.fleet.ships;
+  dark.fleet.advance(dark.c, 0.1);
+  const { pose, shown } = ship;
+  // In a pause it stays as it is.
+  dark.fleet.advance(dark.c, 0, 5);
+  expect([ship.pose, ship.shown]).toEqual([pose, shown]);
   pass(dark.fleet, dark.c);
   for (let t = 0; t < 200; t += 0.1) dark.fleet.advance(dark.c, 0.1);
-  expect(dark.fleet.ships[0].way).toBeNull();
+  expect([ship.way, ship.plan]).toEqual([null, null]);
 
   const gone = sailing();
   must(gone.c, { type: "bulldoze", ax: 54, ay: 63, bx: 54, by: 63 });

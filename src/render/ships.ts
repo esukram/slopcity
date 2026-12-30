@@ -39,7 +39,6 @@ export class Ships {
   private readonly place = new BufferAttribute(new Float32Array(MOST * PAIRS * 6), 3);
   private readonly foam = new BufferAttribute(new Float32Array(MOST * PAIRS * 8), 4);
   private time = 0;
-  private ready = false;
 
   constructor(shared: SharedUniforms) {
     const material = forShips(createBuildingMaterial(shared));
@@ -67,8 +66,8 @@ export class Ships {
   /** Moves the ships on by `dt` seconds, unless the game is paused, and draws them. */
   update(c: City, dt: number, running: boolean, particles: Particles): void {
     // The first picture is for the shaders. See the constructor.
-    if (!this.ready) {
-      this.ready = true;
+    if (this.time === 0) {
+      this.time = 1;
       return;
     }
     this.fleet.advance(c, running ? dt : 0, dt);
@@ -109,8 +108,9 @@ export class Ships {
       occupancy: s.shown,
     });
     const [px, pz] = [x - 1.02 * dx, z - 1.02 * dz];
-    // None near the edge of the map, where it would stay behind over nothing.
-    if (!isFreighter || !s.way || s.shown < 1 || Math.min(px, pz, SIZE - px, SIZE - pz) < 2) return;
+    if (!isFreighter || !s.way || s.shown < 1) return;
+    // Less and less towards the edge of the map, where it would stay behind over nothing.
+    if (Math.random() > Math.min(px, pz, SIZE - px, SIZE - pz) / 3) return;
     if (Math.floor(4 * this.time) > Math.floor(4 * (this.time - dt)))
       particles.emit("smoke", px, WATER_Y + 0.78, pz, 0.3 + 0.2 * go);
   }

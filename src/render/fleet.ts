@@ -54,7 +54,9 @@ export function poseOf(s: Ship): Pose {
 /** Slow near every stop. A freighter takes long to gather speed. */
 function paceOf(s: Ship): number {
   const left = Math.min(s.at + reachOf(s), Math.abs(s.at - s.cusp) + reachOf(s), s.way!.length + reachOf(s) - s.at);
-  return Math.min(CRUISE[s.kind], Math.sqrt(((s.kind ? 0.05 : 0.008) * Math.max(0, left)) / s.hull.fine) + 0.04);
+  // Nobody backs a boat out of its berth at full speed.
+  const most = s.kind && s.at < s.cusp ? 0.25 : CRUISE[s.kind];
+  return Math.min(most, Math.sqrt(((s.kind ? 0.05 : 0.008) * Math.max(0, left)) / s.hull.fine) + 0.04);
 }
 
 /** Where its wake begins. */
@@ -78,9 +80,12 @@ export class Fleet {
   private water: Uint8Array = new Uint8Array();
   private revision = -1;
   private trips = 0;
+  /** The one search for a way that is going on. */
+  private search: { ship: Ship; steps: ReturnType<typeof wayFrom> } | null = null;
 
   clear(): void {
     this.ships = [];
+    this.search = null;
     this.revision = -1;
   }
 
@@ -95,13 +100,15 @@ export class Fleet {
     const before = this.water;
     this.water = openWater(c);
     if (this.water.every((room, t) => room === before[t])) return;
+    this.search = null;
     for (const s of this.ships) {
       s.plan = null;
+      if (!s.way) continue;
       // Only what is new can close a way.
       const [old, now] = [before, this.water].map((water) => openFor(s, water));
       const isClosed = (p: Pose, i: number) =>
         i > s.at && i % 4 === 0 && fits(old, s.hull, ...p) && !fits(now, s.hull, ...p);
-      s.lost ||= s.way?.some(isClosed) ?? false;
+      s.lost ||= s.way.some(isClosed);
     }
   }
 
@@ -136,12 +143,13 @@ export class Fleet {
     }
   }
 
-  /** Moves everything on by `dt` seconds, 0 in a pause. Ships appear and vanish with their port all the same, in `fade`. */
+  /** Moves everything on by `dt` seconds, 0 in a pause. Ships at a berth appear and vanish all the same, in `fade`. */
   advance(c: City, dt: number, fade = dt): void {
     const isGone = (s: Ship) => c.buildings[s.home.id] !== s.home;
     for (const s of this.ships) {
       s.lost ||= isGone(s) || (s.way !== null && !s.home.powered);
-      s.shown = clamp(s.shown + (s.lost ? -fade / 1.5 : fade), 0, 1);
+      const past = s.way ? dt : fade;
+      s.shown = clamp(s.shown + (s.lost ? -past / 1.5 : past), 0, 1);
       if (s.lost && s.shown === 0) Object.assign(s, { lost: false, way: null, pose: s.berth, speed: 0, wait: 30 });
       if (s.way) {
         s.speed += ((s.lost ? 0 : paceOf(s)) - s.speed) * Math.min(1, 3 * dt);
@@ -151,33 +159,47 @@ export class Fleet {
         const rest = (s.kind ? 60 : 22) * (1 + hash2(this.trips, s.kind, 1));
         Object.assign(s, { way: null, speed: 0, wait: isHere(s) ? rest : 0.4 * rest });
       }
+      if (!s.home.powered) s.plan = null;
       s.wait -= dt;
-      if (s.wait < 0 && s.own.length && s.home.powered && !s.lost) this.start(s);
+      if (s.wait < 0 && s.plan) this.leave(s, s.plan);
     }
+    if (dt > 0) this.look();
     this.ships = this.ships.filter((s) => s.shown > 0 || !isGone(s));
   }
 
-  private start(s: Ship): void {
-    s.wait = 8;
+  /** Looks for a way for one ship at a time and in small steps, so that no frame comes late. */
+  private look(): void {
+    if (!this.search) {
+      const ship = this.ships.find((s) => s.wait < 0 && s.own.length && !s.way && !s.plan && !s.lost && s.home.powered);
+      if (!ship) return;
+      const from = isHere(ship) ? ship.pose : ship.berth;
+      this.search = { ship, steps: wayFrom(openFor(ship, this.water), ship.hull, from, this.trips++, !isHere(ship)) };
+    }
+    const { ship, steps } = this.search;
+    const { done, value } = steps.next();
+    if (!done) return;
+    this.search = null;
+    ship.plan = value;
+    // If the way in is closed, a ship is just there one day.
+    if (!value) Object.assign(ship, { wait: 60, lost: !isHere(ship) });
+  }
+
+  /** Lets a ship go, unless its way comes near that of another one. Then it waits. */
+  private leave(s: Ship, way: Pose[]): void {
+    s.wait = 4;
     const out = this.ships.filter((o) => o.way);
     if (out.length >= MOST || out.filter((o) => o.home === s.home).length >= MOST_OF_ONE) return;
-    const back = !isHere(s);
-    const seed = s.plan ? 0 : this.trips++;
-    const way = s.plan ?? wayFrom(openFor(s, this.water), s.hull, back ? s.berth : s.pose, seed, back);
-    // If the way in is closed, a ship is just there one day.
-    if (!way) Object.assign(s, { wait: 60, lost: back });
-    // It waits as long as its way comes near that of another one.
+    // Boats also keep out of the way of a freighter that waits, or it might wait forever.
+    const first = s.kind ? this.ships.filter((o) => !o.kind && o.plan) : [];
     const isNear = (o: Ship) => {
       const room = 0.5 * (s.hull.length + o.hull.length) + 0.5;
       const rest = (o.way ?? o.plan!).filter((_, i) => i % 5 === 0 && (!o.way || i > o.at - 5));
-      return way?.some((p, i) => i % 5 === 0 && rest.some((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < room));
+      return way.some((p, i) => i % 5 === 0 && rest.some((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < room));
     };
-    s.plan = way;
-    // Boats also keep out of the way of a freighter that waits, or it might wait forever.
-    const first = s.kind ? this.ships.filter((o) => !o.kind && o.plan) : [];
-    if (!way || [...out, ...first].some(isNear)) return;
+    if ([...out, ...first].some(isNear)) return;
     const ahead = way.findIndex(isAhead);
     const cusp = ahead > 1 ? ahead - 1 : -reachOf(s);
-    Object.assign(s, { way, cusp, plan: null, at: -reachOf(s), seed: back ? hash2(this.trips, 0, 4) : s.seed });
+    const seed = isHere(s) ? s.seed : hash2(this.trips, 0, 4);
+    Object.assign(s, { way, cusp, seed, plan: null, at: -reachOf(s) });
   }
 }
