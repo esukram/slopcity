@@ -922,6 +922,8 @@ input[type="number"] {
   /* Below the banner, however long its text is. :where keeps the rules for smaller windows stronger. */
   .card:where(:has(~ :is(.founding, .alarm):not([hidden]))) {
     top: 184px;
+    max-height: calc(100dvh - 184px - var(--gap));
+    overflow-y: auto;
   }
 }
 
@@ -961,6 +963,7 @@ input[type="number"] {
 
   .card:where(:has(~ :is(.founding, .alarm):not([hidden]))) {
     top: 272px;
+    max-height: calc(100dvh - 272px - var(--gap));
   }
 
   /* Next to the tools. */
