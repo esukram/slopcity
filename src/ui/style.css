@@ -918,6 +918,11 @@ input[type="number"] {
   .strip {
     gap: 14px;
   }
+
+  /* Below the banner, however long its text is. :where keeps the rules for smaller windows stronger. */
+  .card:where(:has(~ :is(.founding, .alarm):not([hidden]))) {
+    top: 184px;
+  }
 }
 
 /* Small windows show one message at a time, under the status, and only while no banner needs that place. */
@@ -952,6 +957,10 @@ input[type="number"] {
   .founding,
   .alarm {
     top: 156px;
+  }
+
+  .card:where(:has(~ :is(.founding, .alarm):not([hidden]))) {
+    top: 272px;
   }
 
   /* Next to the tools. */
