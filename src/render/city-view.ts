@@ -151,6 +151,8 @@ export class CityView {
   private overlay: OverlayKey = "none";
   private power: PowerSurvey | null = null;
   private underground = false;
+  /** Strength of the cloud shadows without regard to mist. */
+  private clouds = 0;
   /** The land or its streams have changed since the last mist. */
   private newLand = true;
   private width = 1;
@@ -823,9 +825,9 @@ export class CityView {
       paintMist(u.tMist.value, c.height, c.stream);
       this.newLand = false;
     }
-    // Clouds stay through dusk, while the sun is still strong. In the morning they come when the mist goes.
-    const sky = (1 - u.uNight.value ** 3) * Math.max(0, 1 - 2.2 * mist);
-    u.uClouds.value = mist > 0.5 ? 0 : u.uClouds.value + ((plan ? 0 : sky) - u.uClouds.value) * ease;
+    // Clouds stay through dusk, while the sun is still strong. In the morning they show when the mist goes.
+    this.clouds += ((plan ? 0 : 1 - u.uNight.value ** 3) - this.clouds) * ease;
+    u.uClouds.value = this.clouds * (plan ? 1 : Math.max(0, 1 - 2.2 * mist));
     const surface = u.uUnderground.value < 0.5;
     this.buildings.group.visible = surface;
     this.works.group.visible = surface;
