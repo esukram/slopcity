@@ -62,7 +62,7 @@ export function createUniforms(): SharedUniforms {
     tMist: { value: createMistTexture() },
     tLamp: { value: tileTexture() },
     tGlow: { value: createGlowTexture() },
-    uGlow: { value: new Vector4() },
+    uGlow: { value: new Vector4(0, 0, 0, 0) },
     uSky: { value: new Color(0x9fc4dd) },
     uTornado: { value: new Vector2(-1, -1) },
   };

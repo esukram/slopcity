@@ -280,7 +280,7 @@ if (style == ${Facade.tiles}) {
     // A little of it falls on the wall around the pane, most of it below. It ends before the next window begins.
     vec2 off = max(max(box.xz - f, f - box.yw), 0.0) / vec2(box.x, f.y < box.z ? box.z : 1.0 - box.w);
     float spill = max(0.0, 1.0 - length(off));
-    glow += uNight * (0.8 - 0.6 * f.y) * lamp * diffuseColor.rgb * (1.0 - mask) * mix(spill * spill, 0.25, far);
+    glow += uNight * (0.95 - 0.9 * f.y) * lamp * diffuseColor.rgb * (1.0 - mask) * mix(spill * spill, 0.25, far);
   }
 }
 float grey = dot(diffuseColor.rgb, vec3(0.33));

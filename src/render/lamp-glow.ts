@@ -38,7 +38,7 @@ vec3 lampGlow(vec3 at, float share, vec3 paint) {
     vec3 d = mat3(viewMatrix) * (vec3(vec2(cell) + lamp.xy, lamp.w * ${((STEP * 255) / 8).toFixed(4)} + ${HEAD}).xzy - at);
     float far = dot(d.xy, d.xy);
     float left = max(0.0, 1.0 - far / ${(REACH * REACH).toFixed(4)});
-    float front = smoothstep(-0.3, 0.3, d.z + 90.0 * uPixel * uPixel);
+    float front = smoothstep(-0.15, 0.25, d.z + 90.0 * uPixel * uPixel);
     if (left * front == 0.0) continue;
     // Banks of mist spread the glow and dim its core.
     float core = (0.04 + 0.0032 * tight) * (1.0 - 0.4 * haze) / (1.0 + tight * far);
@@ -79,20 +79,20 @@ export class LampGlow {
     const lamps = bytesOf(tLamp.value);
     const reach = (REACH + 0.03) * FINE;
     const lists = (tGlow.value.image.data as Uint16Array).fill(0);
-    this.gaps.fill(reach);
+    const gaps = this.gaps.fill(reach * reach);
     for (let t = 0; t < TILES; t++) {
       if (!lamps[t * 4]) continue;
       const [dx, dz, , level] = lamps.subarray(t * 4);
       const [u, v] = patchAt(xOf(t) + dx / 255, (level / 8) * STEP + HEAD, yOf(t) + dz / 255, azimuth);
       for (let j = Math.floor(v - reach); j <= v + reach; j++)
         for (let i = Math.floor(u - reach); i <= u + reach; i++) {
-          const gap = Math.hypot(clamp(u, i, i + 1) - u, clamp(v, j, j + 1) - v);
+          const gap = (clamp(u, i, i + 1) - u) ** 2 + (clamp(v, j, j + 1) - v) ** 2;
           // The first free place, or that of the lamp furthest away.
-          const list = (i + j * WIDTH) * 4;
-          const worst = [1, 2, 3].reduce((k, n) => (this.gaps[list + n] > this.gaps[k] ? list + n : k), list);
-          if (gap >= this.gaps[worst]) continue;
+          let worst = (i + j * WIDTH) * 4;
+          for (let k = worst + 1, end = worst + 4; k < end; k++) if (gaps[k] > gaps[worst]) worst = k;
+          if (gap >= gaps[worst]) continue;
           lists[worst] = t + 1;
-          this.gaps[worst] = gap;
+          gaps[worst] = gap;
         }
     }
     tGlow.value.needsUpdate = true;
