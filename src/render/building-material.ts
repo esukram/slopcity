@@ -276,10 +276,12 @@ if (style == ${Facade.tiles}) {
   lamp *= mix(room, 1.0, far) * mix(vec3(1.1, 0.88, 0.58), vec3(1.0), uNight);
   lamp *= on * (0.5 + 0.5 * fract(own * 31.7));
   glow = lamp * mask;
-  // At night a little of it falls on the wall around the pane. It ends before the next window begins.
-  vec2 off = max(max(box.xz - f, f - box.yw), 0.0) / vec2(box.x, f.y < box.z ? box.z : 1.0 - box.w);
-  float spill = max(0.0, 1.0 - length(off));
-  glow += uNight * 0.5 * lamp * diffuseColor.rgb * (1.0 - mask) * mix(spill * spill, 0.25, far);
+  if (uNight > 0.0) {
+    // A little of it falls on the wall around the pane. It ends before the next window begins.
+    vec2 off = max(max(box.xz - f, f - box.yw), 0.0) / vec2(box.x, f.y < box.z ? box.z : 1.0 - box.w);
+    float spill = max(0.0, 1.0 - length(off));
+    glow += uNight * 0.5 * lamp * diffuseColor.rgb * (1.0 - mask) * mix(spill * spill, 0.25, far);
+  }
 }
 float grey = dot(diffuseColor.rgb, vec3(0.33));
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(grey * 0.75, grey * 0.68, grey * 0.58), vState.z * 0.75);

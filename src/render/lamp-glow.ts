@@ -21,15 +21,15 @@ export function createGlowTexture(): DataTexture {
 }
 
 /**
- * `lampGlow` gives the light that street lamps scatter into the air between a point of the map and the viewer.
+ * `lampGlow` gives the light that street lamps scatter into the air between a point of the map and the viewer, or a share.
  * It belongs to the surface behind it, so it fades softly in front of whatever stands in it, and nothing cuts it.
  */
 export const LAMP_GLOW = /* glsl */ `
 uniform highp usampler2D tGlow;
 uniform vec4 uGlow;
-vec3 lampGlow(vec3 at) {
-  vec2 spot = gl_FragCoord.xy * uGlow.z + uGlow.xy;
-  uvec4 near = texelFetch(tGlow, ivec2(spot), 0);
+vec3 lampGlow(vec3 at, float share) {
+  if (share == 0.0) return vec3(0.0);
+  uvec4 near = texelFetch(tGlow, ivec2(gl_FragCoord.xy * uGlow.z + uGlow.xy), 0);
   // Seen from afar, the glow has no bright core that would shimmer.
   float tight = 140.0 / (1.0 + 800.0 * uPixel * uPixel);
   vec3 light = vec3(0.0);
@@ -40,12 +40,12 @@ vec3 lampGlow(vec3 at) {
     float far = dot(d.xy, d.xy);
     float left = max(0.0, 1.0 - far / ${(REACH * REACH).toFixed(4)});
     if (left == 0.0 || d.z < -0.3) continue;
-    // Damp air drifts through the glow. Banks of mist spread it and dim its core.
-    float damp = 0.1 * texture2D(tClouds, spot * vec2(0.012, 0.02) - uWind * vec2(0.011, 0.004)).r + 0.6 * haze;
+    // Banks of mist spread the glow and dim its core.
+    float damp = 0.05 + 0.6 * haze;
     float core = (0.08 + 0.0032 * tight) * (1.0 - 0.4 * haze) / (1.0 + tight * far);
     light += streetLamp(lamp.z) * (core + damp * vec3(1.0, 0.85, 0.65)) * left * left * smoothstep(-0.3, 0.3, d.z);
   }
-  return light * uGlow.w;
+  return light * uGlow.w * share;
 }`;
 
 /** The patch of the view in which a point of the map lies. */

@@ -102,10 +102,7 @@ vec3 mist(vec3 light, vec3 glow, vec3 at) {
 }
 #endif`.replaceAll("LEVEL", ((STEP * 255) / 8).toFixed(4));
 
-/**
- * Lets cloud shadows and the light of fires fall on a Lambert material. The sky still lights the shade.
- * `glow` is the share of the glow of street lamps that shows in front of it.
- */
+/** Lets cloud shadows, fires and a share of the `glow` of lamps reach a Lambert material. The sky still lights the shade. */
 export function underClouds(shader: WebGLProgramParametersWithUniforms, shared: SharedUniforms, glow = "1.0"): void {
   Object.assign(shader.uniforms, shared);
   shader.fragmentShader = shader.fragmentShader
@@ -129,8 +126,7 @@ reflectedLight.directDiffuse *= cloudShade(place.xz);`,
 #if NUM_HEMI_LIGHTS > 0
 if (uMist > 0.0) outgoingLight = mist(outgoingLight, totalEmissiveRadiance, place);
 #endif
-float glowing = ${glow};
-if (uGlow.w * glowing > 0.0) outgoingLight += glowing * lampGlow(place) * (1.0 - min(outgoingLight, 1.0));
+if (uGlow.w > 0.0) outgoingLight += lampGlow(place, ${glow}) * (1.0 - min(outgoingLight, 1.0));
 #include <opaque_fragment>`,
     );
 }
