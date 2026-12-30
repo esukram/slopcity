@@ -11,7 +11,6 @@ import {
   buildingAt,
   type City,
   centreOf,
-  footprintOf,
   HIGHWAY,
   kindOf,
   LINE,
@@ -312,20 +311,21 @@ export class CityView {
       const up = (1 - 1.6 * left ** 3 + 0.6 * left ** 2) * (1 - down);
       // A tower at the edge of the map would show below it, so it goes less deep and starts a little squeezed.
       const depth = y + 0.7 + 0.7 * (Math.min(x, z, SIZE - x, SIZE - z) - size / 2);
-      // The storeys of a collapsing one are crushed on the way.
-      const sunk = MathUtils.clamp(reach * (1 - up - (heavy ? 0.25 * down : 0)), 0, depth);
+      // The storeys of a collapsing one are crushed on the way. What the player has placed is too broad for that.
+      const frail = heavy && grown;
+      const sunk = MathUtils.clamp(reach * (1 - up - (frail ? 0.25 * down : 0)), 0, depth);
       const tall = up + sunk / reach;
       // It leaves bare soil, which breaks up in the end.
       const clear = MathUtils.clamp((past - 0.55) / 0.45, 0, 1);
       const soil = Math.max(grown ? 1 - Math.min(1, up) ** 4 : 0, 1 - (1 - down) ** 4) + clear;
-      // A collapsing one shudders, goes dark and leans over. What the player has placed is too broad to lean.
-      const tip = heavy && past > 0 ? (grown ? 0.14 * down : 0) + 0.012 * Math.sin(now * 50) * (1 - down) : 0;
+      // It also shudders, goes dark and tips over.
+      const tip = heavy && past > 0 ? (frail ? 0.26 * past : 0) + 0.012 * Math.sin(now * 50) * (1 - down) : 0;
       const lean = [tip * Math.cos(instance.seed * 40), tip * Math.sin(instance.seed * 40)] as const;
       const powered = instance.powered * (heavy ? Math.max(0, 1 - 4 * past) : 1);
       // The lot ends up a hair lower, below that of whatever is built there next.
       const lot = y - 0.02 * past;
       if (past < 1) this.fresh.add(key, { ...instance, y: lot, sunk: sunk / tall, tall, soil, lean, powered });
-      if (past > 0 && plinth) this.fresh.add("plinth", { ...instance, y, turn: 0 });
+      if (fall !== STAYS && past < 1 && plinth) this.fresh.add("plinth", { ...instance, y, turn: 0 });
       for (const { it, height, least } of tops) it.y = y + Math.max(least, height * tall - sunk);
       if (grown && t < 1 && past < 1) {
         const site = `site:${size}`;
@@ -336,11 +336,11 @@ export class CityView {
       // A little dust at the foot, or as much as comes down. Many at once share the slots.
       const before = descent(Math.max(0, now - dt - fall.at) / fall.time, heavy);
       const most = Math.min(size * (heavy ? 12 + 12 * size : 20), 900 / this.risers.length);
-      let puffs = (down - before) * most + (past > 0 && before === 0 ? 3 * size : 0);
+      let puffs = (down - before + (past > 0 && before === 0 ? 0.15 : 0)) * most;
       if (t > 0 && t < 0.6 && past === 0) puffs = dt * size * Math.min(16 / time, 400 / this.risers.length);
       const near = past > 0 ? 0.1 : 0.3;
-      const push = past > 0 ? (heavy ? 4 : 2.4) / Math.sqrt(size) : 0;
-      const power = past > 0 ? (heavy ? 1 : 0.55) * Math.sqrt(size) : 1;
+      const push = past > 0 ? (heavy ? 3.6 : 2.4) / Math.sqrt(size) : 0;
+      const power = past > 0 ? (heavy ? 0.8 : 0.5) * size ** 0.7 : 1;
       for (let i = Math.random(); i < puffs; i++) {
         const angle = Math.random() * 2 * Math.PI;
         const far = size * (near + (0.5 - near) * Math.random());
@@ -361,15 +361,17 @@ export class CityView {
     this.risers = this.risers.filter((r) => r.fall && now < endOf(r));
     // Only the shock itself. What burns down later goes at once.
     const quake = c.emergency?.kind === "earthquake" && c.emergency.tick < 3 ? c.emergency : null;
-    let first: { x: number; z: number } | null = quake && { x: quake.x, z: quake.y };
+    let first: { x: number; y: number } | null = null;
     for (const [b, r] of this.standing) {
-      if (c.buildings[b.id] === b) continue;
-      const { x, z, seed } = r.instance;
-      first ??= { x, z };
-      // Never in lockstep: they follow the shock of an earthquake, or the first one that goes.
-      const far = Math.hypot(x - first.x, z - first.z);
-      const wait = quake ? far / 18 + 0.35 * seed : far > 0 ? Math.min(0.4, 0.04 * far) + 0.15 * seed : 0;
+      // One that makes way for a larger site is gone at once, or it would show between the storeys of the scaffold.
+      if (c.buildings[b.id] === b || c.building[tileAt(b.x, b.y)]) continue;
       const heavy = c.rubble[tileAt(b.x, b.y)] === 1;
+      const { x, z, seed } = r.instance;
+      first ??= { x, y: z };
+      // Never in lockstep: they follow the shock of an earthquake, or the first one that goes.
+      const shock = heavy ? quake : null;
+      const far = Math.hypot(x - (shock ?? first).x, z - (shock ?? first).y);
+      const wait = shock ? far / 18 + 0.2 * seed : far > 0 ? Math.min(0.4, 0.04 * far) + 0.15 * seed : 0;
       const time = heavy ? 0.9 + 0.25 * r.size : 0.6 + 0.1 * r.size;
       this.risers.push({ ...r, fall: { at: now + wait, time, heavy } });
     }
@@ -922,7 +924,8 @@ export class CityView {
   /** For roads, trees and the like. Falling buildings raise their own. */
   dust(x: number, y: number): void {
     const c = this.city;
-    if (!c || [...this.standing.keys()].some((b) => [...footprintOf(b)].includes(tileAt(x, y)))) return;
+    const under = (b: Building) => Math.min(x - b.x, y - b.y) >= 0 && Math.max(x - b.x, y - b.y) < kindOf(b).size;
+    if (!c || [...this.standing.keys()].some(under)) return;
     const h = surfaceHeight(c.height, x + 0.5, y + 0.5) * STEP;
     for (let i = 0; i < 10; i++) this.particles.emit("dust", x + Math.random(), h + 0.05, y + Math.random(), 1.6);
   }

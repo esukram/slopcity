@@ -52,14 +52,29 @@ float gone = max(soil - 1.0, 0.0);
 soil = min(soil, 1.0);
 if (normal.y < 0.99 || abs(position.y - 0.031) > 0.008) {
   transformed.y -= depth;
-  gone = 0.0;
+  // A collapsing one tips over: the side it leans to goes down first. A negative value breaks its walls open.
+  vec2 lean = instanceMatrix[1].xz;
+  transformed.y -= dot(lean, (mat3(instanceMatrix) * vec3(position.x, 0.0, position.z)).xz);
+  gone = -min(1.0, 5.0 * max(0.0, length(lean) - 0.02));
   // A flat roof or deck passes the ground in a single frame, so it looks like the soil around it by then.
   soil *= normal.y > 0.99 ? 1.0 - clamp(transformed.y / min(0.15, depth + 1e-4), 0.0, 1.0) : 0.0;
 }
 #ifdef USE_COLOR
 vGone = gone;
 vColor.rgb = mix(vColor.rgb, vec3(${new Color(C.soil).toArray().join()}), soil);
+#else
+// Soil that breaks up casts no shadow on the ground below it.
+transformed.y -= step(0.001, gone);
 #endif`;
+
+/** Bare soil breaks up into clods, and holes grow in the walls of a collapsing building. */
+const BREAK = /* glsl */ `
+if (vGone > 0.7 * vnoise(vLocal.xz * 5.0) + 0.3 * vnoise(vLocal.xz * 27.0)) discard;
+if (vGone < 0.0) {
+  vec2 at = (vLocal.xz + vLocal.y * vec2(1.3, -0.9)) * 3.5 + vState.x * 50.0;
+  float hole = 0.65 * vnoise(at) + 0.35 * vnoise(at * 3.1);
+  diffuseColor.rgb *= 1.0 - 0.85 * smoothstep(0.06, -0.04, hole + 0.55 * vGone);
+}`;
 
 /** Depth pass for the shadows of the same models, so that the shadow of a tree sways with it. */
 export function createBuildingShadow(shared: SharedUniforms, rising = false): MeshDepthMaterial {
@@ -164,7 +179,7 @@ float evening(float seed, float late) {
       .replace(
         "#include <color_fragment>",
         /* glsl */ `#include <color_fragment>
-${rising ? "if (vGone > 0.6 * vnoise(vLocal.xz * 5.0) + 0.4 * hash12(gl_FragCoord.xy)) discard;" : ""}
+${rising ? BREAK : ""}
 diffuseColor.rgb *= mix(vec3(1.0), vTint, vWall.w);
 vec3 glow = vec3(0.0);
 int style = int(vWall.z + 0.5);

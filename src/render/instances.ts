@@ -28,7 +28,7 @@ export interface Instance {
   roll?: number;
   /** Leans the model along the ground slope: rise per unit in x and z. */
   tilt?: readonly [number, number];
-  /** Pushes the top sideways: shift per unit of height in x and z. The foot stays where it is. */
+  /** Tips a collapsing building over: shift per unit of height in x and z. */
   lean?: readonly [number, number];
   /** How deep a rising or falling building stands in the ground, before scaling. */
   sunk?: number;
