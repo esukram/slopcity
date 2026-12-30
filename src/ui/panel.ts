@@ -3,9 +3,10 @@ import { type IconName, icon } from "./icons.ts";
 
 /**
  * A window. `build` creates the content once, `refresh` updates it a few times per second while
- * the panel is open.
+ * the panel is open. Only one panel is open at a time.
  */
 export abstract class Panel {
+  private static current: Panel | null = null;
   readonly root: HTMLElement;
   protected readonly body = el("div", { class: "panel-body" });
   private built = false;
@@ -32,17 +33,19 @@ export abstract class Panel {
   }
 
   open(): void {
+    if (Panel.current !== this) Panel.current?.close();
+    Panel.current = this;
     if (!this.built) {
       this.build();
       this.built = true;
     }
     this.root.hidden = false;
-    raise(this.root);
     this.refresh();
     this.onToggle(true);
   }
 
   close(): void {
+    if (Panel.current === this) Panel.current = null;
     this.root.hidden = true;
     this.onToggle(false);
   }
@@ -67,13 +70,7 @@ export abstract class Panel {
   }
 }
 
-let top = 20;
-function raise(node: HTMLElement): void {
-  node.style.zIndex = String(++top);
-}
-
 function makeDraggable(node: HTMLElement, handle: HTMLElement): void {
-  node.addEventListener("pointerdown", () => raise(node));
   handle.addEventListener("pointerdown", (down) => {
     if (isCompact() || (down.target as HTMLElement).closest("button")) return;
     const box = node.getBoundingClientRect();

@@ -77,10 +77,15 @@ export function slider(
     attrs: { type: "range", min: String(o.min), max: String(o.max), step: String(o.step ?? 1), "aria-label": label },
   });
   input.value = String(o.value);
-  const show = () => `${input.value}${o.unit ?? ""}`;
-  const value = el("output", {}, show());
+  const value = el("output");
+  const show = () => {
+    value.textContent = `${input.value}${o.unit ?? ""}`;
+    // Not every browser can style the part before the knob, so the stylesheet draws it.
+    input.style.setProperty("--fill", `${((Number(input.value) - o.min) / (o.max - o.min)) * 100}%`);
+  };
+  show();
   input.addEventListener("input", () => {
-    value.textContent = show();
+    show();
     change(Number(input.value));
   });
   return {
@@ -88,7 +93,7 @@ export function slider(
     set(v) {
       if (document.activeElement === input && input.matches(":active")) return;
       input.value = String(v);
-      value.textContent = show();
+      show();
     },
   };
 }

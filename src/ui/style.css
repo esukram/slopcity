@@ -11,6 +11,7 @@
   --quiet: #556472;
   --kerb: #c9d2d6;
   --pale: #e2eaf4;
+  --off: #7d8b97;
   --lamp: #f2b233;
   --signal: #c8402f;
   --grass: #33803f;
@@ -178,7 +179,7 @@ button.plain .icon {
   height: 20px;
   margin: 0;
   border-radius: 10px;
-  background: #7d8b97;
+  background: var(--off);
   appearance: none;
   /* The colour is the state, so high contrast modes must keep it. */
   forced-color-adjust: none;
@@ -220,8 +221,42 @@ button.plain .icon {
   outline-offset: 2px;
 }
 
+/* A long switch: full is on, empty is off. The clear border only makes it easier to hit. */
 input[type="range"] {
-  accent-color: var(--enamel);
+  --track: 14px;
+  --knob: 10px;
+  width: 100%;
+  height: calc(var(--track) + 8px);
+  margin: 0;
+  padding: 0 2px;
+  border: solid transparent;
+  border-width: 4px 0;
+  border-radius: 7px / 11px;
+  background:
+    linear-gradient(var(--enamel), var(--enamel)) 0 / var(--fill) 100% no-repeat padding-box,
+    var(--off) padding-box;
+  appearance: none;
+  forced-color-adjust: none;
+  cursor: pointer;
+}
+
+/* Browsers drop a rule with a selector they do not know, so each has its own. */
+input[type="range"]::-webkit-slider-thumb {
+  width: var(--knob);
+  height: var(--knob);
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: none;
+  appearance: none;
+}
+
+input[type="range"]::-moz-range-thumb {
+  width: var(--knob);
+  height: var(--knob);
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
 }
 
 input[type="text"],
@@ -766,6 +801,7 @@ input[type="number"] {
 /* Panels */
 .panel {
   position: absolute;
+  z-index: 20;
   top: var(--panel-top);
   right: 252px;
   display: flex;
@@ -1344,8 +1380,11 @@ input[type="number"] {
     padding-block: 10px;
   }
 
-  .slider input {
-    height: 28px;
+  input[type="range"] {
+    --track: 20px;
+    --knob: 14px;
+    padding-inline: 3px;
+    border-radius: 10px / 14px;
   }
 
   /* Safari on phones zooms into fields with smaller text. */

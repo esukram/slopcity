@@ -327,7 +327,7 @@ police crews.
 Plain TypeScript and DOM. One `Panel` base with `build()` and `refresh()`; open panels refresh 4 times
 per second. A tool rail with flyouts, a top bar with date, funds, population and demand, a minimap that doubles
 as the overlay selector, and a query card that says *why* ("No power", "No free jobs within reach").
-The minimap folds down to a row of icons (key M) and the browser remembers it. An active overlay keeps its list and legend.
+Only one panel is open at a time. The minimap folds down to a row of icons (key M) and the browser remembers it. An active overlay keeps its list and legend.
 
 Two reviewers accepted plain DOM and one preferred Preact. Plain DOM is the smaller commitment; the
 `Panel` contract keeps a later switch local to `ui/`.
