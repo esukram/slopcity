@@ -181,6 +181,10 @@ depth buffer, one directional light with a PCF shadow map, hemisphere fill light
 - **Morning mist** gathers from 4:30 over water and low ground and is gone by 9:00. It is no layer of its own: every lit
   material mixes it in by the height above the ground, in closed form. Its banks are looked up where the view crosses a
   smooth layer above the land, so they pass in front of walls. Overlays hide it, and clouds wait until it thins.
+- **Glow of street lamps:** every lit material adds the light that lamps scatter into the air in front of it, so the glow
+  fades softly on walls, trees and slopes and needs no draw call. A small texture lists, for every patch of the view,
+  the lamps whose glow reaches it. It is redrawn only when lamps change or the camera turns. Mist widens the glow. From
+  far away only the ground, poles and wires show it. Lit windows spill a little light on the wall around them, in the window shader.
 - **Map edge:** the terrain is cut open to show soil layers and the water body, like a model on a table.
 - **Underground view:** terrain becomes a dark contour sheet, buildings become ghost footprints, roads stay
   as faint lines for orientation. Pipes and tunnels are coloured by state (supplied, dry, overloaded). Stations carry their monthly passengers, trains run where

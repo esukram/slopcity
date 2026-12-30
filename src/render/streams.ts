@@ -5,7 +5,6 @@ import { highest, isWet, surfaceHeight } from "../sim/terrain.ts";
 import { underClouds } from "./clouds.ts";
 import { STEP, WATER_Y } from "./constants.ts";
 import { WATER_LIGHT } from "./glsl.ts";
-import type { TileTextures } from "./tile-textures.ts";
 import type { SharedUniforms } from "./uniforms.ts";
 
 /** Points per tile along a river. */
@@ -168,8 +167,8 @@ export class Streams {
   private shownHeight = new Uint8Array(0);
   private shownStream = new Uint8Array(0);
 
-  constructor(shared: SharedUniforms, tiles: TileTextures) {
-    this.mesh = new Mesh(new BufferGeometry(), createStreamMaterial(shared, tiles));
+  constructor(shared: SharedUniforms) {
+    this.mesh = new Mesh(new BufferGeometry(), createStreamMaterial(shared));
     this.mesh.receiveShadow = true;
     this.mesh.frustumCulled = false;
     // Let the last ripples fade over the sea (order 1) before the flood layer.
@@ -300,7 +299,7 @@ export class Streams {
   }
 }
 
-function createStreamMaterial(shared: SharedUniforms, tiles: TileTextures): MeshLambertMaterial {
+function createStreamMaterial(shared: SharedUniforms): MeshLambertMaterial {
   const material = new MeshLambertMaterial({
     transparent: true,
     depthWrite: false,
@@ -310,7 +309,6 @@ function createStreamMaterial(shared: SharedUniforms, tiles: TileTextures): Mesh
   });
   material.onBeforeCompile = (shader) => {
     underClouds(shader, shared);
-    shader.uniforms.tLamp = { value: tiles.lamp };
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
