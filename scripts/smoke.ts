@@ -229,6 +229,37 @@ try {
   await finger.move(230, 400);
   await finger.end();
   check((await drawn()).roads > pinched.roads, "one finger draws a road");
+
+  // A building follows above a sliding finger, but a tap means the tile under it. Both ask before they build.
+  await page.evaluate(() => {
+    document.querySelector<HTMLButtonElement>('.rail-button[aria-label="Parks and leisure"]')?.click();
+    document.querySelector<HTMLButtonElement>(".flyout .tool")?.click();
+  });
+  const ghost = () =>
+    page.evaluate(() => {
+      const { view } = window.slopCity;
+      return view.ghost && view.project(view.ghost.x, view.ghost.y);
+    });
+  const parks = () => page.evaluate(() => window.slopCity.session.city.building.filter((b) => b > 0).length);
+  const built = await parks();
+  const aiming = await page.touchscreen.touchStart(150, 480);
+  const under = await ghost();
+  await aiming.move(200, 480);
+  const above = await ghost();
+  await aiming.end();
+  const waiting = await parks();
+  await page.waitForFunction(() => document.querySelector<HTMLElement>(".offer .primary")?.offsetParent, PATIENCE);
+  await page.tap(".offer .primary");
+  // The browser sends the click a moment after the tap.
+  await page.waitForFunction(
+    (n) => window.slopCity.session.city.building.filter((b) => b > 0).length > n,
+    { timeout: 5000 },
+    built,
+  );
+  check(waiting === built, "a building waits for the confirmation");
+  const near = (y: number | undefined, wanted: number) => y !== undefined && Math.abs(y - wanted) < 25;
+  check(near(under?.y, 480), `a building starts under the finger (${under?.y.toFixed(0)})`);
+  check(near(above?.y, 416), `a sliding finger aims above itself (${above?.y.toFixed(0)})`);
   check(problems.length === 0, `no errors in the console ${problems.join("; ")}`);
 } finally {
   await browser.close();
