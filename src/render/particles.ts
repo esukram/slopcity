@@ -249,6 +249,7 @@ void main() {
    */
   update(dt: number, plumeDt: number, pixelsPerUnit: number, away: Vector3): void {
     this.scale.value = pixelsPerUnit;
+    const drag = Math.exp(-2.6 * dt);
     let plumes = 0;
     let live = 0;
     for (let i = 0; i < MAX; i++) {
@@ -261,7 +262,7 @@ void main() {
       this.order[live++] = i;
       if (plume && step > 0) this.blow(i, step);
       const burst = this.kind[i] === "burst";
-      if (burst) for (const k of [0, 2]) this.speed[i * 3 + k] *= Math.exp(-2.6 * step);
+      if (burst) for (let k = 0; k < 3; k += 2) this.speed[i * 3 + k] *= drag;
       for (let k = 0; k < 3; k++) this.position[i * 3 + k] += this.speed[i * 3 + k] * step;
       this.shape[i * 3] = Math.max(0.02, this.shape[i * 3] + this.grow[i] * step);
       this.shape[i * 3 + 2] = t;

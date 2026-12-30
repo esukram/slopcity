@@ -11,6 +11,7 @@ import {
   buildingAt,
   type City,
   centreOf,
+  footprint,
   HIGHWAY,
   kindOf,
   LINE,
@@ -69,7 +70,7 @@ interface Riser {
   /** How far it has to rise. */
   reach: number;
   /** What sits on it: a rotor, or a fire with its badge. `least` is the lowest height at which it still shows. */
-  tops: { it: { y: number }; height: number; least: number }[];
+  tops: { it: { x: number; y: number; z: number }; height: number; least: number }[];
   /** Once it has left the city. `heavy` ones collapse, the others make way for the player. */
   fall?: { at: number; time: number; heavy: boolean };
 }
@@ -279,8 +280,8 @@ export class CityView {
     this.streams.update(c.height, c.stream);
     this.syncNetworks(c);
     this.power = surveyPower(c);
-    this.syncGround();
     this.syncBuildings(c);
+    this.syncGround();
     if (withTrees) this.trees.update(c, this.streams.stones);
     this.maps.loadRoad = c.loadRoad;
     this.maps.loadRail = c.loadRail;
@@ -296,7 +297,10 @@ export class CityView {
     this.idle = idle;
     const now = this.shared.uTime.value;
     // Finished buildings want their smoke and warnings, and in a pause no other sync would come.
-    if (!idle && this.risers.every((r) => now >= endOf(r))) this.syncBuildings(c);
+    if (!idle && this.risers.every((r) => now >= endOf(r))) {
+      this.syncBuildings(c);
+      this.syncGround();
+    }
     this.fresh.begin();
     for (const { key, instance, size, grown, plinth, born, time, reach, tops, fall = STAYS } of this.risers) {
       const { x, z } = instance;
@@ -311,22 +315,26 @@ export class CityView {
       const up = (1 - 1.6 * left ** 3 + 0.6 * left ** 2) * (1 - down);
       // A tower at the edge of the map would show below it, so it goes less deep and starts a little squeezed.
       const depth = y + 0.7 + 0.7 * (Math.min(x, z, SIZE - x, SIZE - z) - size / 2);
-      // The storeys of a collapsing one are crushed on the way. What the player has placed is too broad for that.
-      const frail = heavy && grown;
-      const sunk = MathUtils.clamp(reach * (1 - up - (frail ? 0.25 * down : 0)), 0, depth);
+      // The storeys of a collapsing one are crushed on the way, and it tips over. Broad ones hardly do.
+      const frail = heavy ? Math.min(1, reach / size) : 0;
+      const sunk = MathUtils.clamp(reach * (1 - up - 0.25 * frail * down), 0, depth);
       const tall = up + sunk / reach;
       // It leaves bare soil, which breaks up in the end.
       const clear = MathUtils.clamp((past - 0.55) / 0.45, 0, 1);
       const soil = Math.max(grown ? 1 - Math.min(1, up) ** 4 : 0, 1 - (1 - down) ** 4) + clear;
-      // It also shudders, goes dark and tips over.
-      const tip = heavy && past > 0 ? (frail ? 0.26 * past : 0) + 0.012 * Math.sin(now * 50) * (1 - down) : 0;
+      // It also shudders and goes dark.
+      const tip = heavy && past > 0 ? 0.26 * frail * past + 0.012 * Math.sin(now * 50) * (1 - down) : 0;
       const lean = [tip * Math.cos(instance.seed * 40), tip * Math.sin(instance.seed * 40)] as const;
       const powered = instance.powered * (heavy ? Math.max(0, 1 - 4 * past) : 1);
       // The lot ends up a hair lower, below that of whatever is built there next.
       const lot = y - 0.02 * past;
       if (past < 1) this.fresh.add(key, { ...instance, y: lot, sunk: sunk / tall, tall, soil, lean, powered });
       if (fall !== STAYS && past < 1 && plinth) this.fresh.add("plinth", { ...instance, y, turn: 0 });
-      for (const { it, height, least } of tops) it.y = y + Math.max(least, height * tall - sunk);
+      for (const { it, height, least } of tops) {
+        it.y = y + Math.max(least, height * tall - sunk);
+        if (past > 0) [it.x, it.z] = [x + lean[0] * (it.y - y), z + lean[1] * (it.y - y)];
+        if (down === 1) it.y -= 9;
+      }
       if (grown && t < 1 && past < 1) {
         const site = `site:${size}`;
         // It sinks fast at first, so that a low roof is soon free. A hair lower, or its soil would fight with the new lot.
@@ -338,13 +346,14 @@ export class CityView {
       const most = Math.min(size * (heavy ? 12 + 12 * size : 20), 900 / this.risers.length);
       let puffs = (down - before + (past > 0 && before === 0 ? 0.15 : 0)) * most;
       if (t > 0 && t < 0.6 && past === 0) puffs = dt * size * Math.min(16 / time, 400 / this.risers.length);
-      const near = past > 0 ? 0.1 : 0.3;
       const push = past > 0 ? (heavy ? 3.6 : 2.4) / Math.sqrt(size) : 0;
-      const power = past > 0 ? (heavy ? 0.8 : 0.5) * size ** 0.7 : 1;
+      const power = past > 0 ? (heavy ? 0.8 : 0.6) * size ** 0.7 : 1;
       for (let i = Math.random(); i < puffs; i++) {
         const angle = Math.random() * 2 * Math.PI;
-        const far = size * (near + (0.5 - near) * Math.random());
-        const [dx, dz] = [far * Math.cos(angle), far * Math.sin(angle)];
+        const far = size * (0.3 + 0.2 * Math.random());
+        // Around a rising one, and from all over the lot of a falling one.
+        const any = () => size * (Math.random() - 0.5);
+        const [dx, dz] = push ? [any(), any()] : [far * Math.cos(angle), far * Math.sin(angle)];
         const tile = tileAt(Math.floor(x + dx), Math.floor(z + dz));
         // A dam stands in its stream, and comes down in dust all the same.
         if ((c.stream[tile] && !push) || isWet(c.height, xOf(tile), yOf(tile))) continue;
@@ -358,20 +367,23 @@ export class CityView {
   /** Lets the buildings fall that have left the city since the last sync. */
   private fell(c: City): void {
     const now = this.shared.uTime.value;
-    this.risers = this.risers.filter((r) => r.fall && now < endOf(r));
+    // One that makes way for a new site is gone at once, or it would show between the storeys of the scaffold.
+    const free = ({ instance: { x, z }, size }: Riser) =>
+      ![...footprint(x - size / 2, z - size / 2, size)].some((t) => c.building[t]);
+    this.risers = this.risers.filter((r) => r.fall && now < endOf(r) && free(r));
     // Only the shock itself. What burns down later goes at once.
     const quake = c.emergency?.kind === "earthquake" && c.emergency.tick < 3 ? c.emergency : null;
     let first: { x: number; y: number } | null = null;
     for (const [b, r] of this.standing) {
-      // One that makes way for a larger site is gone at once, or it would show between the storeys of the scaffold.
-      if (c.buildings[b.id] === b || c.building[tileAt(b.x, b.y)]) continue;
+      if (c.buildings[b.id] === b || !free(r)) continue;
       const heavy = c.rubble[tileAt(b.x, b.y)] === 1;
-      const { x, z, seed } = r.instance;
+      const { x, z } = r.instance;
+      const vary = hash2(b.x, b.y, 9);
       first ??= { x, y: z };
       // Never in lockstep: they follow the shock of an earthquake, or the first one that goes.
       const shock = heavy ? quake : null;
       const far = Math.hypot(x - (shock ?? first).x, z - (shock ?? first).y);
-      const wait = shock ? far / 18 + 0.2 * seed : far > 0 ? Math.min(0.4, 0.04 * far) + 0.15 * seed : 0;
+      const wait = shock ? far / 18 + 0.2 * vary : far > 0 ? Math.min(0.3, 0.04 * far) + 0.2 * vary : 0;
       const time = heavy ? 0.9 + 0.25 * r.size : 0.6 + 0.1 * r.size;
       this.risers.push({ ...r, fall: { at: now + wait, time, heavy } });
     }
@@ -413,13 +425,17 @@ export class CityView {
     if (!c) return;
     const net = bytesOf(this.tiles.net);
     const info = bytesOf(this.tiles.ground);
+    // A turbine has no lot to hide its rubble until the dust does.
+    const now = this.shared.uTime.value;
+    const early = this.risers.filter((r) => r.key.startsWith("wind") && r.fall && now < r.fall.at + 0.6 * r.fall.time);
+    const bare = new Set(early.map((r) => tileAt(Math.floor(r.instance.x), Math.floor(r.instance.z))));
     for (let t = 0; t < TILES; t++) {
       const bridge = (c.surface[t] & BRIDGE) !== 0;
       net[t * 4] = bridge ? 0 : this.maps.road[t];
       net[t * 4 + 1] = bridge ? 0 : this.maps.rail[t];
       net[t * 4 + 3] = this.maps.highway[t];
       let flags = 0;
-      if (c.rubble[t]) flags |= GroundFlag.rubble;
+      if (c.rubble[t] && !bare.has(t)) flags |= GroundFlag.rubble;
       if (c.building[t]) flags |= GroundFlag.built;
       if (bridge) flags |= GroundFlag.bridge;
       if (c.water[t] !== 2) flags |= GroundFlag.pipeDry;

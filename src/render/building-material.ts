@@ -1,4 +1,4 @@
-import { Color, DoubleSide, MeshDepthMaterial, MeshLambertMaterial } from "three";
+import { Color, DoubleSide, FrontSide, MeshDepthMaterial, MeshLambertMaterial } from "three";
 import { Facade } from "../models/kit.ts";
 import { C } from "../models/palette.ts";
 import { underClouds } from "./clouds.ts";
@@ -50,12 +50,12 @@ float depth = mod(iTint.w, 16.0);
 float soil = floor(iTint.w / 16.0) / 64.0;
 float gone = max(soil - 1.0, 0.0);
 soil = min(soil, 1.0);
-if (normal.y < 0.99 || abs(position.y - 0.031) > 0.008) {
+if (normal.y < 0.99 || abs(position.y - 0.031) > 0.008 || int(wall.z + 0.5) == ${Facade.pool}) {
   transformed.y -= depth;
-  // A collapsing one tips over: the side it leans to goes down first. A negative value breaks its walls open.
+  // A collapsing one tips over: the side it leans to goes down first. A negative value breaks it open.
   vec2 lean = instanceMatrix[1].xz;
   transformed.y -= dot(lean, (mat3(instanceMatrix) * vec3(position.x, 0.0, position.z)).xz);
-  gone = -min(1.0, 5.0 * max(0.0, length(lean) - 0.02));
+  gone = -min(1.0, 6.0 * max(0.0, length(lean) - 0.02));
   // A flat roof or deck passes the ground in a single frame, so it looks like the soil around it by then.
   soil *= normal.y > 0.99 ? 1.0 - clamp(transformed.y / min(0.15, depth + 1e-4), 0.0, 1.0) : 0.0;
 }
@@ -67,13 +67,14 @@ vColor.rgb = mix(vColor.rgb, vec3(${new Color(C.soil).toArray().join()}), soil);
 transformed.y -= step(0.001, gone);
 #endif`;
 
-/** Bare soil breaks up into clods, and holes grow in the walls of a collapsing building. */
+/** Bare soil breaks up into clods. A collapsing building loses chunks with bright edges, and is dark and hollow inside. */
 const BREAK = /* glsl */ `
-if (vGone > 0.7 * vnoise(vLocal.xz * 5.0) + 0.3 * vnoise(vLocal.xz * 27.0)) discard;
+if (vGone > 0.7 * vnoise(vLocal.xz * 5.0) + 0.3 * vnoise(vLocal.xz * 27.0) || (vGone >= 0.0 && !gl_FrontFacing)) discard;
 if (vGone < 0.0) {
   vec2 at = (vLocal.xz + vLocal.y * vec2(1.3, -0.9)) * 3.5 + vState.x * 50.0;
-  float hole = 0.65 * vnoise(at) + 0.35 * vnoise(at * 3.1);
-  diffuseColor.rgb *= 1.0 - 0.85 * smoothstep(0.06, -0.04, hole + 0.55 * vGone);
+  float left = 0.65 * vnoise(at) + 0.35 * vnoise(at * 3.1) + 0.5 * vGone;
+  if (left < 0.0) discard;
+  diffuseColor.rgb = gl_FrontFacing ? mix(vec3(0.36, 0.32, 0.27), diffuseColor.rgb, smoothstep(0.0, 0.05, left)) : vec3(0.035);
 }`;
 
 /** Depth pass for the shadows of the same models, so that the shadow of a tree sways with it. */
@@ -104,7 +105,7 @@ export function createBuildingShadow(shared: SharedUniforms, rising = false): Me
  * `rising` is for the few buildings that rise or fall, so that all others are spared the work.
  */
 export function createBuildingMaterial(shared: SharedUniforms, standing = false, rising = false): MeshLambertMaterial {
-  const material = new MeshLambertMaterial({ vertexColors: true });
+  const material = new MeshLambertMaterial({ vertexColors: true, side: rising ? DoubleSide : FrontSide });
   // Open-bottomed roofs, canopies and tree branches can cast a shadow from either face.
   material.shadowSide = DoubleSide;
   material.onBeforeCompile = (shader) => {
@@ -179,7 +180,6 @@ float evening(float seed, float late) {
       .replace(
         "#include <color_fragment>",
         /* glsl */ `#include <color_fragment>
-${rising ? BREAK : ""}
 diffuseColor.rgb *= mix(vec3(1.0), vTint, vWall.w);
 vec3 glow = vec3(0.0);
 int style = int(vWall.z + 0.5);
@@ -277,7 +277,7 @@ if (style == ${Facade.tiles}) {
 }
 float grey = dot(diffuseColor.rgb, vec3(0.33));
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(grey * 0.75, grey * 0.68, grey * 0.58), vState.z * 0.75);
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(grey * 0.55 + 0.12), uFlatten * 0.85);`,
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(grey * 0.55 + 0.12), uFlatten * 0.85);${rising ? BREAK : ""}`,
       )
       .replace(
         "#include <emissivemap_fragment>",
