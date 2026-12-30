@@ -71,6 +71,21 @@ export function setText(node: HTMLElement, text: string): void {
   if (node.textContent !== text) node.textContent = text;
 }
 
+/**
+ * Makes `nodes` the children of `parent`. Children that stay are moved only if the order requires it, and the one
+ * with the focus never moves, because it would lose the focus.
+ */
+export function arrange(parent: HTMLElement, nodes: readonly HTMLElement[]): void {
+  for (const child of [...parent.children]) if (!nodes.includes(child as HTMLElement)) child.remove();
+  const focused = nodes.find((n) => n.parentNode === parent && n.contains(document.activeElement));
+  let next: HTMLElement | null = null;
+  for (const node of nodes.toReversed()) {
+    const inPlace = node.parentNode === parent && node.nextSibling === next;
+    if (node !== focused && !inPlace) parent.insertBefore(node, next);
+    next = node;
+  }
+}
+
 const whole = new Intl.NumberFormat("en", { maximumFractionDigits: 0 });
 export const count = (n: number): string => whole.format(Math.round(n));
 export const money = (n: number): string => `${n < 0 ? "−" : ""}$${whole.format(Math.abs(Math.round(n)))}`;

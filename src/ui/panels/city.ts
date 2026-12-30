@@ -2,7 +2,7 @@ import type { Session } from "../../app/session.ts";
 import * as storage from "../../app/storage.ts";
 import { type City, type CityOptions, createCity, type Difficulty, type DisasterKind } from "../../sim/city.ts";
 import { generateLand, type LandOptions } from "../../sim/generator.ts";
-import { button, count, el, iconButton, section, switchRow } from "../dom.ts";
+import { arrange, button, count, el, iconButton, section, setText, switchRow } from "../dom.ts";
 import { type IconName, icon } from "../icons.ts";
 import { Panel } from "../panel.ts";
 import { rate } from "../rate.ts";
@@ -145,10 +145,24 @@ const DISASTERS: Record<DisasterKind, string> = {
   monster: "Giant crab",
 };
 
+interface SlotRow {
+  name: string;
+  node: HTMLElement;
+  open: HTMLElement;
+  remove: HTMLElement;
+}
+
 /** Saving, loading, files and settings. */
 export class CityPanel extends Panel {
   private readonly slots = el("ul", { class: "rows slots" });
   private readonly status = el("p", { class: "note", attrs: { role: "status" } });
+  /** The text of the status line. Like the list, it changes on the page only while no button is pressed. */
+  private message = "";
+  private saves: storage.SaveInfo[] = [];
+  /** What the list shows. */
+  private shown = this.saves;
+  /** By the id of the save, because names can repeat. */
+  private rows = new Map<string, SlotRow>();
 
   constructor(
     private readonly session: Session,
@@ -244,10 +258,9 @@ export class CityPanel extends Panel {
     this.rebuild();
     void this.listSlots();
     void storage.keepStorage().then((kept) => {
-      if (!this.status.textContent)
-        this.status.textContent = kept
-          ? ""
-          : "This browser may delete saves when space runs low. Save important cities to a file.";
+      if (kept || this.message) return;
+      this.message = "This browser may delete saves when space runs low. Save important cities to a file.";
+      this.refresh();
     });
   }
 
@@ -260,40 +273,58 @@ export class CityPanel extends Panel {
   private async attempt(work: () => Promise<void>, done: string): Promise<void> {
     try {
       await work();
-      this.status.textContent = done;
+      this.message = done;
     } catch (e) {
-      this.status.textContent = e instanceof Error ? e.message : "That did not work";
+      this.message = e instanceof Error ? e.message : "That did not work";
     }
+    this.refresh();
   }
 
   private async listSlots(): Promise<void> {
-    const saves = await storage.list().catch(() => []);
-    this.slots.replaceChildren(
-      ...saves.map((s) => {
-        const automatic = storage.isAutosave(s.id);
-        return el(
-          "li",
-          {},
-          el(
-            "span",
-            {},
-            el("strong", {}, s.name),
-            el("small", {}, `${s.year}, ${count(s.people)} people`),
-            automatic && el("small", { class: "automatic" }, "Saved automatically"),
-          ),
-          button("Open", () => void this.attempt(async () => this.actions.open(await storage.load(s.id)), "")),
-          iconButton(
-            "bin",
-            `Delete ${s.name}${automatic ? ", saved automatically" : ""}`,
-            () => {
-              if (confirm(`Delete the saved city ${s.name}?`)) void storage.remove(s.id).then(() => this.listSlots());
-            },
-            { class: "plain" },
-          ),
-        );
+    this.saves = await storage.list().catch(() => []);
+    this.refresh();
+  }
+
+  override refresh(): void {
+    if (this.pressed) return;
+    setText(this.status, this.message);
+    if (this.saves === this.shown) return;
+    this.shown = this.saves;
+    const old = this.rows;
+    this.rows = new Map(
+      this.saves.map((s) => {
+        const known = old.get(s.id);
+        return [s.id, known?.name === s.name ? known : this.row(s)];
       }),
     );
-    if (saves.length === 0) this.slots.replaceChildren(el("li", {}, "No saved cities yet."));
+    const nodes = this.saves.map((s) => {
+      const { node, open, remove } = this.rows.get(s.id)!;
+      const info = el(
+        "span",
+        {},
+        el("strong", {}, s.name),
+        el("small", {}, `${s.year}, ${count(s.people)} people`),
+        storage.isAutosave(s.id) && el("small", { class: "automatic" }, "Saved automatically"),
+      );
+      arrange(node, [info, open, remove]);
+      return node;
+    });
+    if (nodes.length === 0) nodes.push(el("li", {}, "No saved cities yet."));
+    this.keepFocus(() => arrange(this.slots, nodes));
+  }
+
+  private row({ id, name }: storage.SaveInfo): SlotRow {
+    const open = () => void this.attempt(async () => this.actions.open(await storage.load(id)), "");
+    const remove = () => {
+      if (confirm(`Delete the saved city ${name}?`)) void storage.remove(id).then(() => this.listSlots());
+    };
+    const label = `Delete ${name}${storage.isAutosave(id) ? ", saved automatically" : ""}`;
+    return {
+      name,
+      node: el("li"),
+      open: button("Open", open),
+      remove: iconButton("bin", label, remove, { class: "plain" }),
+    };
   }
 }
 

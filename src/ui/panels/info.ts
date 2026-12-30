@@ -3,7 +3,7 @@ import type { OverlayKey } from "../../render/overlays.ts";
 import { type Yearly, yearOf } from "../../sim/city.ts";
 import { ORDINANCES, type Ordinance, ordinanceCost } from "../../sim/ordinances.ts";
 import { type Advice, advise } from "../advisors.ts";
-import { button, count, el, money, percent, setText, switchBox } from "../dom.ts";
+import { arrange, button, count, el, money, percent, setText, switchBox } from "../dom.ts";
 import type { Newsroom, Story } from "../news.ts";
 import { Panel } from "../panel.ts";
 
@@ -53,9 +53,18 @@ export class OrdinancePanel extends Panel {
 /** How much an advisor worries. The colour beside the word is in the stylesheet. */
 const LEVELS: Record<Advice["level"], string> = { 0: "Fine", 1: "Watch", 2: "Urgent" };
 
+interface AdviceCard {
+  node: HTMLElement;
+  header: HTMLElement;
+  level: HTMLElement;
+  text: HTMLElement;
+  show: HTMLElement;
+  overlay?: OverlayKey;
+}
+
 export class AdvisorPanel extends Panel {
-  private shown = "";
-  private texts: HTMLElement[] = [];
+  /** By the name of the advisor. */
+  private readonly cards = new Map<string, AdviceCard>();
   constructor(
     private readonly session: Session,
     private readonly showOverlay: (key: OverlayKey) => void,
@@ -63,47 +72,47 @@ export class AdvisorPanel extends Panel {
     super("Advisors", "people");
   }
 
-  protected build(): void {
-    this.shown = "";
-  }
+  protected build(): void {}
 
   override refresh(): void {
+    if (this.pressed) return;
     const advice = advise(this.session.city);
-    // Figures in the text change all the time. Replacing a button between press and release loses the click.
-    const key = JSON.stringify(advice.map((a) => [a.who, a.level, a.overlay]));
-    if (key !== this.shown) {
-      this.shown = key;
-      this.layOut(advice);
-    }
-    advice.forEach((a, i) => {
-      setText(this.texts[i], a.text);
-    });
+    this.keepFocus(() =>
+      arrange(
+        this.body,
+        advice.map((a) => this.update(a)),
+      ),
+    );
   }
 
-  private layOut(advice: readonly Advice[]): void {
-    this.texts = advice.map(() => el("p"));
-    this.body.replaceChildren(
-      ...advice.map((a, i) => {
-        const { overlay } = a;
-        return el(
-          "article",
-          { class: `advice level-${a.level}` },
-          el(
-            "header",
-            {},
-            el("h3", {}, a.who, el("small", {}, a.role)),
-            el("span", { class: "level" }, LEVELS[a.level]),
-          ),
-          this.texts[i],
-          overlay ? button("Show on the map", () => this.showOverlay(overlay), { class: "quiet" }) : null,
-        );
-      }),
-    );
+  private update(a: Advice): HTMLElement {
+    const card = this.cards.get(a.who) ?? this.create(a);
+    card.overlay = a.overlay;
+    card.node.className = `advice level-${a.level}`;
+    setText(card.level, LEVELS[a.level]);
+    setText(card.text, a.text);
+    arrange(card.node, [card.header, card.text, ...(a.overlay ? [card.show] : [])]);
+    return card.node;
+  }
+
+  private create({ who, role }: Advice): AdviceCard {
+    const level = el("span", { class: "level" });
+    const show = () => card.overlay && this.showOverlay(card.overlay);
+    const card: AdviceCard = {
+      node: el("article"),
+      header: el("header", {}, el("h3", {}, who, el("small", {}, role)), level),
+      level,
+      text: el("p"),
+      show: button("Show on the map", show, { class: "quiet" }),
+    };
+    this.cards.set(who, card);
+    return card;
   }
 }
 
 export class NewsPanel extends Panel {
   private shown: Story | undefined;
+  private articles = new Map<Story, HTMLElement>();
   constructor(
     private readonly session: Session,
     private readonly newsroom: Newsroom,
@@ -122,26 +131,27 @@ export class NewsPanel extends Panel {
 
   override refresh(): void {
     const { stories } = this.newsroom;
-    if (stories[0] === this.shown && this.body.hasChildNodes()) return;
+    if (this.pressed || (stories[0] === this.shown && this.body.hasChildNodes())) return;
     this.shown = stories[0];
-    const c = this.session.city;
-    const masthead = el("p", { class: "masthead" }, `${c.name} Courier`);
-    if (stories.length === 0) {
-      this.body.replaceChildren(masthead, el("p", {}, "Nothing has happened yet. The editor is sharpening pencils."));
-      return;
-    }
-    this.body.replaceChildren(
-      masthead,
-      ...stories.slice(0, 14).map((s, i) => {
-        const { at } = s;
-        return el(
-          "article",
-          { class: i === 0 ? "story lead" : "story" },
-          el("h3", {}, s.headline),
-          el("p", {}, s.text),
-          el("footer", {}, s.date, at ? button("Go there", () => this.jump(at.x, at.y), { class: "quiet" }) : null),
-        );
-      }),
+    const old = this.articles;
+    this.articles = new Map(stories.slice(0, 14).map((s) => [s, old.get(s) ?? this.print(s)]));
+    const articles = [...this.articles.values()];
+    articles.forEach((node, i) => {
+      node.classList.toggle("lead", i === 0);
+    });
+    if (articles.length === 0)
+      articles.push(el("p", {}, "Nothing has happened yet. The editor is sharpening pencils."));
+    const masthead = el("p", { class: "masthead" }, `${this.session.city.name} Courier`);
+    this.keepFocus(() => arrange(this.body, [masthead, ...articles]));
+  }
+
+  private print({ headline, text, date, at }: Story): HTMLElement {
+    return el(
+      "article",
+      { class: "story" },
+      el("h3", {}, headline),
+      el("p", {}, text),
+      el("footer", {}, date, at ? button("Go there", () => this.jump(at.x, at.y), { class: "quiet" }) : null),
     );
   }
 }
