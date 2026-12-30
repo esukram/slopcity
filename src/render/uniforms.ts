@@ -1,5 +1,6 @@
 import { Color, type DataTexture, type IUniform, Vector2, Vector4 } from "three";
 import { createCloudTexture } from "./clouds.ts";
+import { CREW_MAP } from "./crew-light.ts";
 import { createFireTexture } from "./fire-light.ts";
 import { createGlowTexture } from "./lamp-glow.ts";
 import { createMistTexture, tileTexture } from "./tile-textures.ts";
@@ -30,6 +31,9 @@ export interface SharedUniforms {
   /** Strength of the light of fires. 0 while nothing burns. */
   uFire: IUniform<number>;
   tFire: IUniform<DataTexture>;
+  /** Strength of the light of beacons. 0 while no crew is out. */
+  uCrew: IUniform<number>;
+  tCrew: IUniform<DataTexture>;
   /** Strength of the morning mist, 0 to 1. 0 for most of the day. */
   uMist: IUniform<number>;
   tMist: IUniform<DataTexture>;
@@ -61,6 +65,8 @@ export function createUniforms(): SharedUniforms {
     tClouds: { value: createCloudTexture() },
     uFire: { value: 0 },
     tFire: { value: createFireTexture() },
+    uCrew: { value: 0 },
+    tCrew: { value: createFireTexture(CREW_MAP, CREW_MAP) },
     uMist: { value: 0 },
     tMist: { value: createMistTexture() },
     tLamp: { value: tileTexture() },

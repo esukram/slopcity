@@ -2,6 +2,7 @@ import { DataTexture, LinearFilter, type WebGLProgramParametersWithUniforms as P
 import { VSIZE } from "../sim/grid.ts";
 import { hash2 } from "../sim/rng.ts";
 import { ELEVATION, STEP } from "./constants.ts";
+import { CREW_LIGHT } from "./crew-light.ts";
 import { FIRE_LIGHT } from "./fire-light.ts";
 import { STREET_LAMP } from "./glsl.ts";
 import { LAMP_GLOW } from "./lamp-glow.ts";
@@ -69,7 +70,7 @@ vec3 cloudShade(vec2 at) {
  * `mist` lays the morning mist between a point of the map and the viewer.
  * Its density falls evenly from the ground to its top, so the depth along the view is the square of the rest of the way.
  */
-const MIST = /* glsl */ `${WET}
+const MIST = /* glsl */ `${WET}${CREW_LIGHT}
 uniform sampler2D tMist;
 uniform float uMist;
 /** How thick the banks are along the view, 0 to 1. */
@@ -107,7 +108,7 @@ vec3 mist(vec3 light, vec3 glow, vec3 at) {
 }
 #endif`.replaceAll("LEVEL", ((STEP * 255) / 8).toFixed(4));
 
-/** Lets clouds, rain, fires and a share of the `glow` of lamps reach a Lambert material. For `seal` see `WET`. */
+/** Lets clouds, rain, fires, beacons and a share of the `glow` of lamps reach a Lambert material. For `seal` see `WET`. */
 export function underClouds(shader: Program, shared: SharedUniforms, seal = "2.0", glow = "1.0"): void {
   Object.assign(shader.uniforms, shared);
   shader.fragmentShader = shader.fragmentShader
@@ -128,6 +129,7 @@ reflectedLight.directDiffuse *= cloudShade(place.xz);`,
   // Bright colours keep their texture and never outshine the flames.
   outgoingLight += lit / (1.0 + 1.3 * lit.r);
 }
+if (uCrew > 0.0) outgoingLight = crewLight(outgoingLight, totalEmissiveRadiance, place, normal, diffuseColor.rgb);
 #if NUM_HEMI_LIGHTS > 0
 if (uRain + uWet > 0.0) outgoingLight = soak(outgoingLight, totalEmissiveRadiance, place, normal, ${seal});
 if (uMist > 0.0) outgoingLight = mist(outgoingLight, totalEmissiveRadiance, place);
