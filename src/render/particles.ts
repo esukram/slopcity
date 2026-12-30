@@ -55,6 +55,8 @@ export class Particles {
   private readonly speed = new Float32Array(MAX * 3);
   private readonly grow = new Float32Array(MAX);
   private readonly age = new Float32Array(MAX).fill(1e9);
+  /** Where a puff comes from. NaN for smoke whose building is gone. */
+  private readonly home = new Float32Array(MAX * 2);
   private readonly kind: PuffKind[] = new Array(MAX).fill("smoke");
   /** Slots in drawing order: plumes from back to front, then everything else. */
   private readonly order = new Uint16Array(MAX);
@@ -225,6 +227,7 @@ void main() {
     const [vx, vz] = [push[0] + 0.1 + jitter() * 0.6, push[1] + 0.07];
     this.speed.set([vx, rise * (1 + (Math.random() - 0.5) * spread), vz + jitter() * 0.6], i * 3);
     this.kind[i] = kind;
+    this.home.set([x, z], i * 2);
     // Small chimneys have slender plumes, and the bulldozer raises thinner dust than a collapse.
     this.grow[i] = LOOK[kind].grow * (ring !== 1 ? Math.min(1, size) : 1);
     this.age[i] = 0;
@@ -237,6 +240,13 @@ void main() {
       ],
       i * 3,
     );
+  }
+
+  /** Lets the last smoke of a lot rise and thin out faster, also in a pause. */
+  release(x: number, z: number, size: number): void {
+    const isNear = (i: number, middle: number) => Math.abs(this.home[i] - middle) < size / 2;
+    for (let i = 0; i < ENDS[1]; i++)
+      if (isNear(i * 2, x) && isNear(i * 2 + 1, z) && LOOK[this.kind[i]].life > 4) this.home[i * 2] = Number.NaN;
   }
 
   /** Removes everything at once, for another city. */
@@ -256,7 +266,7 @@ void main() {
     for (let i = 0; i < MAX; i++) {
       const l = LOOK[this.kind[i]];
       const plume = isPlume(this.kind[i]);
-      const step = plume ? plumeDt : dt;
+      const step = Number.isNaN(this.home[i * 2]) ? 1.8 * dt : plume ? plumeDt : dt;
       this.age[i] += step;
       const t = this.age[i] / l.life;
       if (t >= 1) continue;

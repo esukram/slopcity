@@ -36,6 +36,8 @@ export interface Instance {
   soil?: number;
   /** How far a collapsing building is broken open, 0 to 1. */
   broken?: number;
+  /** Direction and size of a piece of a building. Then `sunk` is the facade of its outside. */
+  pose?: { q: Quaternion; size: Vector3 };
   tint: readonly [number, number, number];
   seed: number;
   powered: number;
@@ -108,7 +110,7 @@ export class Instances {
     this.s.set(scale * (i.stretch ?? 1), scale * (i.tall ?? 1), scale);
     this.q.setFromAxisAngle(UP, i.turn);
     if (i.roll) this.q.multiply(this.spin.setFromAxisAngle(FORWARD, i.roll));
-    this.m.compose(this.p.set(i.x, i.y, i.z), this.q, this.s);
+    this.m.compose(this.p.set(i.x, i.y, i.z), i.pose?.q ?? this.q, i.pose?.size ?? this.s);
     if (i.tilt) {
       const e = this.m.elements;
       e[1] += i.tilt[0] * e[0] + i.tilt[1] * e[2];
