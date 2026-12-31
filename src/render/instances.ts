@@ -71,6 +71,17 @@ interface Pool {
 const UP = new Vector3(0, 1, 0);
 const FORWARD = new Vector3(0, 0, 1);
 
+/** For every corner of every triangle the first vertex that is the same in all `names`. So the GPU works out each only once. */
+function weld(g: BufferGeometry, names: readonly string[]): number[] {
+  const first = new Map<string, number>();
+  const parts = names.map((name) => g.getAttribute(name));
+  return Array.from({ length: parts[0].count }, (_, i) => {
+    const key = parts.flatMap((a) => Array.from({ length: a.itemSize }, (_, k) => a.getComponent(i, k))).join();
+    if (!first.has(key)) first.set(key, i);
+    return first.get(key)!;
+  });
+}
+
 /** One pool of instances per model. Usage: `begin()`, any number of `add()`, `end()`. */
 export class Instances {
   readonly group = new Group();
@@ -214,6 +225,11 @@ export class Instances {
     }
     const make = (source: BufferGeometry, isProp: boolean) => {
       const geometry = source.clone();
+      const corners = weld(source, ["position", "normal", "color", "wall"]);
+      // Shadows know no colours, and only rising buildings need normals. Their corners follow in the same index.
+      const casters = isProp ? [] : weld(source, this.cull ? ["position", "wall"] : ["position", "normal", "wall"]);
+      geometry.setIndex([...corners, ...casters]);
+      geometry.setDrawRange(0, corners.length);
       geometry.setAttribute("iTint", drawn[1]);
       geometry.setAttribute("iState", drawn[2]);
       const mesh = new InstancedMesh(geometry, this.material, 0);
@@ -223,6 +239,8 @@ export class Instances {
       mesh.castShadow = !isProp;
       mesh.customDepthMaterial = this.shadow;
       mesh.receiveShadow = true;
+      mesh.onBeforeShadow = () => geometry.setDrawRange(corners.length, casters.length);
+      mesh.onAfterShadow = () => geometry.setDrawRange(0, corners.length);
       const { cull } = pool;
       if (cull) {
         // Shadows are drawn first, and with everything.
