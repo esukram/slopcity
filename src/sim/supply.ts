@@ -30,6 +30,8 @@ export interface PowerGrid {
 
 export interface PowerSurvey {
   grids: PowerGrid[];
+  /** At least one plant reaches a consumer or a zone. Without it the whole city is dark. */
+  live: boolean;
   /** The grid that a tile belongs to. */
   at(tile: number): PowerGrid | undefined;
 }
@@ -120,7 +122,12 @@ export function surveyPower(c: City): PowerSurvey {
   }
   for (let t = 0; t < TILES; t++) if (c.zone[t]) grids[labels[t]].idle = false;
   // Label 0 collects everything without a connection to a plant.
-  return { grids: grids.slice(1), at: (t) => (labels[t] ? grids[labels[t]] : undefined) };
+  const connected = grids.slice(1);
+  return {
+    grids: connected,
+    live: connected.some((g) => !g.idle),
+    at: (t) => (labels[t] ? grids[labels[t]] : undefined),
+  };
 }
 
 /** Share of its output that a grid needs. Above 1 it is overloaded. */

@@ -93,6 +93,17 @@ describe("power supply", () => {
     expect(surveyPower(c).at(tileAt(plant.x, plant.y))).toMatchObject({ demand: 0, idle: false });
   });
 
+  test("the city is dark without a plant that reaches anyone", () => {
+    const { c } = grid([1]);
+    expect(surveyPower(c).live).toBe(true);
+    must(c, { type: "bulldoze", ax: 11, ay: 10, bx: 11, by: 10 });
+    expect(surveyPower(c).live).toBe(false);
+    must(c, line("line", 11, 10, 11, 10));
+    expect(surveyPower(c).live).toBe(true);
+    must(c, { type: "bulldoze", ax: 10, ay: 10, bx: 10, by: 10 });
+    expect(surveyPower(c).live).toBe(false);
+  });
+
   test("spare output on another grid does not hide that power is tight", () => {
     const { c, homes } = grid([2.5, 2]);
     placeBuilding(c, typeIndex("coal"), 60, 60);
