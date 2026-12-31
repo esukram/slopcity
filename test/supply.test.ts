@@ -95,15 +95,16 @@ describe("power supply", () => {
 
   test("street lamps go out where the power is gone", () => {
     const { c } = grid([1, 1]);
-    // Lamps beside the first home, beside the second home, and far from everything.
-    const lamps = () => [tileAt(12, 12), tileAt(15, 12), tileAt(60, 60)].map(surveyPower(c).lit);
-    expect(lamps()).toEqual([true, true, true]);
+    // Lamps beside the plant, the first home and the second home, and far from everything.
+    const lamps = () => [tileAt(9, 10), tileAt(12, 12), tileAt(15, 12), tileAt(60, 60)].map(surveyPower(c).lit);
+    expect(lamps()).toEqual([true, true, true, true]);
     must(c, { type: "bulldoze", ax: 13, ay: 10, bx: 13, by: 10 });
-    expect(lamps()).toEqual([true, false, true]);
+    expect(lamps()).toEqual([true, true, false, true]);
     must(c, line("line", 13, 10, 13, 10));
-    expect(lamps()).toEqual([true, true, true]);
-    must(c, { type: "bulldoze", ax: 10, ay: 10, bx: 10, by: 10 });
-    expect(lamps()).toEqual([false, false, false]);
+    expect(lamps()).toEqual([true, true, true, true]);
+    // The plant is still there, but nobody uses it.
+    must(c, { type: "bulldoze", ax: 12, ay: 10, bx: 12, by: 10 });
+    expect(lamps()).toEqual([false, false, false, false]);
   });
 
   test("spare output on another grid does not hide that power is tight", () => {

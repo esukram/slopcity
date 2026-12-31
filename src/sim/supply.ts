@@ -136,7 +136,7 @@ export function surveyPower(c: City): PowerSurvey {
   const live = grids.some((g, i) => i > 0 && !g.idle);
   return {
     grids: grids.slice(1),
-    lit: (t) => hasLight(c, t) ?? live,
+    lit: (t) => live && (hasLight(c, t) ?? true),
     at: (t) => (labels[t] ? grids[labels[t]] : undefined),
   };
 }
@@ -151,8 +151,9 @@ function hasLight(c: City, t: number): boolean | undefined {
   for (let r = 1; r <= LAMP_REACH; r++) {
     let dark = false;
     for (const n of tilesIn(rectOf(x - r, y - r, x + r, y + r))) {
+      if (!c.zone[n] && !(c.surface[n] & LINE) && !needsPower(c, n)) continue;
       if (c.power[n] === 2) return true;
-      dark ||= c.zone[n] !== 0 || (c.surface[n] & LINE) !== 0 || needsPower(c, n);
+      dark = true;
     }
     if (dark) return false;
   }
