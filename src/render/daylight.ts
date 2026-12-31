@@ -1,4 +1,4 @@
-import { Color, DirectionalLight, type Frustum, Group, HemisphereLight, Matrix4, Vector3 } from "three";
+import { type Camera, Color, DirectionalLight, Group, HemisphereLight, Matrix4, Vector3 } from "three";
 import { hash2 } from "../sim/rng.ts";
 import type { CityCamera } from "./camera.ts";
 import { ELEVATION } from "./constants.ts";
@@ -131,9 +131,9 @@ export class Daylight {
     this.fitShadow(view, width, height, elevation, SWING * (morning - evening) * (1 - plan));
   }
 
-  /** The space in which a caster can reach the visible ground. */
-  get casting(): Frustum {
-    return this.sun.shadow.getFrustum();
+  /** Whatever it sees can throw a shadow on the visible ground. */
+  get shadowCamera(): Camera {
+    return this.sun.shadow.camera;
   }
 
   /**

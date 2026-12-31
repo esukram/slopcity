@@ -7,10 +7,11 @@ import {
   type Material,
   Matrix4,
   Quaternion,
-  type Sphere,
+  Sphere,
   Vector3,
 } from "three";
 import type { Model } from "../models/kit.ts";
+import type { Sight } from "./sight.ts";
 
 export interface Instance {
   /** World position of the footprint centre. */
@@ -45,14 +46,26 @@ export interface Instance {
   occupancy: number;
 }
 
+/** Per instance: matrix, tint and state as the shaders read them. */
+type Rows = readonly [Float32Array, Float32Array, Float32Array];
+const WIDTHS = [16, 4, 4] as const;
+
 interface Pool {
   model: Model;
   meshes: InstancedMesh[];
   capacity: number;
   count: number;
-  matrix: Float32Array;
-  tint: InstancedBufferAttribute;
-  state: InstancedBufferAttribute;
+  /** All instances. The meshes draw them directly, or copies of those in sight. */
+  rows: Rows;
+  drawn: readonly InstancedBufferAttribute[];
+  /** For pools that skip what is out of sight. */
+  cull?: {
+    /** Around the model, and around every instance: centre and radius. */
+    bounds: Sphere;
+    spheres: Float32Array;
+    /** How many of the drawn ones are in view. The others only throw shadows into it. */
+    seen: number;
+  };
 }
 
 const UP = new Vector3(0, 1, 0);
@@ -68,19 +81,19 @@ export class Instances {
   private readonly spin = new Quaternion();
   private readonly p = new Vector3();
   private readonly s = new Vector3();
+  private readonly ball = new Sphere();
+  /** The step of `Sight` for which the meshes are filled, and how deep the group had sunk. */
+  private filled = -1;
+  private sunk = 0;
 
+  /** Sets that `cull` hold many instances that seldom change. They need a call of `look` before each frame. */
   constructor(
     private readonly material: Material,
     private readonly modelOf: (key: string) => Model,
-    private readonly bounds?: Sphere,
     private readonly shadow?: Material,
+    private readonly cull = false,
   ) {
     this.group.add(this.props);
-  }
-
-  /** Props never cast shadows. */
-  castShadows(on: boolean): void {
-    for (const mesh of this.group.children) if (mesh !== this.props) mesh.castShadow = on;
   }
 
   /** `sunk` lets them sink into the ground or the building that they belong to. */
@@ -100,9 +113,8 @@ export class Instances {
       this.pools.set(key, pool);
     } else if (pool.count === pool.capacity) {
       const grown = this.allocate(pool.model, pool.capacity * 2);
-      grown.matrix.set(pool.matrix);
-      (grown.tint.array as Float32Array).set(pool.tint.array);
-      (grown.state.array as Float32Array).set(pool.state.array);
+      for (const [k, row] of pool.rows.entries()) grown.rows[k].set(row);
+      if (pool.cull) grown.cull?.spheres.set(pool.cull.spheres);
       grown.count = pool.count;
       this.release(pool);
       pool = grown;
@@ -123,48 +135,112 @@ export class Instances {
       e[4] += i.lean[0] * e[5];
       e[6] += i.lean[1] * e[5];
     }
-    this.m.toArray(pool.matrix, pool.count * 16);
+    const [matrix, tint, state] = pool.rows;
+    const n = pool.count++;
+    this.m.toArray(matrix, n * 16);
     const rise = (i.sunk ?? 0) + 16 * Math.floor(64 * (i.soil ?? 0));
-    pool.tint.setXYZW(pool.count, i.tint[0], i.tint[1], i.tint[2], rise);
+    tint.set(i.tint, n * 4);
+    tint[n * 4 + 3] = rise;
     const power = i.powered + 2 * Math.floor(64 * (i.broken ?? 0));
-    pool.state.setXYZW(pool.count, i.seed, power, i.abandoned, i.occupancy);
-    pool.count++;
+    state.set([i.seed, power, i.abandoned, i.occupancy], n * 4);
+    if (!pool.cull) return;
+    const { center, radius } = this.ball.copy(pool.cull.bounds).applyMatrix4(this.m);
+    pool.cull.spheres.set([center.x, center.y, center.z, i.tilt ? 1.2 * radius : radius], n * 4);
   }
 
   end(): void {
-    for (const pool of this.pools.values()) {
-      pool.tint.needsUpdate = true;
-      pool.state.needsUpdate = true;
-      for (const mesh of pool.meshes) {
-        mesh.count = pool.count;
-        mesh.visible = pool.count > 0;
-        mesh.instanceMatrix.needsUpdate = true;
-      }
+    this.filled = -1;
+    for (const pool of this.pools.values()) if (!pool.cull) this.show(pool, pool.count);
+  }
+
+  /** Fills the meshes with what is in sight, if that has changed. */
+  look(sight: Sight): void {
+    if (this.filled === sight.version && this.sunk === this.group.position.y) return;
+    this.filled = sight.version;
+    this.sunk = this.group.position.y;
+    for (const pool of this.pools.values()) this.select(pool, sight);
+  }
+
+  private select(pool: Pool, { view, light }: Sight): void {
+    const { cull, rows, drawn, count } = pool;
+    if (!cull) return;
+    const { spheres } = cull;
+    const copy = (i: number, to: number) => {
+      for (const [k, width] of WIDTHS.entries())
+        for (let j = 0; j < width; j++) drawn[k].array[to * width + j] = rows[k][i * width + j];
+    };
+    let n = 0;
+    const others: number[] = [];
+    for (let i = 0; i < count; i++) {
+      this.ball.center.set(spheres[i * 4], spheres[i * 4 + 1] + this.sunk, spheres[i * 4 + 2]);
+      this.ball.radius = spheres[i * 4 + 3];
+      if (view.frustum.intersectsSphere(this.ball)) copy(i, n++);
+      else if (light.frustum.intersectsSphere(this.ball)) others.push(i);
+    }
+    cull.seen = n;
+    for (const i of others) copy(i, n++);
+    this.show(pool, n);
+    // Props throw no shadows.
+    for (const prop of pool.meshes.slice(1)) prop.visible = cull.seen > 0;
+  }
+
+  private show({ meshes, drawn }: Pool, count: number): void {
+    for (const [k, attribute] of drawn.entries()) {
+      attribute.clearUpdateRanges();
+      attribute.addUpdateRange(0, count * WIDTHS[k]);
+      attribute.needsUpdate = count > 0;
+    }
+    for (const mesh of meshes) {
+      mesh.count = count;
+      mesh.visible = count > 0;
     }
   }
 
   private allocate(model: Model, capacity: number): Pool {
-    const matrix = new Float32Array(capacity * 16);
-    const tint = new InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(DynamicDrawUsage);
-    const state = new InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(DynamicDrawUsage);
-    const meshes: InstancedMesh[] = [];
+    const drawn = WIDTHS.map((w) =>
+      new InstancedBufferAttribute(new Float32Array(capacity * w), w).setUsage(DynamicDrawUsage),
+    );
+    const rowsOf = (k: number) =>
+      this.cull ? new Float32Array(capacity * WIDTHS[k]) : (drawn[k].array as Float32Array);
+    const pool: Pool = { model, meshes: [], capacity, count: 0, rows: [rowsOf(0), rowsOf(1), rowsOf(2)], drawn };
+    if (this.cull) {
+      const bounds = new Sphere();
+      for (const g of [model.main, model.props]) {
+        if (!g) continue;
+        if (!g.boundingSphere) g.computeBoundingSphere();
+        if (g.boundingSphere) bounds.union(g.boundingSphere);
+      }
+      pool.cull = { bounds, spheres: new Float32Array(capacity * 4), seen: 0 };
+    }
     const make = (source: BufferGeometry, isProp: boolean) => {
       const geometry = source.clone();
-      geometry.setAttribute("iTint", tint);
-      geometry.setAttribute("iState", state);
-      const mesh = new InstancedMesh(geometry, this.material, capacity);
-      mesh.instanceMatrix = new InstancedBufferAttribute(matrix, 16).setUsage(DynamicDrawUsage);
-      mesh.frustumCulled = this.bounds !== undefined;
-      if (this.bounds) mesh.boundingSphere = this.bounds;
+      geometry.setAttribute("iTint", drawn[1]);
+      geometry.setAttribute("iState", drawn[2]);
+      const mesh = new InstancedMesh(geometry, this.material, 0);
+      mesh.instanceMatrix = drawn[0];
+      // The bounds of the model say nothing about where its instances are.
+      mesh.frustumCulled = false;
       mesh.castShadow = !isProp;
       mesh.customDepthMaterial = this.shadow;
       mesh.receiveShadow = true;
+      const { cull } = pool;
+      if (cull) {
+        // Shadows are drawn first, and with everything.
+        let all = 0;
+        mesh.onBeforeRender = () => {
+          all = mesh.count;
+          mesh.count = cull.seen;
+        };
+        mesh.onAfterRender = () => {
+          mesh.count = all;
+        };
+      }
       (isProp ? this.props : this.group).add(mesh);
-      meshes.push(mesh);
+      pool.meshes.push(mesh);
     };
     make(model.main, false);
     if (model.props) make(model.props, true);
-    return { model, meshes, capacity, count: 0, matrix, tint, state };
+    return pool;
   }
 
   private release(pool: Pool): void {
