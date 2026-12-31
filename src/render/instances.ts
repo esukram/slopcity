@@ -49,6 +49,7 @@ export interface Instance {
 /** Per instance: matrix, tint and state as the shaders read them. */
 type Rows = readonly [Float32Array, Float32Array, Float32Array];
 const WIDTHS = [16, 4, 4] as const;
+const [NONE, VIEW, CASTS] = [0, 1, 2];
 
 interface Pool {
   model: Model;
@@ -63,6 +64,8 @@ interface Pool {
     /** Around the model, and around every instance: centre and radius. */
     bounds: Sphere;
     spheres: Float32Array;
+    /** Whether each one is in view, only throws a shadow into it, or neither. */
+    places: Uint8Array;
     /** How many of the drawn ones are in view. The others only throw shadows into it. */
     seen: number;
   };
@@ -175,21 +178,27 @@ export class Instances {
   private select(pool: Pool, { view, light }: Sight): void {
     const { cull, rows, drawn, count } = pool;
     if (!cull) return;
-    const { spheres } = cull;
-    const copy = (i: number, to: number) => {
-      for (const [k, width] of WIDTHS.entries())
-        for (let j = 0; j < width; j++) drawn[k].array[to * width + j] = rows[k][i * width + j];
-    };
-    let n = 0;
-    const others: number[] = [];
+    const { spheres, places } = cull;
+    const { ball } = this;
     for (let i = 0; i < count; i++) {
-      this.ball.center.set(spheres[i * 4], spheres[i * 4 + 1] + this.sunk, spheres[i * 4 + 2]);
-      this.ball.radius = spheres[i * 4 + 3];
-      if (view.frustum.intersectsSphere(this.ball)) copy(i, n++);
-      else if (light.frustum.intersectsSphere(this.ball)) others.push(i);
+      ball.center.set(spheres[i * 4], spheres[i * 4 + 1] + this.sunk, spheres[i * 4 + 2]);
+      ball.radius = spheres[i * 4 + 3];
+      places[i] = view.frustum.intersectsSphere(ball) ? VIEW : light.frustum.intersectsSphere(ball) ? CASTS : NONE;
     }
-    cull.seen = n;
-    for (const i of others) copy(i, n++);
+    let n = 0;
+    for (const place of [VIEW, CASTS]) {
+      for (let i = 0; i < count; i++) {
+        if (places[i] !== place) continue;
+        // Neighbours on the map mostly follow each other, so whole runs can be copied.
+        const start = i;
+        while (i < count && places[i] === place) i++;
+        WIDTHS.forEach((w, k) => {
+          (drawn[k].array as Float32Array).set(rows[k].subarray(start * w, i * w), n * w);
+        });
+        n += i - start;
+      }
+      if (place === VIEW) cull.seen = n;
+    }
     this.show(pool, n);
     // Props throw no shadows.
     for (const prop of pool.meshes.slice(1)) prop.visible = cull.seen > 0;
@@ -221,7 +230,7 @@ export class Instances {
         if (!g.boundingSphere) g.computeBoundingSphere();
         if (g.boundingSphere) bounds.union(g.boundingSphere);
       }
-      pool.cull = { bounds, spheres: new Float32Array(capacity * 4), seen: 0 };
+      pool.cull = { bounds, spheres: new Float32Array(capacity * 4), places: new Uint8Array(capacity), seen: 0 };
     }
     const make = (source: BufferGeometry, isProp: boolean) => {
       const geometry = source.clone();

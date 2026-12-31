@@ -1,14 +1,4 @@
-import {
-  Color,
-  type Material,
-  MathUtils,
-  Mesh,
-  MeshLambertMaterial,
-  PCFShadowMap,
-  Scene,
-  Vector3,
-  WebGLRenderer,
-} from "three";
+import { Color, type Material, MathUtils, PCFShadowMap, Scene, Vector3, WebGLRenderer } from "three";
 import { modelFor, shapeOf } from "../models/catalogue.ts";
 import { SCHEMES } from "../models/palette.ts";
 import { CAMBER, deckSag } from "../models/structures.ts";
@@ -160,8 +150,10 @@ export class CityView {
   private readonly born = new WeakMap<Building, { at: number; ready: number }>();
   private readonly trees: Forest;
   private readonly sight = new Sight();
-  /** Which programs are in use. Null before the first frame. */
-  private calm: boolean | null = null;
+  /** Materials that cover most of the screen. */
+  private readonly broad: readonly Material[];
+  private calm = false;
+  private warm = false;
   private readonly moving: Instances;
   private readonly below: Instances;
   private readonly particles: Particles;
@@ -211,6 +203,7 @@ export class CityView {
     const material = createBuildingMaterial(this.shared);
     const shadow = createBuildingShadow(this.shared);
     this.ground = new Ground(this.shared, this.tiles);
+    this.broad = [material, this.ground.material];
     this.water = new Water(this.shared, this.tiles);
     this.streams = new Streams(this.shared);
     this.flood = new Flood(this.shared, this.tiles);
@@ -954,18 +947,12 @@ export class CityView {
   /** Takes the lighter programs while nothing burns, rains or hangs in the air and no crew is out. */
   private lighten(): void {
     const { uFire, uCrew, uRain, uWet, uMist } = this.shared;
-    const calm = [uFire, uCrew, uRain, uWet, uMist].every((u) => u.value === 0);
+    // The first frame gets the full ones ready, or the first shower or fire would make the game stutter.
+    const calm = this.warm && [uFire, uCrew, uRain, uWet, uMist].every((u) => u.value === 0);
+    this.warm = true;
     if (calm === this.calm) return;
-    const materials = new Set<Material>();
-    this.scene.traverse((o) => {
-      if (o instanceof Mesh && o.material instanceof MeshLambertMaterial) materials.add(o.material);
-    });
-    // At first both get ready, or the first shower or fire would make the game stutter.
-    for (const now of this.calm === null ? [!calm, calm] : [calm]) {
-      for (const m of materials) setCalm(m, now);
-      if (this.calm === null) this.renderer.compile(this.scene, this.camera.camera);
-    }
     this.calm = calm;
+    for (const m of this.broad) setCalm(m, calm);
   }
 
   private animate(c: City, dt: number): void {

@@ -1,7 +1,7 @@
 import { type Camera, Frustum, Matrix4, Vector3 } from "three";
 
-/** How far the view may move, in tiles, before everything is looked through again. */
-const SLACK = 1;
+/** How far the view may move, in pixels, before everything is looked through again. */
+const SLACK = 48;
 /** Wind bends trees out of their place. */
 const SWAY = 0.5;
 
@@ -19,15 +19,15 @@ class Space {
     const back = this.set(camera).invert();
     for (let i = 0; i < 8; i++) {
       this.corner.set(i & 1 ? 1 : -1, i & 2 ? 1 : -1, i & 4 ? 1 : -1).applyMatrix4(back);
-      // Half of the sway is no room to move in.
+      // The room for swaying is no room to move in.
       for (const plane of this.frustum.planes) if (plane.distanceToPoint(this.corner) < SWAY) return false;
     }
     return true;
   }
 
-  take(camera: Camera): void {
+  take(camera: Camera, slack: number): void {
     this.frustum.setFromProjectionMatrix(this.set(camera));
-    for (const plane of this.frustum.planes) plane.constant += SLACK + SWAY;
+    for (const plane of this.frustum.planes) plane.constant += slack + SWAY;
   }
 }
 
@@ -44,8 +44,8 @@ export class Sight {
     const near = zoom > 1.15 * this.zoom || zoom < this.zoom;
     if (!near && this.view.holds(camera) && this.light.holds(light)) return;
     this.zoom = zoom;
-    this.view.take(camera);
-    this.light.take(light);
+    this.view.take(camera, SLACK / zoom);
+    this.light.take(light, SLACK / zoom);
     this.version++;
   }
 }
