@@ -1,5 +1,15 @@
-import { activeBuildings, type Building, type City, footprintOf, kindOf, LINE, Phase, PIPE } from "./city.ts";
-import { inMap, NEXT, TILES, tileAt } from "./grid.ts";
+import {
+  activeBuildings,
+  type Building,
+  buildingAt,
+  type City,
+  footprintOf,
+  kindOf,
+  LINE,
+  Phase,
+  PIPE,
+} from "./city.ts";
+import { inMap, NEXT, rectOf, TILES, tileAt, tilesIn, xOf, yOf } from "./grid.ts";
 import { has } from "./ordinances.ts";
 import { isWet } from "./terrain.ts";
 
@@ -30,8 +40,8 @@ export interface PowerGrid {
 
 export interface PowerSurvey {
   grids: PowerGrid[];
-  /** At least one plant reaches a consumer or a zone. Without it the whole city is dark. */
-  live: boolean;
+  /** Whether a street lamp on this tile has power. */
+  lit(tile: number): boolean;
   /** The grid that a tile belongs to. */
   at(tile: number): PowerGrid | undefined;
 }
@@ -43,6 +53,7 @@ const PATIENCE = 30;
 /** Sums of many small demands are not exact. */
 const TOLERANCE = 1e-6;
 const DAYS_TO_CONNECT = 10;
+const LAMP_REACH = 3;
 const PRIORITY: Partial<Record<string, number>> = { pump: 0, police: 1, fire: 1, hospital: 1 };
 
 export function powerDemand(c: City, b: Building): number {
@@ -122,12 +133,35 @@ export function surveyPower(c: City): PowerSurvey {
   }
   for (let t = 0; t < TILES; t++) if (c.zone[t]) grids[labels[t]].idle = false;
   // Label 0 collects everything without a connection to a plant.
-  const connected = grids.slice(1);
+  const live = grids.some((g, i) => i > 0 && !g.idle);
   return {
-    grids: connected,
-    live: connected.some((g) => !g.idle),
+    grids: grids.slice(1),
+    lit: (t) => hasLight(c, t) ?? live,
     at: (t) => (labels[t] ? grids[labels[t]] : undefined),
   };
+}
+
+/**
+ * Roads carry no electricity, so a street lamp shares the fate of the nearest zone, consumer or power line, up to
+ * `LAMP_REACH` tiles away. Undefined if there is none.
+ */
+function hasLight(c: City, t: number): boolean | undefined {
+  const x = xOf(t);
+  const y = yOf(t);
+  for (let r = 1; r <= LAMP_REACH; r++) {
+    let dark = false;
+    for (const n of tilesIn(rectOf(x - r, y - r, x + r, y + r))) {
+      if (c.power[n] === 2) return true;
+      dark ||= c.zone[n] !== 0 || (c.surface[n] & LINE) !== 0 || needsPower(c, n);
+    }
+    if (dark) return false;
+  }
+  return undefined;
+}
+
+function needsPower(c: City, t: number): boolean {
+  const b = buildingAt(c, t);
+  return b !== null && kindOf(b).powerUse > 0;
 }
 
 /** Share of its output that a grid needs. Above 1 it is overloaded. */

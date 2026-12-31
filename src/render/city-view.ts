@@ -533,14 +533,6 @@ export class CityView {
     this.tiles.overlay.needsUpdate = true;
   }
 
-  /**
-   * Roads carry no electricity. Their lamps only go out when the grid of a power line above them is overloaded, or when
-   * the whole city is dark.
-   */
-  private lampPower(c: City, t: number): 0 | 1 {
-    return this.power?.live && c.power[t] !== 1 ? 1 : 0;
-  }
-
   /** Places a lamp on every second tile of normal roads. Post, head and pool of light all follow from this. */
   private syncLamps(c: City, out: Instances): void {
     const before = bytesOf(this.shared.tLamp.value).slice();
@@ -560,7 +552,7 @@ export class CityView {
       if (bend) [ux, uz, shift] = [(links & E ? -1 : 1) * (links & S ? 0.94 : 0.34), links & S ? -0.34 : 0.94, 0.5];
       const x = (bend ? (links & E) / E : 0.5) + ux * shift;
       const z = (bend ? (links & S) / S : 0.5) + uz * shift;
-      const powered = this.lampPower(c, t);
+      const powered = this.power?.lit(t) ? 1 : 0;
       const order = Math.floor(256 * hash2(tx, ty, 8));
       const [hx, hz] = [x + 0.196 * ux, z + 0.196 * uz];
       const level = 8 * surfaceHeight(c.height, tx + hx, ty + hz) + 0.5;
@@ -797,7 +789,7 @@ export class CityView {
     const up = this.maps.ramp[t] - 1;
     if (up >= 0) {
       const turn = [Math.PI / 2, 0, -Math.PI / 2, Math.PI][up];
-      this.works.add("slip", { ...plain, x, y: ground, z, turn, tilt, powered: this.lampPower(c, t) });
+      this.works.add("slip", { ...plain, x, y: ground, z, turn, tilt, powered: this.power?.lit(t) ? 1 : 0 });
     }
     if (s & LINE) {
       if (this.spanOver(c, t)) return;
