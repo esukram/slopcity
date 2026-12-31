@@ -3,10 +3,13 @@ import { SEA_LEVEL, SIZE } from "../sim/grid.ts";
 import { underClouds } from "./clouds.ts";
 import { STEP } from "./constants.ts";
 import { NOISE } from "./glsl.ts";
+import { RAMPS } from "./overlays.ts";
 import type { TileTextures } from "./tile-textures.ts";
 import type { SharedUniforms } from "./uniforms.ts";
 
 const f = (n: number) => n.toFixed(4);
+/** Colours of the data overlays: low, middle and high for one kind after the other. */
+const DATA = [1, 2, 3].flatMap((kind) => [0, 3, 6].map((i) => `vec3(${RAMPS[kind as 1].slice(i, i + 3).map(f)})`));
 
 /**
  * Paints terrain, zones, roads, rails and overlays from the tile textures. Shapes are
@@ -20,6 +23,7 @@ export function createGroundMaterial(shared: SharedUniforms, tiles: TileTextures
       tNet: { value: tiles.net },
       tGround: { value: tiles.ground },
       tOverlay: { value: tiles.overlay },
+      tBefore: { value: tiles.before },
       tShore: { value: tiles.shore },
       tCanopy: { value: tiles.canopy },
     });
@@ -46,6 +50,8 @@ vUp = normal;`,
 uniform sampler2D tNet;
 uniform sampler2D tGround;
 uniform sampler2D tOverlay;
+uniform sampler2D tBefore;
+uniform float uChange;
 uniform sampler2D tShore;
 uniform sampler2D tCanopy;
 uniform float uTime;
@@ -56,6 +62,7 @@ flat varying vec2 vTile;
 varying vec3 vPos;
 varying vec3 vUp;
 ${NOISE}
+const vec3 DATA[9] = vec3[9](${DATA});
 
 float seg(vec2 p, vec2 b) {
   float h = clamp(dot(p, b) / dot(b, b), 0.0, 1.0);
@@ -211,19 +218,20 @@ if (uTornado.x >= 0.0) {
   vec2 sun = vec2(viewMatrix[0].x, viewMatrix[2].x);
   float cloud = 1.0 - smoothstep(0.0, 3.4, length(offset - 1.65*sun));
   float foot = 1.0 - smoothstep(0.0, 1.05, length(offset));
-  ground *= 1.0 - 0.33*cloud - 0.42*foot;
+  ground *= 1.0 - (0.33*cloud + 0.42*foot) * (1.0 - uPlan);
 }
 
-// Data overlay.
+// Data overlay. While it changes, the colours that were there before give way to it.
 int kind = int(over.y * 255.0 + 0.5);
+vec4 before = uChange < 1.0 ? texelFetch(tBefore, cell, 0) : vec4(0.0);
+before.rgb += ground * (1.0 - before.a);
 if (kind > 0) {
   float v = over.x;
-  vec3 low = kind == 1 ? vec3(0.93, 0.9, 0.72) : kind == 2 ? vec3(0.72, 0.16, 0.13) : vec3(0.16, 0.2, 0.26);
-  vec3 mid = kind == 1 ? vec3(0.93, 0.5, 0.14) : kind == 2 ? vec3(0.93, 0.78, 0.32) : vec3(0.12, 0.42, 0.62);
-  vec3 high = kind == 1 ? vec3(0.55, 0.05, 0.12) : kind == 2 ? vec3(0.1, 0.52, 0.28) : vec3(0.35, 0.9, 0.86);
+  vec3 low = DATA[3 * kind - 3], mid = DATA[3 * kind - 2], high = DATA[3 * kind - 1];
   vec3 ramp = v < 0.5 ? mix(low, mid, v * 2.0) : mix(mid, high, v * 2.0 - 1.0);
   ground = mix(ground, ramp, kind == 1 ? 0.25 + 0.6 * smoothstep(0.0, 0.25, v) : 0.78);
 }
+if (uChange < 1.0) ground = mix(before.rgb, ground, uChange);
 
 // Underground view: a dark contour sheet with pipes and tunnels.
 if (uUnderground > 0.0) {
@@ -232,7 +240,8 @@ if (uUnderground > 0.0) {
   vec3 sheet = mix(vec3(0.05, 0.065, 0.1), vec3(0.1, 0.13, 0.19), clamp(altitude / 14.0, 0.0, 1.0));
   if (altitude < 0.0) sheet = vec3(0.03, 0.08, 0.13);
   sheet = mix(sheet, vec3(0.2, 0.26, 0.36), contour * steep * 6.0);
-  if (net.x > 0 || net.w > 0) sheet = mix(sheet, vec3(0.2, 0.23, 0.29), inside(network(p, (net.x > 0 ? net.x : net.w) & 15, 0.1).x, 0.26));
+  // As wide as the deck of a highway while that crosses the ground.
+  if (net.x > 0 || net.w > 0) sheet = mix(sheet, vec3(0.2, 0.23, 0.29), inside(network(p, (net.x > 0 ? net.x : net.w) & 15, 0.1).x, net.x > 0 ? 0.26 : 0.26 + 0.2 * (1.0 - smoothstep(0.8, 1.0, uUnderground))));
   if (built) sheet = mix(sheet, vec3(0.2, 0.25, 0.34), inside(max(abs(p.x), abs(p.y)), 0.5) * 0.75);
   if (zone > 0) {
     int k = (zone - 1) % 3;
@@ -254,9 +263,11 @@ if (uUnderground > 0.0) {
     sheet = mix(sheet, pipe * 0.45, inside(q.x, 0.1));
     sheet = mix(sheet, pipe + pulse, inside(q.x, 0.065));
   }
-  ground = mix(ground, sheet, uUnderground);
-  glow = mix(glow, ground * 0.3, uUnderground);
-  ground = mix(ground, ground * 0.55, uUnderground);
+  // It runs ahead of the light, or the land would light up before it goes dark.
+  float ahead = uUnderground * (2.0 - uUnderground);
+  ground = mix(ground, sheet, ahead);
+  glow = mix(glow, ground * 0.3, ahead);
+  ground = mix(ground, ground * 0.55, ahead);
 }
 
 // Tool preview.

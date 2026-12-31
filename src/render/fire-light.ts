@@ -51,7 +51,7 @@ export class FireLight {
   constructor(private readonly shared: SharedUniforms) {}
 
   update(dt: number, fires: readonly Fire[]): void {
-    const { uTime, uNight, uFlatten, uUnderground, uFire, tFire } = this.shared;
+    const { uTime, uNight, uPlan, uFire, tFire } = this.shared;
     uFire.value = 0;
     if (fires.length + this.glows.size === 0) return;
     const burning = new Map(fires.map((f) => [Math.round(f.x * 8) + Math.round(f.z * 8) * 1024, f]));
@@ -63,8 +63,8 @@ export class FireLight {
       if (g.level < 0) this.glows.delete(key);
     }
     // Overlays and the underground view hide the flames at the same moment.
-    if (this.glows.size === 0 || Math.max(uFlatten.value, uUnderground.value) >= 0.5) return;
-    uFire.value = 1.5 + 54 * uNight.value ** 0.8;
+    if (this.glows.size === 0 || uPlan.value === 1) return;
+    uFire.value = (1.5 + 54 * uNight.value ** 0.8) * (1 - uPlan.value);
     const sums = this.sums.fill(0);
     for (const [key, g] of this.glows) {
       // Every fire has a row of its own in the noise, so neighbours never flicker in step.

@@ -329,6 +329,7 @@ vFade = vec2(fade, 1.0 - smoothstep(0.0, 0.24, position.y - ${WATER_Y.toFixed(4)
         "#include <common>",
         /* glsl */ `#include <common>
 uniform vec3 uSky;
+uniform float uUnderground;
 varying vec4 vFlow;
 varying vec2 vFade;
 varying vec2 vAt;
@@ -399,7 +400,7 @@ vec3 rock = vec3(0.235, 0.225, 0.205) * (0.7 + 0.75 * grain);
 vec3 bank = mix(sand, rock, smoothstep(0.1, 0.6, rough));
 float shore = (1.0 - smoothstep(1.05, 1.55, edge + (grain - 0.5) * 0.25)) * mix(0.75, 1.0, rough);
 totalEmissiveRadiance += wet * lampStreaks(vAt, ripple);
-diffuseColor = vec4(mix(bank, water, wet), max(wet, shore) * vFade.x);`,
+diffuseColor = vec4(mix(bank, water, wet), max(wet, shore) * vFade.x * (1.0 - uUnderground));`,
       );
   };
   material.customProgramCacheKey = () => "slop-city-stream";

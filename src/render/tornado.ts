@@ -59,7 +59,7 @@ void main() {
 const bodyFragment = /* glsl */ `
 ${NOISE}
 ${VORTEX}
-uniform float uNight;
+uniform float uNight, uPlan;
 varying vec3 vWind;
 varying float vLight;
 void main() {
@@ -76,7 +76,7 @@ void main() {
   vec3 col = mix(vec3(0.032,0.043,0.071),vec3(0.86,0.91,0.95),pow(clamp(shade,0.0,1.0),2.1));
   col = mix(col, vec3(0.24,0.16,0.095), 0.62*(1.0-smoothstep(0.0,0.28,t)));
   col *= mix(vec3(1.0), vec3(0.24,0.33,0.5), uNight);
-  gl_FragColor = vec4(col, mix(0.76, 0.98, smoothstep(0.0,0.5,t)));
+  gl_FragColor = vec4(col, mix(0.76, 0.98, smoothstep(0.0,0.5,t)) * (1.0-uPlan));
   #include <colorspace_fragment>
 }`;
 
@@ -85,7 +85,7 @@ export class Tornado {
   readonly group = new Group();
   readonly spray = { value: 0 };
   constructor(shared: SharedUniforms) {
-    const uniforms = { uTime: shared.uTime, uNight: shared.uNight };
+    const uniforms = { uTime: shared.uTime, uNight: shared.uNight, uPlan: shared.uPlan };
     const body = new Mesh(
       new PlaneGeometry(1, 1, 80, 96),
       new ShaderMaterial({
@@ -150,10 +150,10 @@ void main(){
 }`;
 
 const wispsFragment = /* glsl */ `
-uniform float uNight;
+uniform float uNight, uPlan;
 varying float vOpacity;
 void main(){
-  gl_FragColor = vec4(vec3(0.82,0.87,0.93)*(1.0-0.64*uNight), vOpacity);
+  gl_FragColor = vec4(vec3(0.82,0.87,0.93)*(1.0-0.64*uNight), vOpacity*(1.0-uPlan));
   #include <colorspace_fragment>
 }`;
 
@@ -161,7 +161,7 @@ void main(){
 const debrisVertex = /* glsl */ `
 ${NOISE}
 ${VORTEX}
-uniform float uNight;
+uniform float uNight, uPlan;
 uniform float uSpray;
 varying vec4 vColor;
 varying vec2 vUv;
@@ -195,7 +195,7 @@ void main(){
   vec2 turn = radial(a*2.0);
   pos.xy += mat2(turn, -turn.y, turn.x)*(position.xy * size);
   vUv = uv;
-  vColor = vec4(color*(1.0-0.77*uNight),fade);
+  vColor = vec4(color*(1.0-0.77*uNight),fade*(1.0-uPlan));
   gl_Position = projectionMatrix*pos;
 }`;
 

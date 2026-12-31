@@ -9,7 +9,7 @@ import type { SharedUniforms } from "./uniforms.ts";
 const SWAY = /* glsl */ `
 attribute vec4 wall;
 attribute vec4 iState;
-uniform float uFlatten;
+uniform float uFlatten, uUnderground;
 uniform float uWind;
 uniform float uPixel;
 ${NOISE}
@@ -40,6 +40,9 @@ vec4 windSway() {
   mat3 turn = mat3(instanceMatrix) / length(instanceMatrix[0].xyz);
   return vec4(transpose(turn) * vec3(bend.x, 0.0, bend.y), gust * show * min(wall.x, 1.0));
 }`;
+
+/** Data overlays press the city flat, and the underground view presses it into the ground. */
+const PRESS = "transformed.y *= 1.0 - 0.9 * uFlatten - uUnderground;";
 
 /**
  * A rising building stands deep in the ground, but its lot is there from the start, first as soil. A falling one goes
@@ -79,7 +82,7 @@ if (vGone < 0.0) {
 }`;
 
 /** Depth pass for the shadows of the same models, so that the shadow of a tree sways with it. */
-export function createBuildingShadow(shared: SharedUniforms, rising = false): MeshDepthMaterial {
+export function createBuildingShadow(shared: SharedUniforms, rising = false, standing = false): MeshDepthMaterial {
   const material = new MeshDepthMaterial();
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, shared);
@@ -87,10 +90,10 @@ export function createBuildingShadow(shared: SharedUniforms, rising = false): Me
       .replace("#include <common>", `#include <common>\n${rising ? "attribute vec4 iTint;" : ""}\n${SWAY}`)
       .replace(
         "#include <begin_vertex>",
-        `#include <begin_vertex>\n${rising ? RISE : ""}\ntransformed += windSway().xyz;`,
+        `#include <begin_vertex>\n${rising ? RISE : ""}\n${standing ? "" : PRESS}\ntransformed += windSway().xyz;`,
       );
   };
-  material.customProgramCacheKey = () => `slop-city-building-shadow-${rising}`;
+  material.customProgramCacheKey = () => `slop-city-building-shadow-${standing}-${rising}`;
   return material;
 }
 
@@ -150,7 +153,7 @@ vState = iState;
 vec2 face = vec2(dot(normal, 30.0 * position + vec3(110.0, 0.0, 230.0)), 37.0 * position.y);
 vKey = 997.0 * vec2(hash12(instanceMatrix[3].xz), hash12(floor(face + 0.5) + instanceMatrix[3].zx));
 ${rising ? RISE : ""}
-${standing ? "" : "transformed.y *= 1.0 - 0.9 * uFlatten;"}
+${standing ? "" : PRESS}
 transformed += sway.xyz;
 // Leaves turn their pale side up in a gust.
 vColor.rgb *= 1.0 + 0.3 * sway.w;`,
@@ -161,7 +164,7 @@ vColor.rgb *= 1.0 + 0.3 * sway.w;`,
         /* glsl */ `#include <common>
 uniform float uStir;
 uniform float uTime;
-uniform float uFlatten;
+uniform float uFlatten, uUnderground;
 varying vec4 vWall;
 varying vec3 vLocal;
 varying vec3 vTint;
@@ -271,7 +274,7 @@ if (style == ${Facade.tiles}) {
   float beat = uStir / 300.0 + fract(own * 97.0);
   float level = abs(2.0 * fract(own + (floor(beat) + smoothstep(0.0, 0.0012, fract(beat))) / 60.0) - 1.0);
   float edge = 0.002 * lit * vState.w + 1e-5;
-  float on = mix(smoothstep(0.0, edge, share - level), share, far) * vState.y * (1.0 - vState.z);
+  float on = mix(smoothstep(0.0, edge, share - level), share, far) * vState.y * (1.0 - vState.z) * (1.0 - uPlan) * (1.0 - uUnderground);
   // Lamplight takes the place of the sky in the pane, so it looks warm at dusk too.
   diffuseColor.rgb *= 1.0 - 0.7 * mask * on;
   vec3 lamp = mix(vec3(1.0, 0.62, 0.24), vec3(1.0, 0.86, 0.6), fract(own * 7.3));
@@ -290,6 +293,9 @@ if (style == ${Facade.tiles}) {
 }
 float grey = dot(diffuseColor.rgb, vec3(0.33));
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(grey * 0.75, grey * 0.68, grey * 0.58), vState.z * 0.75);
+// The city sinks in the colour of its footprints. Trains, which have occupants unlike decks, stay as they are.
+float ghost = smoothstep(0.1, 0.6, uUnderground)${standing ? " * (1.0 - vState.w)" : ""};
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.25, 0.34), ghost);
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(grey * 0.55 + 0.12), uFlatten * 0.85);${rising ? BREAK : ""}`,
       )
       .replace(

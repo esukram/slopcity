@@ -81,6 +81,7 @@ export class Particles {
         ...UniformsUtils.clone(UniformsLib.lights),
         uScale: this.scale,
         uNight: shared.uNight,
+        uPlan: shared.uPlan,
         uTime: shared.uTime,
         uWind: shared.uWind,
         uClouds: shared.uClouds,
@@ -94,7 +95,7 @@ export class Particles {
 attribute vec4 look;
 attribute vec3 shape;
 attribute float phase;
-uniform float uScale;
+uniform float uScale, uPlan;
 varying vec4 vLook;
 varying float vStyle;
 varying float vAge;
@@ -107,7 +108,7 @@ varying vec3 vFire;
 ${CLOUDS}
 ${FIRE_LIGHT}
 void main() {
-  vLook = look;
+  vLook = vec4(look.rgb, look.a * (1.0 - uPlan) * (1.0 - uPlan));
   vSun = cloudShade(position.xz);
   // Smoke catches the light of a fire from below.
   vFire = uFire > 0.0 ? fireLight(position, -viewMatrix[1].xyz) : vec3(0.0);

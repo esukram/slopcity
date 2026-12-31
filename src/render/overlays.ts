@@ -1,3 +1,4 @@
+import { MathUtils } from "three";
 import { type City, HIGHWAY, NETWORKS, RAIL, ROAD } from "../sim/city.ts";
 import { TILES } from "../sim/grid.ts";
 import type { PowerSurvey } from "../sim/supply.ts";
@@ -19,6 +20,13 @@ export type OverlayKey =
 
 /** 1 low is good, 2 low is bad, 3 neutral amount. The ground shader picks the colours. */
 type Ramp = 1 | 2 | 3;
+
+/** Colours of the ground for a low, a middle and a high value, in linear light. */
+export const RAMPS: Record<Ramp, readonly number[]> = {
+  1: [0.93, 0.9, 0.72, 0.93, 0.5, 0.14, 0.55, 0.05, 0.12],
+  2: [0.72, 0.16, 0.13, 0.93, 0.78, 0.32, 0.1, 0.52, 0.28],
+  3: [0.16, 0.2, 0.26, 0.12, 0.42, 0.62, 0.35, 0.9, 0.86],
+};
 
 export interface Overlay {
   key: OverlayKey;
@@ -87,5 +95,20 @@ export function paintOverlay(c: City, key: OverlayKey, power: PowerSurvey, out: 
     const v = idle ? IDLE.value : overlay ? overlay.value(c, t) : -1;
     out[t * 4] = Math.max(0, v);
     out[t * 4 + 1] = v < 0 || !overlay ? 0 : idle ? IDLE.ramp : overlay.ramp;
+  }
+}
+
+/** Moves `before` a `share` of the way to the `present` overlay as the ground shader paints it: colour times strength, strength. */
+export function keepColours(before: Float32Array, present: Uint8Array, share: number): void {
+  for (let i = 0; i < before.length; i++) {
+    const k = i % 4;
+    const tile = i - k;
+    const kind = present[tile + 1] as Ramp | 0;
+    const v = present[tile] / 255;
+    const strength = kind === 0 ? 0 : kind === 1 ? 0.25 + 0.6 * MathUtils.smoothstep(v, 0, 0.25) : 0.78;
+    const step = v < 0.5 ? 0 : 3;
+    const ramp = RAMPS[kind || 1];
+    const colour = k < 3 ? MathUtils.lerp(ramp[step + k], ramp[step + 3 + k], 2 * v - step / 3) : 1;
+    before[i] += (colour * strength - before[i]) * share;
   }
 }

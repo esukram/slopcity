@@ -184,10 +184,7 @@ function wakeMaterial(shared: SharedUniforms): MeshLambertMaterial {
       .replace("#include <beginnormal_vertex>", "vec3 objectNormal = vec3(0.0, 1.0, 0.0);")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvFoam = foam;\nvPlace = position.xz;");
     shader.fragmentShader = shader.fragmentShader
-      .replace(
-        "#include <common>",
-        `#include <common>\nuniform float uFlatten;\nvarying vec4 vFoam;\nvarying vec2 vPlace;\n${NOISE}`,
-      )
+      .replace("#include <common>", `#include <common>\nvarying vec4 vFoam;\nvarying vec2 vPlace;\n${NOISE}`)
       .replace(
         "#include <color_fragment>",
         /* glsl */ `// Aside of the way, half as wide as here, strength, beam of the hull.
@@ -198,7 +195,7 @@ float churn = 1.0 - smoothstep(0.3 * beam, 0.95 * beam, aside + 0.5 * beam * (fr
 churn *= 1.0 - smoothstep(0.3, 0.75, froth * (1.7 - power));
 float crest = (aside - 0.86 * wide) / (0.09 * beam + 0.06 * wide);
 crest = exp(-crest * crest) * smoothstep(0.2, 0.6, froth);
-float cover = min(0.92, power * (1.1 * churn + 0.75 * crest)) * (1.0 - uFlatten);
+float cover = min(0.92, power * (1.1 * churn + 0.75 * crest)) * (1.0 - uPlan);
 if (cover < 0.01 || clamp(vPlace, 0.0, ${SIZE}.0) != vPlace) discard;
 diffuseColor = vec4(0.86, 0.95, 0.94, cover);`,
       );

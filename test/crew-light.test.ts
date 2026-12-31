@@ -47,23 +47,23 @@ test("the light eases in and out, and leaves nothing behind", () => {
   expect((shared.tCrew.value.image.data as Uint8ClampedArray).every((v, i) => i % 4 !== 3 || v === 0)).toBe(true);
 });
 
-test("data overlays hide the light at once and bring it back", () => {
+test("data overlays hide the light and bring it back", () => {
   const { shared, light, run } = setUp();
   light.place([bar(0, SIZE - 1)], () => 0);
   run(1);
   expect(shared.uCrew.value).toBeGreaterThan(0);
-  shared.uFlatten.value = 0.5;
+  shared.uPlan.value = 1;
   run(1 / 30);
   expect(shared.uCrew.value).toBe(0);
   expect(light.glow.geometry.drawRange.count).toBe(0);
-  shared.uFlatten.value = 0;
+  shared.uPlan.value = 0;
   run(1 / 30);
   expect(shared.uCrew.value).toBeGreaterThan(0);
   // A crew that leaves meanwhile is forgotten.
-  shared.uFlatten.value = 1;
+  shared.uPlan.value = 1;
   light.place([], () => 0);
   run(4);
-  shared.uFlatten.value = 0;
+  shared.uPlan.value = 0;
   run(1 / 30);
   expect(shared.uCrew.value).toBe(0);
 });

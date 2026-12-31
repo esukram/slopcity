@@ -23,6 +23,10 @@ export interface SharedUniforms {
   uUnderground: IUniform<number>;
   /** 1 while a data overlay is shown. */
   uFlatten: IUniform<number>;
+  /** 1 while either of the two is on, with the light of noon. Dims all lamps on the way there. */
+  uPlan: IUniform<number>;
+  /** How far the data colours have changed from those before to the present ones, 0 to 1. */
+  uChange: IUniform<number>;
   /** World units per pixel, for detail that fades with distance. */
   uPixel: IUniform<number>;
   /** Strength of the cloud shadows, 0 to 1. */
@@ -60,6 +64,8 @@ export function createUniforms(): SharedUniforms {
     uStir: { value: 0 },
     uUnderground: { value: 0 },
     uFlatten: { value: 0 },
+    uPlan: { value: 0 },
+    uChange: { value: 1 },
     uPixel: { value: 0.02 },
     uClouds: { value: 0 },
     tClouds: { value: createCloudTexture() },

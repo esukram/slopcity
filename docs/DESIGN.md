@@ -183,7 +183,7 @@ depth buffer, one directional light with a PCF shadow map, hemisphere fill light
   own pace, and its light bar follows the beam. One draw adds the glow around the bars. Without a crew, all of it is skipped.
 - **Morning mist** gathers from 4:30 over water and low ground and is gone by 9:00. It is no layer of its own: every lit
   material mixes it in by the height above the ground, in closed form. Its banks are looked up where the view crosses a
-  smooth layer above the land, so they pass in front of walls. Overlays hide it, and clouds wait until it thins.
+  smooth layer above the land, so they pass in front of walls. Clouds wait until it thins.
 - **Glow of street lamps:** every lit material adds the light that lamps scatter into the air in front of it, so the glow
   fades softly on walls, trees and slopes and needs no draw call. A small texture lists, for every patch of the view,
   the lamps whose glow reaches it. It is redrawn only when lamps change or the camera turns. Mist widens the glow. From
@@ -198,6 +198,11 @@ depth buffer, one directional light with a PCF shadow map, hemisphere fill light
 - **Underground view:** terrain becomes a dark contour sheet, buildings become ghost footprints, roads stay
   as faint lines for orientation. Pipes and tunnels are coloured by state (supplied, dry, overloaded). Stations carry their monthly passengers, trains run where
   people ride, and tunnels without passengers are grey.
+- **Light of overlays and the underground view:** both use exact noon without weather, so that their colours are always the
+  same. Everything changes over in about half a second as one movement and turns around at any point (`Glide`). A single
+  value, `uPlan`, blends the light of the hour with that of noon and fades lamps, windows, traffic lights, fires, smoke
+  and weather, so no other hour shows on the way. The city is pressed flat, for the underground view right into the
+  ground. Data colours fade from what was on screen: `setMode` keeps a copy of it in a small texture.
 - **Context loss:** all GPU data is derived from city state and models, so it is rebuilt.
 - **Shadows:** the shadow camera is fitted to the visible area plus the tallest caster and changes size only in fixed
   zoom steps. The sun changes its height through the day and swings a little to the side. The shadow camera is flattened

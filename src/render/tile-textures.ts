@@ -1,4 +1,4 @@
-import { DataTexture, LinearFilter, NearestFilter, RedFormat, RGBAFormat, UnsignedByteType } from "three";
+import { DataTexture, FloatType, LinearFilter, NearestFilter, RedFormat, RGBAFormat, UnsignedByteType } from "three";
 import { clamp, SEA_LEVEL, SIZE, TILES, tileAt, VSIZE } from "../sim/grid.ts";
 
 /**
@@ -8,11 +8,13 @@ import { clamp, SEA_LEVEL, SIZE, TILES, tileAt, VSIZE } from "../sim/grid.ts";
  * net:   connection masks (low 4 bits) and presence (bit 4) for road, rail, (unused), highway
  * ground: zone 0..6, flags, pipe mask, subway mask
  * overlay: value, kind, -, -
+ * before: colours that the overlay takes over from, times their strength, and strength
  */
 export interface TileTextures {
   net: DataTexture;
   ground: DataTexture;
   overlay: DataTexture;
+  before: DataTexture;
   height: DataTexture;
   /** Closeness to water, 0..1, smoothed. Decides where beaches are. */
   shore: DataTexture;
@@ -54,7 +56,8 @@ export function createTileTextures(): TileTextures {
   const canopy = new DataTexture(new Uint8Array(TILES * 16), SIZE * 4, SIZE * 4, RedFormat, UnsignedByteType);
   canopy.magFilter = LinearFilter;
   canopy.minFilter = LinearFilter;
-  return { net: tileTexture(), ground: tileTexture(), overlay: tileTexture(), height, shore, canopy };
+  const before = new DataTexture(new Float32Array(TILES * 4), SIZE, SIZE, RGBAFormat, FloatType);
+  return { net: tileTexture(), ground: tileTexture(), overlay: tileTexture(), before, height, shore, canopy };
 }
 
 export const bytesOf = (t: DataTexture): Uint8Array => t.image.data as Uint8Array;
