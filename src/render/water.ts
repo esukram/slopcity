@@ -78,7 +78,7 @@ vec2 d = vec2(0.95, 0.53), e = vec2(-d.y, d.x);
 vec4 bank = vec4(bedAt(q + d), bedAt(q - d), bedAt(q + e), bedAt(q - e));
 float basin = depth + (bed - dot(bank, vec4(0.25))) * ${STEP} * 0.75;
 float sand = vnoise(q * 0.45);
-float detail = (1.0 - smoothstep(0.03, 0.115, uPixel)) * (1.0 - max(uFlatten, uUnderground));
+float detail = (1.0 - smoothstep(0.03, 0.115, uPixel)) * (1.0 - uPlan);
 float deep = smoothstep(0.0, 1.9, basin + (sand - 0.5) * (0.24 + 0.32 * detail));
 vec3 water = mix(vec3(0.068, 0.54, 0.49), vec3(0.012, 0.112, 0.253), deep);
 water = mix(water, vec3(0.16, 0.34, 0.4), 0.3 * uFlatten);

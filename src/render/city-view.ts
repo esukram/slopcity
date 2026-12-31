@@ -200,7 +200,7 @@ export class CityView {
     this.light = new Daylight(this.shared);
     this.buildings = new Instances(material, modelFor, undefined, shadow);
     const standing = createBuildingMaterial(this.shared, true);
-    this.works = new Instances(standing, modelFor, undefined, shadow);
+    this.works = new Instances(standing, modelFor, undefined, createBuildingShadow(this.shared, false, true));
     const rising = createBuildingMaterial(this.shared, false, true);
     this.fresh = new Instances(rising, modelFor, undefined, createBuildingShadow(this.shared, true));
     this.buildings.group.add(this.fresh.group);
@@ -868,10 +868,9 @@ export class CityView {
     const u = this.shared;
     u.uTime.value += dt;
     if (running) u.uWind.value += dt;
-    const [shows, digs] = [this.overlay !== "none", this.underground];
-    this.flat.towards(+shows, dt);
-    const under = this.under.towards(+digs, dt);
-    const plan = this.plan.towards(+(shows || digs), dt);
+    this.flat.towards(this.overlay !== "none" ? 1 : 0, dt);
+    const under = this.under.towards(this.underground ? 1 : 0, dt);
+    const plan = this.plan.towards(this.overlay !== "none" || this.underground ? 1 : 0, dt);
     this.change.towards(1, dt);
     this.camera.update(dt, c.height);
     u.uPixel.value = 1 / this.camera.zoom;
@@ -895,15 +894,16 @@ export class CityView {
     // Clouds stay through dusk, while the sun is still strong. In the morning they show when the mist goes.
     const clouds = (1 - nightAt(hour) ** 3) * Math.max(0, 1 - 2.2 * mist);
     u.uClouds.value = Math.max(shower.rain, clouds) * (1 - plan);
-    // Pressed flat for the underground view, the city drops to one level below the ground, bridges too. Trains come up.
+    const surface = under < GONE;
+    this.buildings.group.visible = surface;
+    this.works.group.visible = surface;
+    this.streams.mesh.visible = surface;
+    this.flood.mesh.visible = surface;
+    this.moving.group.visible = surface;
+    // For the underground view the pressed city sinks in. Decks go with their traffic, high bridges at the very end.
     const sunk = under ** 8;
-    for (const { group } of [this.buildings, this.works, this.moving]) {
-      group.visible = under < GONE;
-      group.scale.y = 1 - sunk;
-      group.position.y = -0.3 * sunk;
-    }
-    this.streams.mesh.visible = under < 1;
-    this.flood.mesh.visible = under < 1;
+    this.buildings.group.position.y = -1.5 * sunk;
+    for (const { group } of [this.works, this.moving]) group.position.y = -0.5 * under ** 3 - 4 * sunk ** 2;
     this.below.group.visible = under > 0.5;
     this.below.group.position.y = under - 1;
     // What no overlay shows sinks in as far as the pressed ones are high.
@@ -937,7 +937,6 @@ export class CityView {
     this.vehicles.advance(dt, out, this.below);
     this.below.end();
     this.spin += dt;
-    // Shrinks what hovers above the city.
     const scale = 1 - this.shared.uUnderground.value;
     for (const w of this.turbines)
       out.add("rotor", { ...plain, x: w.x, y: w.y, z: w.z + 0.12, scale, roll: this.spin * w.speed });

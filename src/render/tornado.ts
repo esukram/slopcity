@@ -59,8 +59,7 @@ void main() {
 const bodyFragment = /* glsl */ `
 ${NOISE}
 ${VORTEX}
-uniform float uNight;
-uniform float uPlan;
+uniform float uNight, uPlan;
 varying vec3 vWind;
 varying float vLight;
 void main() {
@@ -151,8 +150,7 @@ void main(){
 }`;
 
 const wispsFragment = /* glsl */ `
-uniform float uNight;
-uniform float uPlan;
+uniform float uNight, uPlan;
 varying float vOpacity;
 void main(){
   gl_FragColor = vec4(vec3(0.82,0.87,0.93)*(1.0-0.64*uNight), vOpacity*(1.0-uPlan));
@@ -163,8 +161,7 @@ void main(){
 const debrisVertex = /* glsl */ `
 ${NOISE}
 ${VORTEX}
-uniform float uNight;
-uniform float uPlan;
+uniform float uNight, uPlan;
 uniform float uSpray;
 varying vec4 vColor;
 varying vec2 vUv;

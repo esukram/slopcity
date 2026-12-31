@@ -78,10 +78,10 @@ export class Daylight {
     this.group.add(this.sun, this.sun.target, this.sky);
   }
 
-  /** `time` is 0..24 and `rain` the strength of rain clouds, 0..1. Both are purely cosmetic. */
-  update(time: number, rain: number, view: CityCamera, width: number, height: number): void {
+  /** `hour` is 0..24 and `cover` the strength of rain clouds, 0..1. Both are purely cosmetic. */
+  update(hour: number, cover: number, view: CityCamera, width: number, height: number): void {
     const plan = this.shared.uPlan.value;
-    const [hour, cover] = plan === 1 ? [12, 0] : [time, rain];
+    if (plan === 1) [hour, cover] = [12, 0];
     const day = smooth(5.5, 8, hour) * (1 - smooth(17.5, 20, hour));
     const dusk = Math.max(0, 1 - Math.abs(hour - 18.6) / 1.5);
     // The colours of the morning come before its light does.

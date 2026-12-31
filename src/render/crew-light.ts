@@ -153,7 +153,7 @@ void main() {
       }
       if (level < 0) beacons.delete(key);
     }
-    // Overlays and the underground view hide it together with the light of fires.
+    // Overlays and the underground view hide it at the same moment as the light of fires.
     if (uPlan.value === 1) return;
     uCrew.value = (0.6 + 24 * night) * show;
     material.uniforms.uScale.value = scale;

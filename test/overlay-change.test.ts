@@ -30,14 +30,15 @@ test("a change turns around on the way without a jump and stays within its bound
   }
 });
 
-test("a new overlay starts from the colours on screen", () => {
+test("a new overlay starts from the colours on screen, also in the middle of a change", () => {
   const before = new Float32Array(8);
-  // The highest value of an overlay that is good when high, and a tile without data.
+  // The highest value of one overlay, the lowest of another, and a tile without data.
   const power = Uint8Array.from([255, 2, 0, 0, 0, 0, 0, 0]);
+  const cover = Uint8Array.from([0, 3, 0, 0, 0, 0, 0, 0]);
   keepColours(before, power, 0.5);
   expect(before[1]).toBeCloseTo(0.5 * 0.52 * 0.78, 5);
   expect(before[3]).toBeCloseTo(0.5 * 0.78, 5);
-  keepColours(before, power, 1);
-  expect(before[1]).toBeCloseTo(0.52 * 0.78, 5);
+  keepColours(before, cover, 0.25);
+  expect(before[1]).toBeCloseTo((0.75 * 0.5 * 0.52 + 0.25 * 0.2) * 0.78, 5);
   expect([...before.slice(4)]).toEqual([0, 0, 0, 0]);
 });

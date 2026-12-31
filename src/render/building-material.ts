@@ -9,8 +9,7 @@ import type { SharedUniforms } from "./uniforms.ts";
 const SWAY = /* glsl */ `
 attribute vec4 wall;
 attribute vec4 iState;
-uniform float uFlatten;
-uniform float uUnderground;
+uniform float uFlatten, uUnderground;
 uniform float uWind;
 uniform float uPixel;
 ${NOISE}
@@ -83,7 +82,7 @@ if (vGone < 0.0) {
 }`;
 
 /** Depth pass for the shadows of the same models, so that the shadow of a tree sways with it. */
-export function createBuildingShadow(shared: SharedUniforms, rising = false): MeshDepthMaterial {
+export function createBuildingShadow(shared: SharedUniforms, rising = false, standing = false): MeshDepthMaterial {
   const material = new MeshDepthMaterial();
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, shared);
@@ -91,10 +90,10 @@ export function createBuildingShadow(shared: SharedUniforms, rising = false): Me
       .replace("#include <common>", `#include <common>\n${rising ? "attribute vec4 iTint;" : ""}\n${SWAY}`)
       .replace(
         "#include <begin_vertex>",
-        `#include <begin_vertex>\n${rising ? RISE : ""}\n${PRESS}\ntransformed += windSway().xyz;`,
+        `#include <begin_vertex>\n${rising ? RISE : ""}\n${standing ? "" : PRESS}\ntransformed += windSway().xyz;`,
       );
   };
-  material.customProgramCacheKey = () => `slop-city-building-shadow-${rising}`;
+  material.customProgramCacheKey = () => `slop-city-building-shadow-${standing}-${rising}`;
   return material;
 }
 
@@ -165,7 +164,7 @@ vColor.rgb *= 1.0 + 0.3 * sway.w;`,
         /* glsl */ `#include <common>
 uniform float uStir;
 uniform float uTime;
-uniform float uFlatten;
+uniform float uFlatten, uUnderground;
 varying vec4 vWall;
 varying vec3 vLocal;
 varying vec3 vTint;
@@ -294,7 +293,10 @@ if (style == ${Facade.tiles}) {
 }
 float grey = dot(diffuseColor.rgb, vec3(0.33));
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(grey * 0.75, grey * 0.68, grey * 0.58), vState.z * 0.75);
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(grey * 0.55 + 0.12), uFlatten * 0.85);${rising ? BREAK : ""}`,
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(grey * 0.55 + 0.12), uFlatten * 0.85);
+// On the way to the underground view it looks like its footprint on the sheet, so nobody sees it cross the ground.
+float ghost = smoothstep(0.1, 0.6, uUnderground) * (1.0 - smoothstep(0.9, 1.0, uUnderground));
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.15, 0.19, 0.25), ghost);${rising ? BREAK : ""}`,
       )
       .replace(
         "#include <emissivemap_fragment>",

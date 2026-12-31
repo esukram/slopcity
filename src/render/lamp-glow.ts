@@ -67,12 +67,13 @@ export class LampGlow {
   constructor(private readonly shared: SharedUniforms) {}
 
   update({ azimuth, target, zoom }: CityCamera, width: number, height: number, pixelRatio: number): void {
-    const { uNight, tLamp, tGlow, uGlow } = this.shared;
-    uGlow.value.w = uNight.value > 0 ? 1 : 0;
+    const { uNight, uUnderground, tLamp, tGlow, uGlow } = this.shared;
+    // Gone before the posts are.
+    uGlow.value.w = uNight.value > 0 ? Math.max(0, 1 - 1.5 * uUnderground.value) : 0;
     if (uGlow.value.w === 0) return;
     const [u, v] = patchAt(target.x, target.y, target.z, azimuth);
     const scale = FINE / zoom;
-    uGlow.value.set(u - (width / 2) * scale, v - (height / 2) * scale, scale / pixelRatio, 1);
+    uGlow.value.set(u - (width / 2) * scale, v - (height / 2) * scale, scale / pixelRatio, uGlow.value.w);
     if (Math.abs(azimuth - this.azimuth) < 2e-4 && tLamp.value.version === this.version) return;
     this.azimuth = azimuth;
     this.version = tLamp.value.version;
