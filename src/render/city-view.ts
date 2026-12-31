@@ -55,6 +55,8 @@ import { type Net, type NetworkMaps, Vehicles } from "./vehicles.ts";
 import { Flood, Water } from "./water.ts";
 
 const WHITE = [1, 1, 1] as const;
+/** Too small to see. It gets the shaders of its pool ready. */
+const NOTHING = { x: 0, y: 0, z: 0, scale: 0, turn: 0, tint: WHITE, seed: 0, powered: 0, abandoned: 0, occupancy: 0 };
 /** Height of the highway deck above the ground. */
 const DECK = 0.3;
 /** From here on, whatever sinks into the ground on the way to another view is out of sight. */
@@ -215,8 +217,7 @@ export class CityView {
     this.fresh = new Instances(rising, modelFor, createBuildingShadow(this.shared, true));
     this.buildings.group.add(this.fresh.group);
     // A site too small to see gets the shaders ready now, or the first building would make the game stutter.
-    const nothing = { scale: 0, turn: 0, tint: WHITE, seed: 0, powered: 0, abandoned: 0, occupancy: 0 };
-    this.fresh.add("site:1", { ...nothing, x: 0, y: 0, z: 0 });
+    this.fresh.add("site:1", NOTHING);
     this.fresh.end();
     this.trees = new Forest(material, shadow, this.tiles.canopy);
     this.moving = new Instances(material, modelFor, shadow);
@@ -926,6 +927,8 @@ export class CityView {
 
     this.raise(c, dt);
     this.moving.begin();
+    // The view may start where nothing else uses the material of the models. See lighten.
+    if (!this.warm) this.moving.add("site:1", NOTHING);
     this.pieces.update(u.uTime.value, dt, this.particles, this.moving);
     this.animate(c, running ? dt : 0);
     this.ships.update(c, dt, running, this.particles);

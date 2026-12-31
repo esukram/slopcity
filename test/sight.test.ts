@@ -30,16 +30,23 @@ function setUp() {
     sight.update(camera.camera, light.shadowCamera, camera.zoom);
     trees.look(sight);
   };
-  /** The tiles whose trees are drawn. */
-  const drawn = () => {
+  const tiles = () => {
     const at = mesh.instanceMatrix.array;
     return new Set(Array.from({ length: mesh.count }, (_, i) => `${at[i * 16 + 12]} ${at[i * 16 + 14]}`));
+  };
+  /** The tiles whose trees are drawn for the shadows, and then for the camera. */
+  const drawn = () => {
+    const shadows = tiles();
+    Reflect.apply(mesh.onBeforeRender, mesh, []);
+    const view = tiles();
+    Reflect.apply(mesh.onAfterRender, mesh, []);
+    return { shadows, view };
   };
   return { camera, light, sight, frame, drawn };
 }
 
 test("whatever the camera or the light sees is drawn, also between two refills", () => {
-  const { camera, light, sight, frame, drawn } = setUp();
+  const { camera, light, frame, drawn } = setUp();
   const p = new Vector3();
   for (let k = 0; k < 90; k++) {
     camera.pan(9, k % 30 < 15 ? 7 : -4);
@@ -48,18 +55,17 @@ test("whatever the camera or the light sees is drawn, also between two refills",
     frame(8 + k / 20);
     const shown = drawn();
     const pairs = [
-      [camera.camera, sight.view],
-      [light.shadowCamera, sight.light],
+      [camera.camera, shown.view],
+      [light.shadowCamera, shown.shadows],
     ] as const;
-    for (const [c, { frustum }] of pairs) {
+    for (const [c, trees] of pairs) {
       const space = new Frustum().setFromProjectionMatrix(
         new Matrix4().multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse),
       );
       for (let x = 0.5; x < SIZE; x++) {
         for (let z = 0.5; z < SIZE; z++) {
           if (!space.containsPoint(p.set(x, 0.4, z))) continue;
-          // The trees that are only there for their shadows must not make up for one that is missing in view.
-          if (!frustum.containsPoint(p) || !shown.has(`${x} ${z}`)) throw new Error(`frame ${k}: no tree at ${x} ${z}`);
+          if (!trees.has(`${x} ${z}`)) throw new Error(`frame ${k}: no tree at ${x} ${z}`);
         }
       }
     }
@@ -72,6 +78,6 @@ test("most of the map is left out up close, and nothing is refilled while the vi
   const { version } = sight;
   for (let k = 0; k < 60; k++) frame(12);
   expect(sight.version).toBe(version);
-  expect(drawn().size).toBeGreaterThan(500);
-  expect(drawn().size).toBeLessThan((SIZE * SIZE) / 4);
+  expect(drawn().shadows.size).toBeGreaterThan(500);
+  expect(drawn().shadows.size).toBeLessThan((SIZE * SIZE) / 4);
 });
