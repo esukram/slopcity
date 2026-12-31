@@ -161,7 +161,12 @@ depth buffer, one directional light with a PCF shadow map, hemisphere fill light
   refilled every frame. The simulation knows nothing about it. Buildings that have left the city sink back through the
   same pool: at once and cleanly for the bulldozer, slowly at first and then with growing speed in a collapse. Their dust
   has particle slots of its own. Pieces fly off (`Pieces`): their whole way is settled when they break off.
-- **Forest** instances are grouped by species in 32×32 tile chunks so the camera can skip distant stands.
+- **Only what is in sight:** buildings and trees are chosen one by one, those in view first and then those that only
+  throw a shadow into it (`Sight`, `Instances.look`). Both spaces have some room around them, so the selection changes
+  only every few frames while the view moves.
+- **Programs for fair weather:** code for fires, beacons, rain and mist slows down every pixel even when it is skipped. So
+  buildings, trees and the ground have a second program without it (`setCalm`). Both are ready soon after the start.
+- **Forest** instances are grouped by species.
   A single-channel texture stores canopy shade at four samples per tile along each axis. Branch details
   appear above 34 pixels per tile.
 - **The tornado** uses a continuous mesh that curls into the eye. The vertex shader bends the funnel,

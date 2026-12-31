@@ -41,7 +41,7 @@ export class Sight {
 
   update(camera: Camera, light: Camera, zoom: number): void {
     // After zooming in, the old space would hold the new one but let far too much through.
-    const near = zoom > 1.15 * this.zoom || zoom < this.zoom;
+    const near = zoom > 1.15 * this.zoom;
     if (!near && this.view.holds(camera) && this.light.holds(light)) return;
     this.zoom = zoom;
     this.view.take(camera, SLACK / zoom);
