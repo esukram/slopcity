@@ -169,7 +169,7 @@ depth buffer, one directional light with a PCF shadow map, hemisphere fill light
   moving actors between emergency ticks without writing to the simulation.
 - **Windows** are drawn in the fragment shader from wall coordinates, not as geometry. A vertex attribute marks walls, so
   roofs, chimneys and plinths get none. At night a hashed
-  share of them glows, and none in a building without power. A blackout is visible as a dark district.
+  share of them glows, and none in a building without power. A blackout is visible as a dark district, street lamps included.
 - **Height step:** 0.42 of a tile width. The steepest shape, a single raised corner, is then 31 degrees
   and stays visible from behind at a camera elevation of 35 degrees.
 - **Rotation:** the camera turns 90 degrees with a short animation. The light turns with it, so the visible

@@ -552,7 +552,7 @@ export class CityView {
       if (bend) [ux, uz, shift] = [(links & E ? -1 : 1) * (links & S ? 0.94 : 0.34), links & S ? -0.34 : 0.94, 0.5];
       const x = (bend ? (links & E) / E : 0.5) + ux * shift;
       const z = (bend ? (links & S) / S : 0.5) + uz * shift;
-      const powered = c.power[t] === 1 ? 0 : 1;
+      const powered = this.power?.lit(t) ? 1 : 0;
       const order = Math.floor(256 * hash2(tx, ty, 8));
       const [hx, hz] = [x + 0.196 * ux, z + 0.196 * uz];
       const level = 8 * surfaceHeight(c.height, tx + hx, ty + hz) + 0.5;
@@ -789,7 +789,7 @@ export class CityView {
     const up = this.maps.ramp[t] - 1;
     if (up >= 0) {
       const turn = [Math.PI / 2, 0, -Math.PI / 2, Math.PI][up];
-      this.works.add("slip", { ...plain, x, y: ground, z, turn, tilt, powered: c.power[t] === 1 ? 0 : 1 });
+      this.works.add("slip", { ...plain, x, y: ground, z, turn, tilt, powered: this.power?.lit(t) ? 1 : 0 });
     }
     if (s & LINE) {
       if (this.spanOver(c, t)) return;
