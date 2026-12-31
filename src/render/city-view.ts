@@ -1,4 +1,14 @@
-import { Color, MathUtils, PCFShadowMap, Scene, Vector3, WebGLRenderer } from "three";
+import {
+  Color,
+  type Material,
+  MathUtils,
+  Mesh,
+  MeshLambertMaterial,
+  PCFShadowMap,
+  Scene,
+  Vector3,
+  WebGLRenderer,
+} from "three";
 import { modelFor, shapeOf } from "../models/catalogue.ts";
 import { SCHEMES } from "../models/palette.ts";
 import { CAMBER, deckSag } from "../models/structures.ts";
@@ -31,6 +41,7 @@ import { highest, isFlat, isWet, lowest, slopeDirection, surfaceHeight } from ".
 import { nearestRoad } from "../sim/traffic.ts";
 import { createBuildingMaterial, createBuildingShadow } from "./building-material.ts";
 import { CityCamera } from "./camera.ts";
+import { setCalm } from "./clouds.ts";
 import { STEP, WATER_Y } from "./constants.ts";
 import { CrewLight } from "./crew-light.ts";
 import { Daylight, DRY, mistAt, nightAt } from "./daylight.ts";
@@ -149,6 +160,8 @@ export class CityView {
   private readonly born = new WeakMap<Building, { at: number; ready: number }>();
   private readonly trees: Forest;
   private readonly sight = new Sight();
+  /** Which programs are in use. Null before the first frame. */
+  private calm: boolean | null = null;
   private readonly moving: Instances;
   private readonly below: Instances;
   private readonly particles: Particles;
@@ -933,8 +946,26 @@ export class CityView {
     this.sight.update(this.camera.camera, this.light.shadowCamera, this.camera.zoom);
     this.buildings.look(this.sight);
     this.trees.look(this.sight);
+    this.lighten();
     this.renderer.info.reset();
     this.renderer.render(this.scene, this.camera.camera);
+  }
+
+  /** Takes the lighter programs while nothing burns, rains or hangs in the air and no crew is out. */
+  private lighten(): void {
+    const { uFire, uCrew, uRain, uWet, uMist } = this.shared;
+    const calm = [uFire, uCrew, uRain, uWet, uMist].every((u) => u.value === 0);
+    if (calm === this.calm) return;
+    const materials = new Set<Material>();
+    this.scene.traverse((o) => {
+      if (o instanceof Mesh && o.material instanceof MeshLambertMaterial) materials.add(o.material);
+    });
+    // At first both get ready, or the first shower or fire would make the game stutter.
+    for (const now of this.calm === null ? [!calm, calm] : [calm]) {
+      for (const m of materials) setCalm(m, now);
+      if (this.calm === null) this.renderer.compile(this.scene, this.camera.camera);
+    }
+    this.calm = calm;
   }
 
   private animate(c: City, dt: number): void {

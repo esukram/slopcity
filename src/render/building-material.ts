@@ -213,9 +213,11 @@ if (style == ${Facade.tiles}) {
     diffuseColor.rgb *= 0.91 - 0.28*rim + detail*(0.16*grain-0.18*seam);
   }
 } else if (style == ${Facade.foliage}) {
-  vec2 leaf = vLocal.xz + vLocal.y * vec2(0.55,-0.83);
-  float light = vnoise(leaf * 18.0 + vState.x*12.0);
-  diffuseColor.rgb *= 1.0 + detail * 0.42 * (light - 0.5);
+  if (detail > 0.0) {
+    vec2 leaf = vLocal.xz + vLocal.y * vec2(0.55,-0.83);
+    float light = vnoise(leaf * 18.0 + vState.x*12.0);
+    diffuseColor.rgb *= 1.0 + detail * 0.42 * (light - 0.5);
+  }
 } else if (style == ${Facade.pool}) {
   vec2 surface = vLocal.xz * vec2(7.5,23.0);
   float ripple = vnoise(surface + vec2(uTime*0.68,0.0)) + 0.5*vnoise(surface*2.0-uTime*0.45);
