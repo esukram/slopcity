@@ -118,8 +118,7 @@ void main() {
     const data = tCrew.value.image.data as Uint8ClampedArray;
     // Only what is in reach, because the map is large.
     for (const { spots } of beacons.values()) for (const s of spots) sums.fill(0, s.at, s.at + 4);
-    const night = uNight.value ** 0.8;
-    const show = 1 - uPlan.value;
+    const [night, show] = [uNight.value ** 0.8, 1 - uPlan.value];
     let n = 0;
     for (const [key, b] of beacons) {
       const on = this.posts.has(key);

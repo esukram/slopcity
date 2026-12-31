@@ -240,7 +240,8 @@ if (uUnderground > 0.0) {
   vec3 sheet = mix(vec3(0.05, 0.065, 0.1), vec3(0.1, 0.13, 0.19), clamp(altitude / 14.0, 0.0, 1.0));
   if (altitude < 0.0) sheet = vec3(0.03, 0.08, 0.13);
   sheet = mix(sheet, vec3(0.2, 0.26, 0.36), contour * steep * 6.0);
-  if (net.x > 0 || net.w > 0) sheet = mix(sheet, vec3(0.2, 0.23, 0.29), inside(network(p, (net.x > 0 ? net.x : net.w) & 15, 0.1).x, 0.26));
+  // As wide as the deck of a highway while that crosses the ground.
+  if (net.x > 0 || net.w > 0) sheet = mix(sheet, vec3(0.2, 0.23, 0.29), inside(network(p, (net.x > 0 ? net.x : net.w) & 15, 0.1).x, net.x > 0 ? 0.26 : 0.26 + 0.2 * (1.0 - smoothstep(0.8, 1.0, uUnderground))));
   if (built) sheet = mix(sheet, vec3(0.2, 0.25, 0.34), inside(max(abs(p.x), abs(p.y)), 0.5) * 0.75);
   if (zone > 0) {
     int k = (zone - 1) % 3;

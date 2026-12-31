@@ -1,4 +1,4 @@
-import { Color, DirectionalLight, type Frustum, Group, HemisphereLight, MathUtils, Matrix4, Vector3 } from "three";
+import { Color, DirectionalLight, type Frustum, Group, HemisphereLight, Matrix4, Vector3 } from "three";
 import { hash2 } from "../sim/rng.ts";
 import type { CityCamera } from "./camera.ts";
 import { ELEVATION } from "./constants.ts";
@@ -177,7 +177,7 @@ export class Daylight {
 }
 
 /** Halfway between two strengths of light as the eye sees them. A plain mean would look almost like the brighter one. */
-const between = (a: number, b: number, t: number): number => MathUtils.lerp(Math.sqrt(a), Math.sqrt(b), t) ** 2;
+const between = (a: number, b: number, t: number): number => ((1 - t) * Math.sqrt(a) + t * Math.sqrt(b)) ** 2;
 
 /** 0 by day, 1 at night. */
 export const nightAt = (hour: number): number => 1 - smooth(5.8, 7.2, hour) * (1 - smooth(17.8, 19.4, hour));

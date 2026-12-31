@@ -173,6 +173,8 @@ export class CityView {
   private overlay: OverlayKey = "none";
   private power: PowerSurvey | null = null;
   private underground = false;
+  /** Strength of the cloud shadows without regard to mist. */
+  private clouds = 0;
   private readonly flat = new Glide(this.shared.uFlatten);
   private readonly under = new Glide(this.shared.uUnderground);
   private readonly plan = new Glide(this.shared.uPlan);
@@ -868,6 +870,7 @@ export class CityView {
     const u = this.shared;
     u.uTime.value += dt;
     if (running) u.uWind.value += dt;
+    const ease = 1 - Math.exp(-dt * 9);
     this.flat.towards(this.overlay !== "none" ? 1 : 0, dt);
     const under = this.under.towards(this.underground ? 1 : 0, dt);
     const plan = this.plan.towards(this.overlay !== "none" || this.underground ? 1 : 0, dt);
@@ -892,8 +895,8 @@ export class CityView {
       this.newLand = false;
     }
     // Clouds stay through dusk, while the sun is still strong. In the morning they show when the mist goes.
-    const clouds = (1 - nightAt(hour) ** 3) * Math.max(0, 1 - 2.2 * mist);
-    u.uClouds.value = Math.max(shower.rain, clouds) * (1 - plan);
+    this.clouds += (1 - nightAt(hour) ** 3 - this.clouds) * ease;
+    u.uClouds.value = Math.max(shower.rain, this.clouds * Math.max(0, 1 - 2.2 * mist)) * (1 - plan);
     const surface = under < GONE;
     this.buildings.group.visible = surface;
     this.works.group.visible = surface;
@@ -903,7 +906,7 @@ export class CityView {
     // For the underground view the pressed city sinks in. Decks go with their traffic, high bridges at the very end.
     const sunk = under ** 8;
     this.buildings.group.position.y = -1.5 * sunk;
-    for (const { group } of [this.works, this.moving]) group.position.y = -0.5 * under ** 3 - 4 * sunk ** 2;
+    for (const { group } of [this.works, this.moving]) group.position.y = -0.5 * under ** 3 - 6 * sunk ** 2;
     this.below.group.visible = under > 0.5;
     this.below.group.position.y = under - 1;
     // What no overlay shows sinks in as far as the pressed ones are high.
@@ -938,8 +941,8 @@ export class CityView {
     this.below.end();
     this.spin += dt;
     const scale = 1 - this.shared.uUnderground.value;
-    for (const w of this.turbines)
-      out.add("rotor", { ...plain, x: w.x, y: w.y, z: w.z + 0.12, scale, roll: this.spin * w.speed });
+    for (const { x, y, z, speed } of this.turbines)
+      out.add("rotor", { ...plain, x, y: y - 1.59 * (1 - scale), z: z + 0.12, scale, roll: this.spin * speed });
     this.addPlane(c, out, scale);
     this.tornado.group.visible = false;
     this.shared.uTornado.value.set(-1, -1);

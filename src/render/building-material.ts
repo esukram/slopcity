@@ -274,7 +274,7 @@ if (style == ${Facade.tiles}) {
   float beat = uStir / 300.0 + fract(own * 97.0);
   float level = abs(2.0 * fract(own + (floor(beat) + smoothstep(0.0, 0.0012, fract(beat))) / 60.0) - 1.0);
   float edge = 0.002 * lit * vState.w + 1e-5;
-  float on = mix(smoothstep(0.0, edge, share - level), share, far) * vState.y * (1.0 - vState.z) * (1.0 - uPlan);
+  float on = mix(smoothstep(0.0, edge, share - level), share, far) * vState.y * (1.0 - vState.z) * (1.0 - uPlan) * (1.0 - uUnderground);
   // Lamplight takes the place of the sky in the pane, so it looks warm at dusk too.
   diffuseColor.rgb *= 1.0 - 0.7 * mask * on;
   vec3 lamp = mix(vec3(1.0, 0.62, 0.24), vec3(1.0, 0.86, 0.6), fract(own * 7.3));
@@ -293,10 +293,10 @@ if (style == ${Facade.tiles}) {
 }
 float grey = dot(diffuseColor.rgb, vec3(0.33));
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(grey * 0.75, grey * 0.68, grey * 0.58), vState.z * 0.75);
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(grey * 0.55 + 0.12), uFlatten * 0.85);
-// On the way to the underground view it looks like its footprint on the sheet, so nobody sees it cross the ground.
-float ghost = smoothstep(0.1, 0.6, uUnderground) * (1.0 - smoothstep(0.9, 1.0, uUnderground));
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.25, 0.34), ghost);${rising ? BREAK : ""}`,
+// The city sinks in the colour of its footprints. Trains, which have occupants unlike decks, stay as they are.
+float ghost = smoothstep(0.1, 0.6, uUnderground)${standing ? " * (1.0 - vState.w)" : ""};
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.25, 0.34), ghost);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(grey * 0.55 + 0.12), uFlatten * 0.85);${rising ? BREAK : ""}`,
       )
       .replace(
         "#include <emissivemap_fragment>",
