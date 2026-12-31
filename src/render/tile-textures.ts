@@ -8,7 +8,7 @@ import { clamp, SEA_LEVEL, SIZE, TILES, tileAt, VSIZE } from "../sim/grid.ts";
  * net:   connection masks (low 4 bits) and presence (bit 4) for road, rail, (unused), highway
  * ground: zone 0..6, flags, pipe mask, subway mask
  * overlay: value, kind, -, -
- * before: the data colours that the present ones take over from, times their strength in the last channel
+ * before: colours that the overlay takes over from, times their strength, and strength
  */
 export interface TileTextures {
   net: DataTexture;

@@ -78,10 +78,7 @@ export class Daylight {
     this.group.add(this.sun, this.sun.target, this.sky);
   }
 
-  /**
-   * `time` is 0..24 and `rain` the strength of rain clouds, 0..1. Both are purely cosmetic. Overlays and the underground
-   * view use exact noon. On the way there the two lights blend, so that no other hour shows in between.
-   */
+  /** `time` is 0..24 and `rain` the strength of rain clouds, 0..1. Both are purely cosmetic. */
   update(time: number, rain: number, view: CityCamera, width: number, height: number): void {
     const plan = this.shared.uPlan.value;
     const [hour, cover] = plan === 1 ? [12, 0] : [time, rain];
@@ -108,6 +105,7 @@ export class Daylight {
     this.sun.intensity = value((m) => m.sunPower);
     // The clouds take the sun, see CLOUDS, and scatter its light.
     this.sky.intensity = value((m) => m.fill) * (1 + (0.25 + 0.15 * day) * cover);
+    // On the way to exact noon the two lights blend, so that no other hour shows in between.
     if (plan > 0 && plan < 1) {
       const colours = [this.sun.color, DAY.sun, this.sky.color, DAY.sky, this.sky.groundColor, DAY.bounce];
       colours.push(this.background, DAY.background);

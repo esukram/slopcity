@@ -6,20 +6,20 @@ const run = (g: Glide, target: number, seconds: number, rate = 60): number[] =>
   Array.from({ length: Math.round(seconds * rate) }, () => g.towards(target, 1 / rate));
 
 test("a change can be read after a quarter of a second and really arrives", () => {
-  const way = run(new Glide(), 1, 0.7);
+  const way = run(new Glide({ value: 0 }), 1, 0.7);
   expect(way[14]).toBeGreaterThan(0.89);
   expect(way.at(-1)).toBe(1);
   expect(way.every((v, i) => i === 0 || v >= way[i - 1])).toBe(true);
-  expect(run(new Glide(1), 0, 0.7).at(-1)).toBe(0);
+  expect(run(new Glide({ value: 1 }), 0, 0.7).at(-1)).toBe(0);
 });
 
 test("a change goes the same way at every frame rate", () => {
-  const at = (rate: number) => run(new Glide(), 1, 0.2, rate).at(-1);
+  const at = (rate: number) => run(new Glide({ value: 0 }), 1, 0.2, rate).at(-1);
   expect(at(20)).toBeCloseTo(at(200)!, 9);
 });
 
 test("a change turns around on the way without a jump and stays within its bounds", () => {
-  const g = new Glide();
+  const g = new Glide({ value: 0 });
   let last = 0;
   for (let i = 0; i < 40; i++) {
     for (const v of run(g, i % 2 ? 0 : 1, 0.05 + 0.01 * (i % 7))) {

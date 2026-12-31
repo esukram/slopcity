@@ -173,11 +173,10 @@ export class CityView {
   private overlay: OverlayKey = "none";
   private power: PowerSurvey | null = null;
   private underground = false;
-  /** Overlay, underground view, either of them, and the change of the data colours. */
-  private readonly flat = new Glide();
-  private readonly under = new Glide();
-  private readonly plan = new Glide();
-  private readonly change = new Glide(1);
+  private readonly flat = new Glide(this.shared.uFlatten);
+  private readonly under = new Glide(this.shared.uUnderground);
+  private readonly plan = new Glide(this.shared.uPlan);
+  private readonly change = new Glide(this.shared.uChange);
   /** The land or its streams have changed since the last mist. */
   private newLand = true;
   private width = 1;
@@ -283,7 +282,7 @@ export class CityView {
   setMode(overlay: OverlayKey, underground: boolean): void {
     if (overlay !== this.overlay) {
       // The change starts from what is on screen, also in the middle of another one.
-      keepColours(this.tiles.before.image.data as Float32Array, bytesOf(this.tiles.overlay), this.change.value);
+      keepColours(this.tiles.before.image.data as Float32Array, bytesOf(this.tiles.overlay), this.shared.uChange.value);
       this.tiles.before.needsUpdate = true;
       this.change.jump(0);
     }
@@ -869,12 +868,11 @@ export class CityView {
     const u = this.shared;
     u.uTime.value += dt;
     if (running) u.uWind.value += dt;
-    const flat = this.flat.towards(this.overlay !== "none" ? 1 : 0, dt);
-    const under = this.under.towards(this.underground ? 1 : 0, dt);
-    // Stays at 1 on the way from an overlay to the underground view.
-    const plan = this.plan.towards(this.overlay !== "none" || this.underground ? 1 : 0, dt);
-    [u.uFlatten.value, u.uUnderground.value, u.uPlan.value] = [flat, under, plan];
-    u.uChange.value = this.change.towards(1, dt);
+    const [shows, digs] = [this.overlay !== "none", this.underground];
+    this.flat.towards(+shows, dt);
+    const under = this.under.towards(+digs, dt);
+    const plan = this.plan.towards(+(shows || digs), dt);
+    this.change.towards(1, dt);
     this.camera.update(dt, c.height);
     u.uPixel.value = 1 / this.camera.zoom;
     u.uRain.value = shower.rain * (1 - plan);
@@ -939,8 +937,8 @@ export class CityView {
     this.vehicles.advance(dt, out, this.below);
     this.below.end();
     this.spin += dt;
-    // What hovers above the pressed city shrinks away for the underground view.
-    const scale = 1 - this.under.value;
+    // Shrinks what hovers above the city.
+    const scale = 1 - this.shared.uUnderground.value;
     for (const w of this.turbines)
       out.add("rotor", { ...plain, x: w.x, y: w.y, z: w.z + 0.12, scale, roll: this.spin * w.speed });
     this.addPlane(c, out, scale);

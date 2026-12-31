@@ -98,20 +98,17 @@ export function paintOverlay(c: City, key: OverlayKey, power: PowerSurvey, out: 
   }
 }
 
-/**
- * Moves the colours in `before` a `share` of the way to those of the `present` overlay, like the ground shader does.
- * They are multiplied by their strength, which is 0 where nothing is painted.
- */
+/** Moves `before` a `share` of the way to the `present` overlay as the ground shader paints it: colour times strength, strength. */
 export function keepColours(before: Float32Array, present: Uint8Array, share: number): void {
-  for (let i = 0; i < before.length; i += 4) {
-    const v = present[i] / 255;
-    const kind = present[i + 1] as Ramp | 0;
+  for (let i = 0; i < before.length; i++) {
+    const k = i % 4;
+    const tile = i - k;
+    const kind = present[tile + 1] as Ramp | 0;
+    const v = present[tile] / 255;
     const strength = kind === 0 ? 0 : kind === 1 ? 0.25 + 0.6 * MathUtils.smoothstep(v, 0, 0.25) : 0.78;
     const step = v < 0.5 ? 0 : 3;
     const ramp = RAMPS[kind || 1];
-    for (let k = 0; k < 4; k++) {
-      const colour = k < 3 ? MathUtils.lerp(ramp[step + k], ramp[step + 3 + k], 2 * v - step / 3) : 1;
-      before[i + k] += (colour * strength - before[i + k]) * share;
-    }
+    const colour = k < 3 ? MathUtils.lerp(ramp[step + k], ramp[step + 3 + k], 2 * v - step / 3) : 1;
+    before[i] += (colour * strength - before[i]) * share;
   }
 }
