@@ -296,7 +296,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(grey * 0.75, grey * 0.68, grey * 0
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(grey * 0.55 + 0.12), uFlatten * 0.85);
 // On the way to the underground view it looks like its footprint on the sheet, so nobody sees it cross the ground.
 float ghost = smoothstep(0.1, 0.6, uUnderground) * (1.0 - smoothstep(0.9, 1.0, uUnderground));
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.15, 0.19, 0.25), ghost);${rising ? BREAK : ""}`,
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.25, 0.34), ghost);${rising ? BREAK : ""}`,
       )
       .replace(
         "#include <emissivemap_fragment>",
