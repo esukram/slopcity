@@ -1,7 +1,7 @@
-import { Box3, type DataTexture, type Frustum, Group, type Material, Sphere, Vector3 } from "three";
+import type { DataTexture, Material } from "three";
 import { modelFor } from "../models/catalogue.ts";
 import type { City } from "../sim/city.ts";
-import { clamp, MAX_HEIGHT, SEA_LEVEL, SIZE, TILES, vertexAt, xOf, yOf } from "../sim/grid.ts";
+import { SEA_LEVEL, TILES, vertexAt, xOf, yOf } from "../sim/grid.ts";
 import { hash2 } from "../sim/rng.ts";
 import { surfaceHeight } from "../sim/terrain.ts";
 import { STEP } from "./constants.ts";
@@ -9,50 +9,18 @@ import { Instances } from "./instances.ts";
 import type { Stone } from "./streams.ts";
 import { bytesOf, shadeCanopy } from "./tile-textures.ts";
 
-const SIDE = 32;
-const ROW = SIZE / SIDE;
-
-/** Trees and stream banks in bounded groups, so a close view can skip most of the forest. */
-export class Forest {
-  readonly group = new Group();
-  private readonly chunks: Instances[];
-  private readonly boxes: Box3[] = [];
+/** Trees and the stones on the banks of streams. */
+export class Forest extends Instances {
   constructor(
     material: Material,
     shadow: Material,
     private readonly canopy: DataTexture,
   ) {
-    this.chunks = Array.from({ length: ROW * ROW }, (_, i) => {
-      const x = ((i % ROW) + 0.5) * SIDE;
-      const z = (Math.floor(i / ROW) + 0.5) * SIDE;
-      // The bounds include crown overhang and the full height range of the terrain.
-      const mid = (MAX_HEIGHT * STEP) / 2;
-      const bounds = new Sphere(new Vector3(x, mid, z), Math.hypot(SIDE / 2 + 1, SIDE / 2 + 1, mid + 2));
-      this.boxes.push(new Box3().setFromCenterAndSize(bounds.center, new Vector3(SIDE + 2, 2 * mid + 4, SIDE + 2)));
-      const chunk = new Instances(material, modelFor, bounds, shadow);
-      this.group.add(chunk.group);
-      return chunk;
-    });
+    super(material, modelFor, shadow, true);
   }
 
-  /** Only stands in `light` cast shadows. The lower the sun, the more their bounding spheres would let in for nothing. */
-  shade(light: Frustum): void {
-    this.chunks.forEach((chunk, i) => {
-      chunk.castShadows(light.intersectsBox(this.boxes[i]));
-    });
-  }
-
-  private at(x: number, z: number): Instances {
-    const index = (v: number) => clamp(Math.floor(v / SIDE), 0, ROW - 1);
-    return this.chunks[index(z) * ROW + index(x)];
-  }
-
-  showProps(visible: boolean): void {
-    for (const chunk of this.chunks) chunk.showProps(visible);
-  }
-
-  update(c: City, stones: readonly Stone[]): void {
-    for (const chunk of this.chunks) chunk.begin();
+  plant(c: City, stones: readonly Stone[]): void {
+    this.begin();
     bytesOf(this.canopy).fill(0);
     for (let t = 0; t < TILES; t++) {
       const x0 = xOf(t);
@@ -68,7 +36,7 @@ export class Forest {
         const warmth = hash2(t, i, 8) - 0.5;
         const scale = 0.7 + 0.49 * hash2(t, i, 7);
         shadeCanopy(this.canopy, x, z, scale);
-        this.at(x, z).add(`tree:${pine ? 2 : hash2(t, i, 4) > 0.5 ? 1 : 0}`, {
+        this.add(`tree:${pine ? 2 : hash2(t, i, 4) > 0.5 ? 1 : 0}`, {
           x,
           y: surfaceHeight(c.height, x, z) * STEP,
           z,
@@ -84,7 +52,7 @@ export class Forest {
       }
     }
     for (const stone of stones) {
-      this.at(stone.x, stone.z).add("rock", {
+      this.add("rock", {
         x: stone.x,
         y: surfaceHeight(c.height, stone.x, stone.z) * STEP,
         z: stone.z,
@@ -97,7 +65,7 @@ export class Forest {
         occupancy: 0,
       });
     }
-    for (const chunk of this.chunks) chunk.end();
+    this.end();
     this.canopy.needsUpdate = true;
   }
 }

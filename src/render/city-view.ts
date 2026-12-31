@@ -1,4 +1,4 @@
-import { Color, MathUtils, PCFShadowMap, Scene, Vector3, WebGLRenderer } from "three";
+import { Color, type Material, MathUtils, PCFShadowMap, Scene, Vector3, WebGLRenderer } from "three";
 import { modelFor, shapeOf } from "../models/catalogue.ts";
 import { SCHEMES } from "../models/palette.ts";
 import { CAMBER, deckSag } from "../models/structures.ts";
@@ -31,6 +31,7 @@ import { highest, isFlat, isWet, lowest, slopeDirection, surfaceHeight } from ".
 import { nearestRoad } from "../sim/traffic.ts";
 import { createBuildingMaterial, createBuildingShadow } from "./building-material.ts";
 import { CityCamera } from "./camera.ts";
+import { setCalm } from "./clouds.ts";
 import { STEP, WATER_Y } from "./constants.ts";
 import { CrewLight } from "./crew-light.ts";
 import { Daylight, DRY, mistAt, nightAt } from "./daylight.ts";
@@ -45,6 +46,7 @@ import { type IconKind, Icons, Particles } from "./particles.ts";
 import { MOST, Pieces } from "./pieces.ts";
 import { createRain } from "./rain.ts";
 import { Ships } from "./ships.ts";
+import { Sight } from "./sight.ts";
 import { Streams } from "./streams.ts";
 import { bytesOf, createTileTextures, GroundFlag, IN_USE, PRESENT, paintMist } from "./tile-textures.ts";
 import { Tornado } from "./tornado.ts";
@@ -53,6 +55,8 @@ import { type Net, type NetworkMaps, Vehicles } from "./vehicles.ts";
 import { Flood, Water } from "./water.ts";
 
 const WHITE = [1, 1, 1] as const;
+/** Too small to see. It gets the shaders of its pool ready. */
+const NOTHING = { x: 0, y: 0, z: 0, scale: 0, turn: 0, tint: WHITE, seed: 0, powered: 0, abandoned: 0, occupancy: 0 };
 /** Height of the highway deck above the ground. */
 const DECK = 0.3;
 /** From here on, whatever sinks into the ground on the way to another view is out of sight. */
@@ -147,6 +151,11 @@ export class CityView {
   /** When a building was finished, in uTime, or Infinity for a site. A new `ready` tells of a site that no sync has seen. */
   private readonly born = new WeakMap<Building, { at: number; ready: number }>();
   private readonly trees: Forest;
+  private readonly sight = new Sight();
+  /** Materials that cover most of the screen. */
+  private readonly broad: readonly Material[];
+  private calm = false;
+  private warm = false;
   private readonly moving: Instances;
   private readonly below: Instances;
   private readonly particles: Particles;
@@ -196,22 +205,22 @@ export class CityView {
     const material = createBuildingMaterial(this.shared);
     const shadow = createBuildingShadow(this.shared);
     this.ground = new Ground(this.shared, this.tiles);
+    this.broad = [material, this.ground.material];
     this.water = new Water(this.shared, this.tiles);
     this.streams = new Streams(this.shared);
     this.flood = new Flood(this.shared, this.tiles);
     this.light = new Daylight(this.shared);
-    this.buildings = new Instances(material, modelFor, undefined, shadow);
+    this.buildings = new Instances(material, modelFor, shadow, true);
     const standing = createBuildingMaterial(this.shared, true);
-    this.works = new Instances(standing, modelFor, undefined, createBuildingShadow(this.shared, false, true));
+    this.works = new Instances(standing, modelFor, createBuildingShadow(this.shared, false, true));
     const rising = createBuildingMaterial(this.shared, false, true);
-    this.fresh = new Instances(rising, modelFor, undefined, createBuildingShadow(this.shared, true));
+    this.fresh = new Instances(rising, modelFor, createBuildingShadow(this.shared, true));
     this.buildings.group.add(this.fresh.group);
     // A site too small to see gets the shaders ready now, or the first building would make the game stutter.
-    const nothing = { scale: 0, turn: 0, tint: WHITE, seed: 0, powered: 0, abandoned: 0, occupancy: 0 };
-    this.fresh.add("site:1", { ...nothing, x: 0, y: 0, z: 0 });
+    this.fresh.add("site:1", NOTHING);
     this.fresh.end();
     this.trees = new Forest(material, shadow, this.tiles.canopy);
-    this.moving = new Instances(material, modelFor, undefined, shadow);
+    this.moving = new Instances(material, modelFor, shadow);
     this.moving.group.add(this.vehicles.lights.mesh, this.ships.group);
     this.below = new Instances(standing, modelFor);
     this.particles = new Particles(this.shared);
@@ -340,7 +349,7 @@ export class CityView {
     this.syncBuildings(c);
     this.ships.fleet.sync(c);
     this.syncGround();
-    if (withTrees) this.trees.update(c, this.streams.stones);
+    if (withTrees) this.trees.plant(c, this.streams.stones);
     this.maps.loadRoad = c.loadRoad;
     this.maps.loadRail = c.loadRail;
     this.maps.loadHighway = c.loadHighway;
@@ -881,7 +890,6 @@ export class CityView {
     u.uWet.value = shower.wet * (1 - plan);
     const before = u.uSinceNoon.value;
     this.light.update(hour, shower.rain, this.camera, this.width, this.height);
-    this.trees.shade(this.light.casting);
     // Single windows switch only while no building lights up or goes dark. Both at once would make a lamp blink.
     // The hours are the calm ones of evening() in the building shader, less six seconds at either end.
     const now = u.uSinceNoon.value;
@@ -919,6 +927,8 @@ export class CityView {
 
     this.raise(c, dt);
     this.moving.begin();
+    // The view may start where nothing else uses the material of the models. See lighten.
+    if (!this.warm) this.moving.add("site:1", NOTHING);
     this.pieces.update(u.uTime.value, dt, this.particles, this.moving);
     this.animate(c, running ? dt : 0);
     this.ships.update(c, dt, running, this.particles);
@@ -929,8 +939,23 @@ export class CityView {
     this.camera.camera.getWorldDirection(this.away);
     this.particles.update(dt, running ? dt : 0, this.camera.zoom * this.renderer.getPixelRatio(), this.away);
     this.icons.update(this.camera.zoom, this.renderer.getPixelRatio());
+    this.sight.update(this.camera.camera, this.light.shadowCamera, this.camera.zoom);
+    this.buildings.look(this.sight);
+    this.trees.look(this.sight);
+    this.lighten();
     this.renderer.info.reset();
     this.renderer.render(this.scene, this.camera.camera);
+  }
+
+  /** Takes the lighter programs while nothing burns, rains or hangs in the air and no crew is out. */
+  private lighten(): void {
+    const { uFire, uCrew, uRain, uWet, uMist } = this.shared;
+    // The first frame gets the full ones ready, or the first shower or fire would make the game stutter.
+    const calm = this.warm && [uFire, uCrew, uRain, uWet, uMist].every((u) => u.value === 0);
+    this.warm = true;
+    if (calm === this.calm) return;
+    this.calm = calm;
+    for (const m of this.broad) setCalm(m, calm);
   }
 
   private animate(c: City, dt: number): void {

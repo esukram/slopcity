@@ -47,7 +47,7 @@ export class Ships {
       polygonOffset: true,
       polygonOffsetFactor: 6,
     });
-    this.hulls = new Instances(material, modelFor, undefined, shadow);
+    this.hulls = new Instances(material, modelFor, shadow);
     // A hull and wakes too small to see get the shaders ready now, or the first port would make the game stutter.
     const state = { turn: 0, scale: 0, tint: [1, 1, 1] as const, seed: 0, powered: 0, abandoned: 0, occupancy: 0 };
     this.hulls.add("fleet", { x: 0, y: 0, z: 0, ...state });

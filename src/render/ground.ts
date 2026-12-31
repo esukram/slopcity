@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, Group, Mesh, MeshLambertMaterial } from "three";
+import { BufferAttribute, BufferGeometry, Group, type Material, Mesh, MeshLambertMaterial } from "three";
 import { clamp, SIZE, VSIZE, vertexAt } from "../sim/grid.ts";
 import { corners, splitsNwSe } from "../sim/terrain.ts";
 import { underClouds } from "./clouds.ts";
@@ -14,14 +14,15 @@ const FLOOR_Y = -0.7;
 /** Terrain surface in chunks, plus the cut edge of the map that shows soil layers. */
 export class Ground {
   readonly group = new Group();
+  readonly material: Material;
   private readonly chunks: Mesh<BufferGeometry>[] = [];
   private readonly edge: Mesh<BufferGeometry>;
   private shown: Uint8Array | null = null;
 
   constructor(shared: SharedUniforms, tiles: TileTextures) {
-    const material = createGroundMaterial(shared, tiles);
+    this.material = createGroundMaterial(shared, tiles);
     for (let i = 0; i < (SIZE / CHUNK) ** 2; i++) {
-      const mesh = new Mesh(emptyChunk(i), material);
+      const mesh = new Mesh(emptyChunk(i), this.material);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       this.chunks.push(mesh);

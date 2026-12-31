@@ -1,4 +1,11 @@
-import { DataTexture, LinearFilter, type WebGLProgramParametersWithUniforms as Program, RepeatWrapping } from "three";
+import {
+  DataTexture,
+  LinearFilter,
+  type Material,
+  type WebGLProgramParametersWithUniforms as Program,
+  RepeatWrapping,
+  ShaderChunk,
+} from "three";
 import { VSIZE } from "../sim/grid.ts";
 import { hash2 } from "../sim/rng.ts";
 import { ELEVATION, STEP } from "./constants.ts";
@@ -108,23 +115,42 @@ vec3 mist(vec3 light, vec3 glow, vec3 at) {
 }
 #endif`.replaceAll("LEVEL", ((STEP * 255) / 8).toFixed(4));
 
+/** The light of the sun, but the many samples of its shadow only for faces that it shines on. */
+const SUNLIGHT = ShaderChunk.lights_fragment_begin.replaceAll(
+  "directLight.visible && receiveShadow",
+  "directLight.visible && receiveShadow && dot(geometryNormal, directLight.direction) > 0.0",
+);
+
+/**
+ * Chooses between two programs of a material. The one for `calm` lacks all that needs a fire, a crew, rain or mist.
+ * Even skipped, that code would slow down every pixel, because the shader has to keep more values at hand.
+ */
+export function setCalm(material: Material, calm: boolean): void {
+  material.defines ??= {};
+  if (calm) material.defines.FAIR_WEATHER = "";
+  else delete material.defines.FAIR_WEATHER;
+  material.needsUpdate = true;
+}
+
 /** Lets clouds, rain, fires, beacons and a share of the `glow` of lamps reach a Lambert material. For `seal` see `WET`. */
 export function underClouds(shader: Program, shared: SharedUniforms, seal = "2.0", glow = "1.0"): void {
   Object.assign(shader.uniforms, shared);
   shader.fragmentShader = shader.fragmentShader
     .replace("#include <common>", `${STREET_LAMP}\n#include <common>`)
     .replace("#include <lights_pars_begin>", `#include <lights_pars_begin>\n${CLOUDS}${FIRE_LIGHT}${MIST}${LAMP_GLOW}`)
+    .replace("#include <lights_fragment_begin>", SUNLIGHT)
     .replace(
       "#include <lights_fragment_end>",
       /* glsl */ `#include <lights_fragment_end>
 // The sun is the only direct light. Its shadows are in here already, so a cloud can't darken them again.
 vec3 place = cameraPosition - vViewPosition * mat3(viewMatrix);
-reflectedLight.directDiffuse *= cloudShade(place.xz);`,
+if (reflectedLight.directDiffuse != vec3(0.0)) reflectedLight.directDiffuse *= cloudShade(place.xz);`,
     )
     // Added after all other light, so that a city without a fire keeps every colour to the last bit.
     .replace(
       "#include <opaque_fragment>",
-      /* glsl */ `if (uFire > 0.0) {
+      /* glsl */ `#ifndef FAIR_WEATHER
+if (uFire > 0.0) {
   vec3 lit = fireLight(place, normal) * diffuseColor.rgb;
   // Bright colours keep their texture and never outshine the flames.
   outgoingLight += lit / (1.0 + 1.3 * lit.r);
@@ -133,6 +159,7 @@ if (uCrew > 0.0) outgoingLight = crewLight(outgoingLight, totalEmissiveRadiance,
 #if NUM_HEMI_LIGHTS > 0
 if (uRain + uWet > 0.0) outgoingLight = soak(outgoingLight, totalEmissiveRadiance, place, normal, ${seal});
 if (uMist > 0.0) outgoingLight = mist(outgoingLight, totalEmissiveRadiance, place);
+#endif
 #endif
 if (uGlow.w > 0.0) outgoingLight += lampGlow(place, ${glow}, diffuseColor.rgb) * (1.0 - min(outgoingLight, 1.0));
 #include <opaque_fragment>`,
